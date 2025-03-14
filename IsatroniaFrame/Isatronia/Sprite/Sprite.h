@@ -1,8 +1,10 @@
+#pragma once
 #include <iostream>
 #include <map>
-
-#include "../Resource/Animation.h"
-#include "../Resource/Image.h"
+#include "IFMemory.h"
+#include "DDApp.h"
+#include "Animation.h"
+#include "Image.h"
 
 namespace Isatronia::Sprite
 {
@@ -30,36 +32,39 @@ namespace Isatronia::Sprite
 		beforeDestroy,
 	};
 
-	class Destroyable
-	{
-	private:
-		__int64 mHealth;
-
-	public:
-		__int64 getHealth();
-		void setHealth(__int64 Health);
-	};
-
 	class Sprite
 	{
-	private:
-		std::map<string, Animation*> mAnimList;
-		FacingDirection mFacing;
-		RECT* mHitBox;
-		POINT* mPosition;
-		SpriteState mState;
-		POINT* mVelocity;
-		std::string mAnimationIndex;
+		//------------------------------------------------------------------------------
+		// Methods
+		//------------------------------------------------------------------------------
 	public:
+		Sprite();
 		Sprite(const std::string& path);
 		Sprite(Sprite& _S) = delete;
 		Sprite(Sprite&& _S) noexcept;
 		~Sprite();
 
-		const Image* const getRenderingTarget();
+		void operator=(Sprite&&) noexcept;
 
-		void setAnimClip(std::string& state);
+		Framework::ObserverPtr<Image> getRenderingTarget();
+
+		void setRenderingMode(Isatronia::Windows::PixelPlotMode);
+		Isatronia::Windows::PixelPlotMode getRenderingMode();
+
+		void setCurrentAnimClip(std::string);
+		void finalize();
+		void loadSpriteFromFile(const std::filesystem::path path);
+		//------------------------------------------------------------------------------
+		// Member
+		//------------------------------------------------------------------------------
 	private:
-		void loadSpriteFromFile(const std::string& path);
+		Isatronia::Windows::PixelPlotMode mPlotMode;
+		std::unordered_map<string, Framework::ObserverPtr<Animation>> mAnimList;
+		SpriteState mState;
+		std::string mAnimationIndex;
 	};
+
+	//------------------------------------------------------------------------------
+	// helping functions
+	//------------------------------------------------------------------------------
 }

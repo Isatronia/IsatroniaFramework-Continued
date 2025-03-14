@@ -15,23 +15,47 @@ namespace Isatronia::Resource
 	// Methods
 	// ---------------------------------------------------
 
+	Image::Image(Image&& _I) noexcept
+	{
+		mImage.swap(_I.mImage);
+		mImageInfo = _I.mImageInfo;
+		mIsLoaded = _I.mIsLoaded;
+	}
+
 	// ---------------------------------------------------
 	// Constructors
 	// ---------------------------------------------------
 	Image::Image()
 	{
-		setResourceType(ResourceType::image);
-		setImage(new ImageInfo, std::vector<RGBAInfo>());
-		return;
+		initialize();
 	}
 
 	Image::~Image()
 	{
-		if ( mImageInfo != nullptr )
-		{
-			delete mImageInfo;
-		}
+		finalize();
 		return;
+	}
+
+	void Image::loadImage(const char* fileName)
+	{
+		return;
+	}
+
+	void Image::unloadImage()
+	{
+		mIsLoaded = false;
+		return;
+	}
+
+	inline RGBAInfo& Image::getPixelRGBA(int x, int y)
+	{
+		if ( x < 0 || y < 0
+			|| x > mImageInfo.getWidth()
+			|| y > mImageInfo.getHeight() )
+		{
+			throw std::runtime_error("Pixel index out of range.");
+		}
+		return mImage[y * mImageInfo.getWidth() + x];
 	}
 
 	// ---------------------------------------------------
@@ -40,12 +64,12 @@ namespace Isatronia::Resource
 
 	const ImageInfo& Image::getImageInfo() const
 	{
-		return *mImageInfo;
+		return mImageInfo;
 	}
 
 	const std::vector<RGBAInfo>& Image::getImage() const
 	{
-		return mBuffer;
+		return mImage;
 	}
 
 	bool Image::isLoaded()
@@ -53,13 +77,19 @@ namespace Isatronia::Resource
 		return mIsLoaded;
 	}
 
-	ImageInfo& Image::getInfo()
+	const RECT Image::getImageRect()
 	{
-		if ( mImageInfo == nullptr )
-		{
-			mImageInfo = new ImageInfo;
-		}
-		return *mImageInfo;
+		return { 0, 0, mImageInfo.getWidth(), mImageInfo.getHeight() };
+	}
+
+	const RECT Image::getTargetRect(int x, int y)
+	{
+		return { x, y, x + mImageInfo.getWidth(), y + mImageInfo.getHeight() };
+	}
+
+	ImageInfo& Image::info()
+	{
+		return mImageInfo;
 	}
 
 	void Image::setLoadState(bool isLoaded)
@@ -68,17 +98,41 @@ namespace Isatronia::Resource
 		return;
 	}
 
+	void Image::initialize()
+	{
+		Resource::initialize();
+		mImageInfo = ImageInfo();
+		std::vector<RGBAInfo>().swap(mImage);
+		mIsLoaded = false;
+		return;
+	}
+
+	void Image::finalize()
+	{
+		return;
+	}
+
+	RGBAInfo& Image::operator[](size_t index)
+	{
+		if ( index < mImageInfo.getPixelCount() )
+		{
+			return mImage[index];
+		}
+		else
+		{
+			throw std::out_of_range("Pixel index out of range.");
+		}
+	}
+
 	void Image::setImage(ImageInfo* info, std::vector<RGBAInfo>& img)
 	{
 		if ( info != nullptr )
 		{
-			if ( info != mImageInfo )
+			if ( info != &mImageInfo )
 			{
-				if ( mImageInfo ) delete mImageInfo;
-				mImageInfo = info;
-				info = nullptr;
+				mImageInfo = *info;
 			}
-			mBuffer.swap(img);
+			mImage.swap(img);
 		}
 		return;
 	}
@@ -87,23 +141,21 @@ namespace Isatronia::Resource
 	{
 		if ( info != nullptr )
 		{
-			if ( info != mImageInfo )
+			if ( info != &mImageInfo )
 			{
-				if ( mImageInfo ) delete mImageInfo;
-				mImageInfo = info;
-				info = nullptr;
+				mImageInfo = *info;
 			}
-			mBuffer = img;
+			mImage = img;
 		}
 		return;
 	}
 
 	void Image::setPixel(unsigned __int32 x, unsigned __int32 y, RGBAInfo& pixel)
 	{
-		if ( mImageInfo->getWidth() <= x || mImageInfo->getHeight() <= y )
+		if ( mImageInfo.getWidth() <= static_cast<int>( x ) || mImageInfo.getHeight() <= static_cast<int>( y ) )
 		{
 			// TODO:
-			mBuffer[mImageInfo->getWidth() * y + x] = pixel;
+			mImage[mImageInfo.getWidth() * y + x] = pixel;
 		}
 		return;
 	}

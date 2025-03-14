@@ -4,35 +4,76 @@
 // Copyright (c) Ishgrina. All rights reserved.
 // Licensed under the MIT License.
 //--------------------------------------------------------------------------------------
-
 #include "Utils.h"
 #include <cstdint>
+#include <algorithm>
+#include <cctype>
+#include <iterator>
+#include <string>
 
 namespace Isatronia::Framework
 {
 	// Swap func for all types
 
 	// UvcRect类：
-	UvcRect::UvcRect()
+	IFRect::IFRect()
 	{
-		rect = { 0 };
-		msg = 0;
+		mRect = { 0 };
+		mMessage = 0;
 		return;
 	}
-	UvcRect::UvcRect(RECT& r) :UvcRect()
+	IFRect::IFRect(RECT& r) :IFRect()
 	{
-		rect = r;
-		msg = 0;
+		mRect = r;
+		mMessage = 0;
 		return;
 	}
-	UvcRect::UvcRect(RECT&& r)
+	IFRect::IFRect(RECT&& r) noexcept
 	{
-		rect = r;
-		msg = 0;
+		mRect = r;
+		mMessage = 0;
 		return;
 	}
 
-	UvcRect::~UvcRect() {};
+	IFRect::IFRect(IFRect& r)
+	{
+		mRect = r.mRect;
+		mMessage = r.mMessage;
+		return;
+	}
+
+	IFRect::IFRect(IFRect&& r) noexcept
+	{
+		mRect = r.mRect;
+		mMessage = r.mMessage;
+		return;
+	}
+
+	IFRect::~IFRect()
+	{
+		return;
+	}
+	RECT& IFRect::rect()
+	{
+		return mRect;
+	}
+
+	UINT& IFRect::msg()
+	{
+		return mMessage;
+	}
+
+	POINT IFRect::center()
+	{
+		return { ( mRect.left + mRect.right ) >> 1, ( mRect.top + mRect.bottom ) >> 1 };
+	}
+
+	IFRect& IFRect::operator=(IFRect _R)
+	{
+		mRect = _R.mRect;
+		mMessage = _R.mMessage;
+		return *this;
+	}
 
 	Isatronia::Resource::RGBAInfo getRGBAInfoInImageBuffer(
 		const UCHAR* mBuffer,
@@ -72,5 +113,53 @@ namespace Isatronia::Framework
 		default: break;
 		}
 		return col;
+	}
+
+	std::pair<std::string_view, std::string_view> splitKeyValue(std::string_view s, const char delimiter)
+	{
+		const size_t pos = s.find(delimiter);
+		if ( pos != std::string_view::npos )
+		{
+			return { s.substr(0, pos), s.substr(pos + 1) };
+		}
+		return { s, "" };
+	}
+	std::vector<std::string> splitString(std::string_view s, char delimiter)
+	{
+		std::vector<std::string> tokens;
+		size_t start = 0;
+		size_t end = s.find(delimiter);
+
+		while ( end != std::string_view::npos )
+		{
+			if ( end > start ) tokens.emplace_back(s.substr(start, end - start));
+			start = end + 1;
+			end = s.find(delimiter, start);
+		}
+
+		// 处理最后一个子串
+		if ( start < s.size() ) tokens.emplace_back(s.substr(start));
+		return tokens;
+	}
+	std::string toLower(const std::string& s)
+	{
+		std::string result;
+		result.reserve(s.size()); // 预分配内存优化
+
+		std::transform(s.begin(), s.end(), std::back_inserter(result),
+			[] (unsigned char c) { return std::tolower(c); } // 必须转为 unsigned char
+		);
+		return result;
+	}
+	std::string_view strip(std::string_view s, std::string_view delimiters)
+	{
+		// Find the first character not in the delimiters set
+		size_t start = s.find_first_not_of(delimiters);
+		if ( start == std::string_view::npos )
+			return {}; // String is all delimiters
+
+		// Find the last character not in the delimiters set
+		size_t end = s.find_last_not_of(delimiters);
+		return s.substr(start, end - start + 1);
 	}
 }

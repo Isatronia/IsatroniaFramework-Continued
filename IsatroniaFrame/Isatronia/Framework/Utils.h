@@ -4,7 +4,11 @@
 // Copyright (c) Ishgrina. All rights reserved.
 // Licensed under the MIT License.
 //--------------------------------------------------------------------------------------
+#pragma once
 #include <Windows.h>
+#include <unordered_map>
+#include <string>
+#include <utility>
 #include "../Resource/RGBInfo.h"
 
 #define __RGB32BIT(a,r,g,b) ((b) + ((g) << 8) + ((r) << 16) + ((a) << 24))
@@ -17,18 +21,28 @@ namespace Isatronia::Framework
 
 	// UvcRect类：
 	// 存储了一些用于渲染和判定的矩形
-	class UvcRect
+	class IFRect
 	{
 	public:
-		UvcRect();
-		UvcRect(RECT& r);
-		UvcRect(RECT&& r);
+		IFRect();
+		IFRect(RECT& r);
+		IFRect(RECT&& r) noexcept;
+		IFRect(IFRect& r);
+		IFRect(IFRect&& r) noexcept;
+		~IFRect();
 
-		~UvcRect();
+		RECT& rect();
+		UINT& msg();
+		POINT center();
 
-	public:
-		RECT rect;
-		UINT msg;
+		IFRect& operator=(IFRect);
+		void	operator+() = delete;
+		void	operator-() = delete;
+		void	operator*() = delete;
+
+	protected:
+		RECT mRect;
+		UINT mMessage;
 	};
 
 	Isatronia::Resource::RGBAInfo getRGBAInfoInImageBuffer(
@@ -36,4 +50,33 @@ namespace Isatronia::Framework
 		const BITMAPINFOHEADER& mBitMapInfoHeader,
 		int x,
 		int y);
+
+
+	std::pair<std::string_view, std::string_view> splitKeyValue(std::string_view s, const char delimiter = '=');
+
+	std::vector<std::string> splitString(std::string_view s, char delimiter = ',');
+
+	std::string toLower(const std::string& s);
+
+	std::string_view strip(std::string_view s, std::string_view delimiters = " ");
+
+	inline std::string make_string(const std::string_view _SV) { return std::string(_SV); };
+
+	class StaticConfig
+	{
+	public:
+		static StaticConfig& getInstance()
+		{
+			static StaticConfig instance;
+			return instance;
+		}
+
+		static StaticConfig& instance()
+		{
+			return StaticConfig::getInstance();
+		}
+
+	private:
+		std::unordered_map<std::string, std::string> mConfig;
+	};
 }

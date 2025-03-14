@@ -4,6 +4,7 @@
 // Copyright (c) Ishgrina. All rights reserved.
 // Licensed under the MIT License.
 //--------------------------------------------------------------------------------------
+#pragma once
 #include <iostream>
 #include <thread>
 #include <concepts>

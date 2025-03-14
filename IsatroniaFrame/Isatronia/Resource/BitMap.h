@@ -10,7 +10,6 @@
 #include <iostream>
 #include <conio.h>
 #include <vector>
-
 #include <ddraw.h>
 #include "Image.h"
 
@@ -25,7 +24,15 @@ namespace Isatronia::Resource
 	*
 	**********************************************/
 
-	class Bitmap : public Image
+
+	class BitmapLoader: public ImageLoader
+	{
+	public:
+		virtual std::pair<size_t, Image&> load(std::filesystem::path path) override;
+	};
+}
+
+	/*class [[deprecated("Should use Image to replace Bitmap")]] Bitmap : public Image
 	{
 	private:
 
@@ -38,7 +45,7 @@ namespace Isatronia::Resource
 		Bitmap(const char* fileName);
 		Bitmap(Bitmap&& bmp) noexcept;
 		Bitmap();
-		~Bitmap();
+		~Bitmap() override;
 
 		void loadImage(const char* fileName)override;
 		void unloadImage()override;
@@ -48,12 +55,11 @@ namespace Isatronia::Resource
 		RECT getImageRect();
 		RECT GetDestRect(__int32 x, __int32 y);
 
-		RGBInfo getPixelRGB(__int32 x, __int32 y)override;
+		RGBInfo& getPixelRGBA(__int32 x, __int32 y)override;
 
 	protected:
 		__int32 getPixelIndex(unsigned __int32 x, unsigned __int32 y);
-	};
-}
+	};*/
 
 //LPDIRECTDRAWSURFACE7 Bitmap::CreatDDSurface(int Height, int Width, int mem_flags)
 //{

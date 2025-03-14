@@ -9,12 +9,11 @@
 #include "App.h"
 
 #include <ddraw.h>
-
+#include <functional>
 
 #include "../Exceptions/Exception.h"
 #include "../Resource/Image.h"
 #include "../Resource/RGBInfo.h"
-
 
 #pragma comment(lib,"ddraw.lib")
 #pragma comment(lib, "dxguid.lib")
@@ -24,14 +23,79 @@ namespace Isatronia::Windows {
 	using Isatronia::Resource::Image;
 	using Isatronia::Resource::RGBInfo;
 
+	enum class PixelPlotMode
+	{
+		Fixed,
+		Repeat,
+		Stretch
+	};
+
+	struct RenderingTarget
+	{
+		ObserverPtr<Image> img;
+		RECT targetRect;
+		PixelPlotMode mode;
+
+		RenderingTarget() = default;
+		RenderingTarget(ObserverPtr<Image> _IP, RECT _R, PixelPlotMode _PM) : img(_IP), targetRect(_R), mode(_PM) {};
+		explicit RenderingTarget(ObserverPtr<Image> _I, int x = 0, int y = 0)
+		{
+			img = _I;
+			targetRect = _I->getTargetRect(x, y);
+			mode = PixelPlotMode::Fixed;
+		}
+		RenderingTarget(RenderingTarget&& _RT) = default;
+
+		RenderingTarget& operator=(RenderingTarget&) = default;
+	};
+
 	class DDApp : public App
 	{
 	protected:
-		
+		static DDApp* getAPP() { return dynamic_cast<DDApp*>(mApp); };
+
+		DDApp(HINSTANCE hInstance);
+		DDApp(const DDApp& res) = delete;
+		DDApp& operator=(const DDApp& res) = delete;
+		virtual ~DDApp();
+
+		bool InitDDraw();
+		void InitializeDrawStrategies();
+
+		virtual void Update(const Timer& Timer);
+		// Attach a Clipper to the BackBufferSurface, using mClipperRECTQue
+		virtual LPDIRECTDRAWCLIPPER DDrawAttachClipper();
+
+		void PlotPixel(DDSURFACEDESC2& ddsd, int x, int y, int r, int g = -1, int b = -1, int a = 0);
+
+		RGBInfo GetPixelRGB(int x, int y) const;
+		bool CreatSwapChain();
+
+		DDSURFACEDESC2 GetDDSD() { return mDDSD; };
+
+		void renderTargetWithTiling(const RenderingTarget& target);
+		void startRendering();
+		void stopRendering();
+
+		//override:
+		virtual void OnResize()override;
+		virtual void Initialize()override;
+		virtual bool InitMainWindow()override;
+	public:
+		void submitRenderTask(Isatronia::Windows::RenderingTarget&&);
+	private:
+		// WARNING - Must Run in Draw func!!!!
+		int DrawImageToDDSurface(Image& ubmp, DDSURFACEDESC2 ddsd, const RECT SrcRect, const RECT DestRect, PixelPlotMode drawMode);
+
+	protected:
+		using CoordCalculator = std::function<std::pair<int, int>(
+			int dstX, int dstY,
+			const RECT& srcRect, const RECT& dstRect
+		)>;
+
 		bool mFullScreenState;
 		int mCurBackBuffer;
 		static const int SwapChainBufferCount = 2;
-
 		// Pointer to Direct Draw 7
 		LPDIRECTDRAW7 mDD7;
 		// Pointer to DD Surface, primary and backbuffer
@@ -48,30 +112,20 @@ namespace Isatronia::Windows {
 		int mSurfaceBPP;
 
 		std::queue<RECT> mClipperRECTQue;
-	protected:
-		DDApp(HINSTANCE hInstance);
-		DDApp(const DDApp& res) = delete;
-		DDApp& operator=(const DDApp& res) = delete;
-		virtual ~DDApp();
+		std::unordered_map<PixelPlotMode, CoordCalculator> m_drawStrategies;
 
-		bool InitDDraw();
-
-		virtual void Update(const Timer& Timer);
-		// Attach a Clipper to the BackBufferSurface, using mClipperRECTQue
-		virtual LPDIRECTDRAWCLIPPER DDrawAttachClipper();
-
-		void PlotPixel(DDSURFACEDESC2& ddsd, int x, int y, int r, int g = -1, int b = -1, int a = 0);
-
-		// WARNING - Must Run in Draw func!!!!
-		int DrawImageToDDSurface(Image& ubmp, DDSURFACEDESC2 ddsd, RECT SrcRect, int x, int y);
-		RGBInfo GetPixelRGB(int x, int y) const;
-		bool CreatSwapChain();
-
-		DDSURFACEDESC2 GetDDSD() { return mDDSD; };
-		
-		//override:
-		virtual void OnResize()override;
-		virtual void Initialize()override;
-		virtual bool InitMainWindow()override;
+		//------------------------------------------------------------------------------
+		// Rendering
+		//------------------------------------------------------------------------------
+		std::queue<RenderingTarget> mRenderingTargets;
+		std::mutex mQueueMutex;
+		std::atomic<bool> mStopFlag{ false };
 	};
+
+	static std::pair<int, int> FixedModeCalculator(int dstX, int dstY,
+		const RECT& srcRect, const RECT& dstRect);
+	static std::pair<int, int> StretchModeCalculator(int dstX, int dstY,
+		const RECT& srcRect, const RECT& dstRect);
+	static std::pair<int, int> RepeatModeCalculator(int dstX, int dstY,
+		const RECT& srcRect, const RECT& dstRect);
 }

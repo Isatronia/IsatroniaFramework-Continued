@@ -30,16 +30,16 @@ namespace Isatronia::I18N {
 
 	class CoreDict
 	{
-	private:
-		static std::map<std::wstring, std::wstring> mDict;
 	//---------------------------------------
 	// Methods
 	//---------------------------------------
-	private:
-		void loadDictFromeLocal(std::wstring);
 	public:
 		CoreDict();
 		std::wstring getStringByKey(std::wstring key);
+	private:
+		void loadDictFromeLocal(std::wstring);
+	private:
+		static std::map<std::wstring, std::wstring> mDict;
 	};
 
 

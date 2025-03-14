@@ -5,12 +5,13 @@
 // Licensed under the MIT License.
 //--------------------------------------------------------------------------------------
 #pragma once
-
+#include <iostream>
 #include <Windows.h>
-
-namespace Isatronia::Resource {
-
-	enum class ResourceType {
+#include "IFMemory.h"
+namespace Isatronia::Resource
+{
+	enum class ResourceType
+	{
 		none,
 		string,
 		image,
@@ -19,34 +20,34 @@ namespace Isatronia::Resource {
 		mesh,
 	};
 
-
 	// Base Resource Class, it should be virtual
 	class Resource
 	{
 	public:
-		static __int64 GUIDCount;
-	private:
-		__int64 mGUID;
-		std::string mResourceId;
-		ResourceType mResourceType;
-	protected:
-		void setGUID(__int64 GUID) { mGUID = GUID; };
-		virtual void setResourceType(ResourceType type) { mResourceType = type; };
-	public:
 		Resource()
 		{
-			mGUID = Resource::GUIDCount++;
-			mResourceType = ResourceType::none;
-			mResourceId = '\0';
+			initialize();
 		}
-		Resource(std::string resourceName) {
-			mGUID = Resource::GUIDCount++;
+		Resource(std::string resourceName)
+		{
+			mResourceID = 0;
 			mResourceType = ResourceType::none;
-			mResourceId = resourceName;
+			mResourceName = resourceName;
 		};
 
-		const __int64 getGUID() { return mGUID; };
+		~Resource() = default;
 		ResourceType getType() { return mResourceType; };
-		const std::string& getResourceName() { return mResourceId; }
+		const std::string& getResourceName() { return mResourceName; }
+		virtual void setResourceType(ResourceType type) { mResourceType = type; };
+
+		const size_t getId() const { return mResourceID; };
+		const size_t getResourceId() { return mResourceID; };
+		virtual void setId(size_t ResourceId) { mResourceID = ResourceId; };
+		virtual void initialize() { mResourceID = 0; mResourceType = ResourceType::none; mResourceName = '\0'; }; 
+		virtual void finalize() {};
+	private:
+		size_t mResourceID;
+		std::string mResourceName;
+		ResourceType mResourceType;
 	};
 }

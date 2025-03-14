@@ -6,7 +6,6 @@
 //--------------------------------------------------------------------------------------
 #pragma once
 
-
 #include <iostream>
 #include <cassert>
 #include <wrl.h>
@@ -16,15 +15,14 @@
 #include "../Resource/Image.h"
 #include "../Exceptions/Exception.h"
 
-
 // defines: Change these settings to control your App.
-#define CLIENT_WIDTH	1920
-#define CLIENT_HEIGHT	1080
-#define CLIENT_BPP		32
-#define WINDOW_CAPTION	L"Isatronia Application"
+#define CLIENT_WIDTH		1920
+#define CLIENT_HEIGHT		1080
+#define CLIENT_BPP			32
+#define CLIENT_FRAMERATE	60
+#define WINDOW_CAPTION		L"Isatronia Application"
 
 using namespace Isatronia::Exception;
-
 
 // Here is Class definiation
 namespace Isatronia::Windows {
@@ -48,11 +46,11 @@ namespace Isatronia::Windows {
 
 		RECT	mClientRect;
 
-
 		std::wstring mMainWndCaption;
 		int mClientWidth;
 		int mClientHeight;
 		int mClientBPP;
+		int mFrameGap;
 
 		// constructor and destructor
 	protected:
@@ -72,9 +70,12 @@ namespace Isatronia::Windows {
 		int Run();
 
 		virtual void	Initialize();
-		virtual LRESULT MsgProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
+		virtual LRESULT MsgProc(HWND hwnd, UINT mMessage, WPARAM wParam, LPARAM lParam);
 
 	protected:
+
+		void setFrameRate(int framerate);
+		int getFrameRate();
 
 		virtual bool InitMainWindow();
 		bool CreatCommandObjects();
@@ -89,6 +90,5 @@ namespace Isatronia::Windows {
 		virtual void OnMouseDown(WPARAM btnState, int x, int y) { return; };
 		virtual void OnMouseUp(WPARAM btnState, int x, int y) { return; };
 		virtual void OnMouseMove(WPARAM btnState, int x, int y) { return; };
-
 	};
 }

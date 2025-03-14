@@ -31,7 +31,7 @@ namespace Isatronia::Resource {
 	public:
 		UCHAR a;
 	public:
-		explicit RGBAInfo(UCHAR R, UCHAR G, UCHAR B, UCHAR A);
+		explicit RGBAInfo(UCHAR R, UCHAR G, UCHAR B, UCHAR A = 255);
 		RGBAInfo(const RGBAInfo&);
 		RGBAInfo(const RGBAInfo&&) noexcept;
 		RGBAInfo();
