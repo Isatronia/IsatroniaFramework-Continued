@@ -21,6 +21,7 @@ namespace Isatronia::Physics
 		bool isAABBInside(const IFAABB2D&) const;
 
 		void setBounds(const IFAABB2D&);
+		void setBounds(const RECT&);
 		void setId(const size_t id);
 
 		IFAABB2D& operator=(const IFAABB2D&);
@@ -30,10 +31,12 @@ namespace Isatronia::Physics
 
 		std::array<Framework::obs_ptr<IFAABB2D>, 4> splitIntoQuadrants();
 
-		RECT getRenderingRECT(const RECT& TextureRect) const;
-	private:
-		void updateMidPoint();
-
+		RECT getRenderingRECT() const;
+	
+		inline float getAreaSize() { return std::abs( mLowerBound - mUpperBound ) * std::abs( mRightBound - mLeftBound ); };
+		inline void updateMidPoint() { mMidPoint = { ( mLeftBound + mRightBound ) / 2, ( mUpperBound + mLowerBound ) / 2 }; return; };
+		inline DirectX::XMFLOAT2 getMidPoint() const { return mMidPoint; };
+		inline IFAABB2D getBounds() { return IFAABB2D(mLeftBound, mUpperBound, mRightBound, mLowerBound); };
 	public:
 		size_t mId;
 		float mUpperBound;

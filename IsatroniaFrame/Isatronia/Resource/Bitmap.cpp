@@ -6,15 +6,10 @@
 //--------------------------------------------------------------------------------------
 #include "BitMap.h"
 
-#include "Macro.h"
-#include "../Framework/Utils.h"
-#include "../Exceptions/Exception.h"
-#include "../Exceptions/ImageException.h"
 
 namespace Isatronia::Resource
 {
 	using namespace Isatronia::Framework;
-
 	std::pair<size_t, Image&> BitmapLoader::load(std::filesystem::path path)
 	{
 		using ImageManager = Isatronia::Framework::IFResourceManager<Image>;
@@ -32,7 +27,8 @@ namespace Isatronia::Resource
 
 
 		//if (-1 == (fileHandle = OpenFile(fileName, &fileData, OF_READ)))
-		if ( HFILE_ERROR == ( fileHandle = OpenFile(path.string().c_str(), &fileData, OF_READ) ) )
+		std::string FilePath = WStringToString(path.wstring());
+		if ( HFILE_ERROR == ( fileHandle = OpenFile(FilePath.c_str(), &fileData, OF_READ) ) )
 		{
 			throw std::runtime_error("Image File not exiests, please check path: " + path.string());
 		}
@@ -50,7 +46,7 @@ namespace Isatronia::Resource
 		// now load the bitmap file header
 		_lread(fileHandle, &BitmapInfoHeader, sizeof(BITMAPINFOHEADER));
 
-		// �ӹ�����������Դ
+		// 从管理器申请资源
 		size_t imageId = ImageManager::alloc();
 		Image& image = *ImageManager::get(imageId);
 		image.unloadImage();
@@ -143,6 +139,224 @@ namespace Isatronia::Resource
 	}
 
 }
+
+
+/*
+
+
+		using ImageManager = Isatronia::Framework::IFResourceManager<Image>;
+
+		// 打开文件
+		std::ifstream file(path.wstring(), std::ios::binary);
+		if ( !file )
+		{
+			throw std::runtime_error("Fatal error occured during Bitmap file loading: File not exists");
+		}
+
+		BITMAPFILEHEADER BitmapFileHeader;
+		BITMAPINFOHEADER BitmapInfoHeader;
+		std::vector<PALETTEENTRY> palette;
+		std::unique_ptr<UCHAR[]> imageBuffer;
+
+		// 读取文件头
+		file.read(reinterpret_cast<char*>( &BitmapFileHeader ), sizeof(BitmapFileHeader));
+		if ( !file || BitmapFileHeader.bfType != 0x4D42 )
+		{
+			throw std::runtime_error("Invalid bitmap file");
+		}
+
+		file.read(reinterpret_cast<char*>( &BitmapInfoHeader ), sizeof(BitmapInfoHeader));
+
+		// 申请资源（RAII管理）
+		size_t imageId = ImageManager::alloc();
+		Image& image = *ImageManager::get(imageId);
+		image.unloadImage();
+
+		// 配置图像信息
+		image.info().setBitCnt(BitmapInfoHeader.biSize);
+		image.info().setColorDepth(BitmapInfoHeader.biBitCount);
+		image.info().setSize({ BitmapInfoHeader.biWidth, std::abs(BitmapInfoHeader.biHeight) });
+		if ( image.info().getColorDepth() < 32 )
+		{
+			image.info().setRGBA(false);
+		}
+		else
+		{
+			image.info().setRGBA(true);
+		}
+		// ...其他设置...
+
+		// 处理调色板
+		if ( BitmapInfoHeader.biBitCount == 8 )
+		{
+			palette.resize(256);
+			file.read(reinterpret_cast<char*>( palette.data() ), 256 * sizeof(PALETTEENTRY));
+			for ( auto& entry : palette )
+			{
+				std::swap(entry.peRed, entry.peBlue);
+				entry.peFlags = PC_NOCOLLAPSE;
+			}
+		}
+
+		// 定位到像素数据
+		file.seekg(BitmapFileHeader.bfOffBits, std::ios::beg);
+
+		// 读取像素数据
+		try
+		{
+			imageBuffer = std::make_unique<UCHAR[]>(BitmapInfoHeader.biSizeImage);
+			file.read(reinterpret_cast<char*>( imageBuffer.get() ), BitmapInfoHeader.biSizeImage);
+			// 处理像素...
+			const int height = std::abs(BitmapInfoHeader.biHeight);
+			const int width = std::abs(BitmapInfoHeader.biWidth);
+			for ( int y = 0; y < height; ++y )
+			{
+				register int src_y = height - y - 1;
+				for ( int x = 0; x < width; ++x )
+				{
+					image[y * width + x] =
+						getRGBAInfoInImageBuffer(imageBuffer.get(), BitmapInfoHeader, x, src_y);
+				}
+			}
+		}
+		catch ( ... )
+		{
+			ImageManager::release(imageId);
+			throw;
+		}
+
+		image.setLoadState(true);
+		return { imageId, image };
+
+
+using ImageManager = Isatronia::Framework::IFResourceManager<Image>;
+
+
+		int fileHandle;	// the file handle
+		int index;		// looping index
+		BITMAPFILEHEADER BitmapFileHeader;
+		BITMAPINFOHEADER BitmapInfoHeader;
+		std::vector<PALETTEENTRY> palette;
+
+		std::unique_ptr<UCHAR[]> imageBuffer(nullptr);
+		OFSTRUCT fileData;
+		memset(&fileData, 0, sizeof(fileData));
+
+
+		//if (-1 == (fileHandle = OpenFile(fileName, &fileData, OF_READ)))
+		std::string FilePath = WStringToString(path.wstring());
+		if ( HFILE_ERROR == ( fileHandle = OpenFile(FilePath.c_str(), &fileData, OF_READ) ) )
+		{
+			throw std::runtime_error("Image File not exiests, please check path: " + path.string());
+		}
+
+		// load the bitmap file header
+		_lread(fileHandle, &BitmapFileHeader, sizeof(BITMAPFILEHEADER));
+
+		// test if is a Bitmap
+		if ( BitmapFileHeader.bfType != 0x4D42 )
+		{
+			_lclose(fileHandle);
+			throw std::runtime_error("The file is not a Bitmap, please switch another loader.");
+		}// end if
+
+		// now load the bitmap file header
+		_lread(fileHandle, &BitmapInfoHeader, sizeof(BITMAPINFOHEADER));
+
+		// 从管理器申请资源
+		size_t imageId = ImageManager::alloc();
+		Image& image = *ImageManager::get(imageId);
+		image.unloadImage();
+
+		// fill ImageInfo
+		image.info().setBitCnt(BitmapInfoHeader.biSize);
+		image.info().setColorDepth(BitmapInfoHeader.biBitCount);
+		image.setId(imageId);
+		image.info().setSize({ BitmapInfoHeader.biWidth, std::abs(BitmapInfoHeader.biHeight) });
+		if ( image.info().getColorDepth() < 32 )
+		{
+			image.info().setRGBA(false);
+		}
+		else
+		{
+			image.info().setRGBA(true);
+		}
+
+		// what we need done for 8-bit bitmap
+		if ( BitmapInfoHeader.biBitCount == 8 )
+		{
+			_lread(fileHandle, palette.data(), 256 * sizeof(PALETTEENTRY));
+
+			for ( index = 0; index < 256; index++ )
+			{
+				// reverse the red and greed fields, maybe.
+				Swap(palette[index].peBlue, palette[index].peRed);
+
+				// always set the flags word to this
+				palette[index].peFlags = PC_NOCOLLAPSE;
+			}
+		}// end if
+
+		// in case of 16 bits
+		_llseek(fileHandle, -(int) ( BitmapInfoHeader.biSizeImage ), SEEK_END);
+
+		// now read in the Image
+		if ( BitmapInfoHeader.biBitCount == 8 ||
+			BitmapInfoHeader.biBitCount == 16 ||
+			BitmapInfoHeader.biBitCount == 24 ||
+			BitmapInfoHeader.biBitCount == 32 )
+		{
+			try
+			{
+				imageBuffer.reset(new UCHAR[BitmapInfoHeader.biSizeImage]);
+				image.setImage(&image.info(), std::vector<RGBAInfo>(image.info().getPixelCount()));
+			}
+			catch ( const std::bad_alloc& e )
+			{
+				//  if alloc memory failed.
+
+				image.unloadImage();
+				ImageManager::release(imageId);
+				_lclose(fileHandle);
+				throw e;
+			}
+
+			// now read.
+			_lread(fileHandle, static_cast<LPVOID>( imageBuffer.get() ), BitmapInfoHeader.biSizeImage);
+			try
+			{
+				for ( int y = 0; y < abs(BitmapInfoHeader.biHeight); ++y )
+				{
+					int src_y = BitmapInfoHeader.biHeight - y - 1;
+					for ( int x = 0; x < BitmapInfoHeader.biWidth; ++x )
+					{
+						image[y * BitmapInfoHeader.biWidth + x] =
+							getRGBAInfoInImageBuffer(imageBuffer.get(), BitmapInfoHeader, x, src_y);
+					}
+				}
+
+			}
+			catch ( std::out_of_range& e )
+			{
+				image.unloadImage();
+				ImageManager::release(imageId);
+				throw e;
+			}
+		}// end if
+		else
+		{
+			image.unloadImage();
+			ImageManager::release(imageId);
+			throw std::logic_error("Bitmap depth invalid.");
+		}
+		_lclose(fileHandle);
+		image.setLoadState(true);
+
+		return { imageId, image };
+
+*/
+
+
 //Bitmap::Bitmap() : Image()
 //{
 //	mBitMapFileHeader = { 0 };

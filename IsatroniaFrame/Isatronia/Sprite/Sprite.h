@@ -54,12 +54,14 @@ namespace Isatronia::Sprite
 		void setCurrentAnimClip(std::string);
 		void finalize();
 		void loadSpriteFromFile(const std::filesystem::path path);
+
+		Framework::ObserverPtr<Animation> inline getAnimObsPtr(string& _I) { return Resource::AnimationManager::get(mAnimList[_I]); }
 		//------------------------------------------------------------------------------
 		// Member
 		//------------------------------------------------------------------------------
 	private:
 		Isatronia::Windows::PixelPlotMode mPlotMode;
-		std::unordered_map<string, Framework::ObserverPtr<Animation>> mAnimList;
+		std::unordered_map<string, size_t> mAnimList;
 		SpriteState mState;
 		std::string mAnimationIndex;
 	};

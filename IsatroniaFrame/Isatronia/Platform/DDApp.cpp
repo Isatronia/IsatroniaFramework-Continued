@@ -65,7 +65,7 @@ namespace Isatronia::Windows
 
 	void DDApp::Update(const Timer& Timer)
 	{
-		// TODO: ÔÚ´Ë´¦Ìí¼ÓÊµÏÖ´úÂë.
+		// TODO: åœ¨æ­¤å¤„æ·»åŠ å®ç°ä»£ç .
 		RECT destRect, srcRect;
 		InitializeWithZero(destRect);
 		InitializeWithZero(srcRect);
@@ -207,7 +207,7 @@ namespace Isatronia::Windows
 
 	bool DDApp::InitDDraw()
 	{
-		// TODO: ÔÚ´Ë´¦Ìí¼ÓÊµÏÖ´úÂë.
+		// TODO: åœ¨æ­¤å¤„æ·»åŠ å®ç°ä»£ç .
 
 		if ( FAILED(DirectDrawCreateEx(NULL, (void**) &mDD7, IID_IDirectDraw7, NULL)) )
 		{
@@ -378,22 +378,22 @@ namespace Isatronia::Windows
 	void DDApp::renderTargetWithTiling(const RenderingTarget& target)
 	{
 		const auto& destRect = (target.mode == PixelPlotMode::Fixed) ? target.img->getTargetRect(target.targetRect.left, target.targetRect.top) : target.targetRect;
-		const auto srcRect = target.img->getImageRect();  // »ñÈ¡¶¯Ì¬Ô´¾ØĞÎ
+		const auto srcRect = target.img->getImageRect();  // è·å–åŠ¨æ€æºçŸ©å½¢
 
-		// ¼ÆËã·Ö¿é²ÎÊı
-		constexpr int TileHeight = 64;  // ¸ù¾İCPU»º´æĞĞµ÷Õû£¨64-256px£©
+		// è®¡ç®—åˆ†å—å‚æ•°
+		constexpr int TileHeight = 64;  // æ ¹æ®CPUç¼“å­˜è¡Œè°ƒæ•´ï¼ˆ64-256pxï¼‰
 		const int totalHeight = destRect.bottom - destRect.top;
 		const int numTiles = ( totalHeight + TileHeight - 1 ) / TileHeight;
 
 		std::vector<std::jthread> workers;
 		workers.reserve(numTiles);
 
-		// ±ÈÀıÏµÊı¼ÆËã£¨¸¡µãÔËËãÇ°ÖÃ£©
+		// æ¯”ä¾‹ç³»æ•°è®¡ç®—ï¼ˆæµ®ç‚¹è¿ç®—å‰ç½®ï¼‰
 		const float scaleY = static_cast<float>( srcRect.bottom ) / totalHeight;
 
 		for ( int i = 0; i < numTiles; ++i )
 		{
-			// Ä¿±êÇøÓò·Ö¿é
+			// ç›®æ ‡åŒºåŸŸåˆ†å—
 			const int tileTop = destRect.top + i * TileHeight;
 			const int tileBottom = std::min(tileTop + TileHeight, static_cast<int>( destRect.bottom ));
 			const RECT tileDest = {
@@ -403,7 +403,7 @@ namespace Isatronia::Windows
 				tileBottom
 			};
 
-			// ¶ÔÓ¦Ô´ÇøÓò¼ÆËã
+			// å¯¹åº”æºåŒºåŸŸè®¡ç®—
 			const int srcTop = srcRect.top + static_cast<int>( i * TileHeight * scaleY );
 			const int srcBottom = std::min(
 				srcTop + static_cast<int>( ( tileBottom - tileTop ) * scaleY ),
@@ -418,10 +418,10 @@ namespace Isatronia::Windows
 
 			workers.emplace_back([this, &target, tileSrc, tileDest]
 			{
-				// ĞèÒªÈ·±£DrawImageToDDSurfaceÏß³Ì°²È«
+				// éœ€è¦ç¡®ä¿DrawImageToDDSurfaceçº¿ç¨‹å®‰å…¨
 				DrawImageToDDSurface(
 					*target.img,
-					mDDSD,  // ¼ÙÉèddsdÊÇÀà³ÉÔ±
+					mDDSD,  // å‡è®¾ddsdæ˜¯ç±»æˆå‘˜
 					tileSrc,
 					tileDest,
 					target.mode
@@ -436,7 +436,6 @@ namespace Isatronia::Windows
 			std::lock_guard lock(mQueueMutex);
 			mRenderingTargets.push(std::move(_RT));
 		}
-		mQueueCV.notify_one();
 		return;
 	}
 
@@ -455,7 +454,7 @@ namespace Isatronia::Windows
 				mRenderingTargets.pop();
 			}
 
-			// Ö´ĞĞÊµ¼ÊäÖÈ¾£¨´øË®Æ½·Ö¿é£©
+			// æ‰§è¡Œå®é™…æ¸²æŸ“ï¼ˆå¸¦æ°´å¹³åˆ†å—ï¼‰
 			renderTargetWithTiling(target);
 		}
 		return;
@@ -480,7 +479,7 @@ namespace Isatronia::Windows
 		auto it = m_drawStrategies.find(drawMode);
 		if ( it == m_drawStrategies.end() )
 		{
-			// ´¦ÀíÎ´ÖªÄ£Ê½£¨Èç·µ»Ø´íÎóÂë»òÄ¬ÈÏ²ßÂÔ£©
+			// å¤„ç†æœªçŸ¥æ¨¡å¼ï¼ˆå¦‚è¿”å›é”™è¯¯ç æˆ–é»˜è®¤ç­–ç•¥ï¼‰
 			drawMode = PixelPlotMode::Fixed;
 		}
 		const auto& calculator = it->second;
@@ -493,7 +492,7 @@ namespace Isatronia::Windows
 				if ( srcX < SrcRect.left || srcX >= SrcRect.right ||
 					srcY < SrcRect.top || srcY >= SrcRect.bottom )
 				{
-					continue;  // Ìø¹ıÔ½½çÏñËØ
+					continue;  // è·³è¿‡è¶Šç•Œåƒç´ 
 				}
 				auto col = ubmp.getPixelRGBA(srcX, srcY);
 				PlotPixel(ddsd, x, y, col.r, col.g, col.b, col.a);
@@ -568,7 +567,7 @@ namespace Isatronia::Windows
 
 	bool DDApp::InitMainWindow()
 	{
-		// TODO: ÔÚ´Ë´¦Ìí¼ÓÊµÏÖ´úÂë.
+		// TODO: åœ¨æ­¤å¤„æ·»åŠ å®ç°ä»£ç .
 		WNDCLASSEX wc;
 		if ( mhAppInst == nullptr )
 		{
@@ -629,21 +628,21 @@ namespace Isatronia::Windows
 		return true;
 	}
 
-	// ¹Ì¶¨»æÍ¼²ßÂÔ
+	// å›ºå®šç»˜å›¾ç­–ç•¥
 	std::pair<int, int> FixedModeCalculator(int dstX, int dstY,
 		const RECT& srcRect, const RECT& dstRect)
 	{
-		// Ö±½ÓÊ¹ÓÃÔ´Í¼×ø±ê£¨Ğè±ß½ç¼ì²é£©
+		// ç›´æ¥ä½¿ç”¨æºå›¾åæ ‡ï¼ˆéœ€è¾¹ç•Œæ£€æŸ¥ï¼‰
 		int srcX = srcRect.left + ( dstX - dstRect.left );
 		int srcY = srcRect.top + ( dstY - dstRect.top );
 		return { srcX, srcY };
 	}
 
-	// À­Éì»æÍ¼²ßÂÔ
+	// æ‹‰ä¼¸ç»˜å›¾ç­–ç•¥
 	std::pair<int, int> StretchModeCalculator(int dstX, int dstY,
 		const RECT& srcRect, const RECT& dstRect)
 	{
-		// ¼ÆËãËõ·Å±ÈÀı
+		// è®¡ç®—ç¼©æ”¾æ¯”ä¾‹
 		float scaleX = static_cast<float>( srcRect.right - srcRect.left ) /
 			( dstRect.right - dstRect.left );
 		float scaleY = static_cast<float>( srcRect.bottom - srcRect.top ) /
@@ -654,15 +653,16 @@ namespace Isatronia::Windows
 		return { srcX, srcY };
 	}
 
-	// ÖØ¸´»æÍ¼²ßÂÔ
+	// é‡å¤ç»˜å›¾ç­–ç•¥
 	std::pair<int, int> RepeatModeCalculator(int dstX, int dstY,
 		const RECT& srcRect, const RECT& dstRect)
 	{
-		// È¡Ä£ÊµÏÖÖØ¸´
+		// å–æ¨¡å®ç°é‡å¤
 		int srcWidth = srcRect.right - srcRect.left;
 		int srcHeight = srcRect.bottom - srcRect.top;
-		int srcX = srcRect.left + ( ( dstX - dstRect.left ) % srcWidth );
-		int srcY = srcRect.top + ( ( dstY - dstRect.top ) % srcHeight );
+		
+		int srcX = srcWidth ? srcRect.left + ( ( dstX - dstRect.left ) % srcWidth ) : srcRect.left;
+		int srcY = srcHeight ? srcRect.top + ( ( dstY - dstRect.top ) % srcHeight ) : srcRect.top;
 		return { srcX, srcY };
 	}
 }// end namespace

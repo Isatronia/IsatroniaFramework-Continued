@@ -1,5 +1,6 @@
 #pragma once
 #include "IsatroniaFramework.h"
+#include "PhysicsActor.h"
 #include <functional>
 
 using RenderingTargetSubmitter = std::function<void(Isatronia::Windows::RenderingTarget)>;
@@ -19,14 +20,18 @@ class GameObjectSprite
 {
 public:
 	GameObjectSprite();
-	GameObjectSprite(GameObjectSprite&&);
+	~GameObjectSprite();
+	GameObjectSprite(GameObjectSprite&);
+	GameObjectSprite(GameObjectSprite&&) noexcept;
 	void operator=(GameObjectSprite&&);
 
 	void loadSprite(const std::filesystem::path path);
 
-	Isatronia::Windows::RenderingTarget generateRenderingTarget();
+	inline obs_ptr<Isatronia::Physics::PhysicsActor2D> getActor() { return Isatronia::Physics::PhysicsActor2DManager::get(mActor); };
+	inline Isatronia::Sprite::Sprite& getSprite() { return mSprite; };
+	Isatronia::Windows::RenderingTarget generateRenderingTarget(POINT CameraPos = { 0,0 });
 public:
-	obs_ptr<Isatronia::Physics::PhysicsActor2D> mActor;
+	size_t mActor;
 	Isatronia::Sprite::Sprite mSprite;
 };
 
@@ -39,24 +44,38 @@ public:
 		return inst;
 	}
 
-
-	void initialize(const std::filesystem::path _ConfigPath = std::filesystem::path(""));
+	void initialize();
+	void finalize();
+	void initializeDetectors();
 	void registerRenderingTargetSubmitFunction(RenderingTargetSubmitter);
 
 	void onPhysics();
 	void onRendering();
+	
 
-	void registerGameObjectSprite(GameObjectSprite&);
+	size_t registerGameObjectSprite(GameObjectSprite&);
+	std::vector<size_t> registerGameObjectSprite(std::vector<GameObjectSprite>&);
+	Isatronia::Framework::ObserverPtr<GameObjectSprite> getGosByTypeAndIndex(size_t _I, Isatronia::Physics::PhysicsActorType _Ty) const;
+
+	inline void startPhysics() { mWorld.signTimer(); };
+	inline void setWorldSize(RECT _R) { mWorld.setWorldSize(_R); };
+	inline void setWorldSize(Isatronia::Physics::IFAABB2D _A) { mWorld.setWorldSize(_A); };
+	inline void registKeyDownEvent(Isatronia::Windows::KeyDownEventRecall _KE) { mKDE = std::move(_KE); };
+	inline void registKeyUpEvent(Isatronia::Windows::KeyDownEventRecall _KE) { mKUE = std::move(_KE); };
+	inline void onKeyDown(WPARAM wParam) { if ( mKDE ) mKDE(wParam); };
+	inline void onKeyUp(WPARAM wParam) { if ( mKUE ) mKUE(wParam); };
+	inline void setGravity(DirectX::XMFLOAT2 _G) { mWorld.setGravity(_G); };
+
 protected:
 	Stage();
 	Stage(const std::filesystem::path);
 	Stage(Stage& _S);
 	Stage(Stage&& _S);
 private:
-	Isatronia::Physics::IFAABB2D mStageWorld;
 	std::array<std::vector<GameObjectSprite>, static_cast<int>( Isatronia::Physics::PhysicsActorType::size )> mGosList;
 	POINT mCameraPosition;
-
+	Isatronia::Windows::KeyDownEventRecall mKDE;
+	Isatronia::Windows::KeyDownEventRecall mKUE;
 	RenderingTargetSubmitter mRenderingTargetSubmitter;
 
 	// Detectors:

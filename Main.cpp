@@ -23,7 +23,7 @@ using std::pair;
 
 using namespace Isatronia::Windows;
 
-
+extern void DemoGameUnitTest();
 
 class TestApp :public DDApp
 {
@@ -49,10 +49,7 @@ public:
 
 private:
 	std::vector<string> mDebugStrings = std::vector<string>();
-	Stage mCurrentStage = Stage("F:\Programs\Visual Studio 2022\IsatroniaFrame\rcs\stage.ifstage");
-	size_t animid = 0;
-	size_t bkgid = 0;
-	int animx = 128, animy = 128;
+	size_t bkg_id = 0;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -69,12 +66,14 @@ int APIENTRY WinMain(
 {
 	using std::ifstream;
 
+	std::locale::global(std::locale("en_US.UTF-8"));
+
 	// buffer String
 	char sz[100] = { 0 };
 
 	try
 	{
-		// Ç°ÖÃÊı¾İÔØÈë
+		// å‰ç½®æ•°æ®è½½å…¥
 
 		// Init App
 		TestApp app(hInstance);
@@ -96,16 +95,15 @@ int APIENTRY WinMain(
 
 void TestApp::LogicTick(const Timer& Timer)
 {
-
+	Stage::getInstance().onPhysics();
 }
 
 void TestApp::Draw(const Timer& Timer)
 {
-	submitRenderTask({ Isatronia::Resource::ImageManager::get(bkgid) , {0,0,1920,1080}, PixelPlotMode::Fixed });
-	submitRenderTask(
-		{ Isatronia::Resource::AnimationManager::get(animid)->getCurrentImage() ,
-		Isatronia::Resource::AnimationManager::get(animid)->getCurrentImage()->getTargetRect(animx,animy),
-		PixelPlotMode::Fixed});
+	using Isatronia::Resource::ImageManager;
+	auto bkg_ptr = ImageManager::get(bkg_id);
+	submitRenderTask({ bkg_ptr, bkg_ptr->getImageRect(), Isatronia::Windows::PixelPlotMode::Fixed});
+	Stage::getInstance().onRendering();
 	
 	startRendering();
 	return;
@@ -113,7 +111,7 @@ void TestApp::Draw(const Timer& Timer)
 
 void TestApp::Update(const Timer& Timer)
 {
-	// TODO: ÔÚ´Ë´¦Ìí¼ÓÊµÏÖ´úÂë.
+	// TODO: åœ¨æ­¤å¤„æ·»åŠ å®ç°ä»£ç .
 	//------------------------------------------------------------------------------
 	// Logic Tick
 	//------------------------------------------------------------------------------
@@ -160,7 +158,7 @@ void TestApp::Update(const Timer& Timer)
 	for ( int i = 0; i < mDebugStrings.size(); ++i )
 	{
 		wstring _DebugInfo = wstring(mDebugStrings[i].begin(), mDebugStrings[i].end());
-		TextOut(hdc, 0, ( 30 + 15 * i ), _DebugInfo.c_str(), _DebugInfo.size());
+		TextOut(hdc, 0, ( 30 + 15 * i ), _DebugInfo.c_str(), static_cast<int>( _DebugInfo.size() ));
 	}
 	vector<string>().swap(mDebugStrings);
 	mDebugStrings.reserve(8);
@@ -180,49 +178,39 @@ void TestApp::Update(const Timer& Timer)
 
 void TestApp::KeyDownEvent(WPARAM wParam)
 {
-	switch ( wParam )
-	{
-	case'W':
-		animy -= 10;
-		break;
-	case'S':
-		animy += 10;
-		break;
-	case'A':
-		animx -= 10;
-		break;
-	case 'D':
-		animx += 10;
-		break;
-	default:
-		break;
-	}
+	
 }
 
 void TestApp::GlobalInitialization()
 {
+	setFrameRate(75);
 	Isatronia::Resource::ImageManager::Initialize();
 	Isatronia::Resource::AnimationManager::Initialize();
+	Isatronia::Physics::AABBManager::Initialize();
+	Isatronia::Physics::PA2DManager::Initialize();
 
 	Isatronia::Resource::ImageManager::setLoader(std::make_unique<Isatronia::Resource::BitmapLoader>());
 	Isatronia::Resource::AnimationManager::setLoader(std::make_unique<Isatronia::Resource::AnimationLoader>());
 
+	auto [id, img] = Isatronia::Resource::ImageManager::load("F:\\Programs\\Visual Studio 2022\\IsatroniaFrame\\rcs\\bkg.bmp");
+	bkg_id = id;
 	//------------------------------------------------------------------------------
 	// Test Data load
 	//------------------------------------------------------------------------------
-
-	mCurrentStage.registerRenderingTargetSubmitFunction([this] (Isatronia::Windows::RenderingTarget _RT) { this->submitRenderTask(std::move(_RT)); });
-
-	auto [animId, anim] = Isatronia::Resource::AnimationManager::load("F:\\Programs\\Visual Studio 2022\\UvcDDApp\\rcs\\chara\\runl.ifclip");
-	animid = animId;
-	auto [imgId, img] = Isatronia::Resource::ImageManager::load("F:\\Programs\\Visual Studio 2022\\UvcDDApp_legacy\\rcs\\bkg.bmp");
-	bkgid = imgId;
+	
+	DemoGameUnitTest();
+	Stage::getInstance().registerRenderingTargetSubmitFunction([this] (Isatronia::Windows::RenderingTarget&& _R)
+	{
+		this->submitRenderTask(std::move(_R));
+		return;
+	});
+	Stage::getInstance().startPhysics();
 	return;
 }
 
 void TestApp::Initialize()
 {
-	// TODO: ÔÚ´Ë´¦Ìí¼ÓÊµÏÖ´úÂë.
+	// TODO: åœ¨æ­¤å¤„æ·»åŠ å®ç°ä»£ç .
 	if ( !InitMainWindow() )
 	{
 		throw std::runtime_error(
@@ -241,7 +229,7 @@ void TestApp::Initialize()
 
 LRESULT TestApp::MsgProc(HWND hwnd, UINT mMessage, WPARAM wParam, LPARAM lParam)
 {
-	// TODO: ÔÚ´Ë´¦Ìí¼ÓÊµÏÖ´úÂë.
+	// TODO: åœ¨æ­¤å¤„æ·»åŠ å®ç°ä»£ç .
 	switch ( mMessage )
 	{
 	case WM_ACTIVATE:
@@ -264,17 +252,19 @@ LRESULT TestApp::MsgProc(HWND hwnd, UINT mMessage, WPARAM wParam, LPARAM lParam)
 	break;
 	case WM_KEYDOWN:
 		KeyDownEvent(wParam);
+		Stage::getInstance().onKeyDown(wParam);
 		break;
 	case WM_KEYUP:
 	{
 		//KeyUpEvent(wParam);
+		Stage::getInstance().onKeyUp(wParam);
 		break;
 	}
 	case WM_PAINT:
 	{
 		PAINTSTRUCT ps;
 		HDC hdc = BeginPaint(hwnd, &ps);
-		// TODO: ÔÚ´Ë´¦Ìí¼ÓÊ¹ÓÃ hdc µÄÈÎºÎ»æÍ¼´úÂë...
+		// TODO: åœ¨æ­¤å¤„æ·»åŠ ä½¿ç”¨ hdc çš„ä»»ä½•ç»˜å›¾ä»£ç ...
 		EndPaint(hwnd, &ps);
 	}
 	break;
@@ -296,7 +286,11 @@ LRESULT TestApp::MsgProc(HWND hwnd, UINT mMessage, WPARAM wParam, LPARAM lParam)
 
 void TestApp::Finalize()
 {
+	Stage::getInstance().finalize();
 	Isatronia::Resource::AnimationManager::Finalize();
 	Isatronia::Resource::ImageManager::Finalize();
+
+	Isatronia::Physics::PhysicsActor2DManager::Finalize();
+	Isatronia::Physics::AABBManager::Finalize();
 	return;
 }

@@ -43,37 +43,39 @@ namespace Isatronia::Framework
 	class ObserverPtr
 	{
 	private:
-		T* ptr; // ·â×°Ô­Ê¼Ö¸Õë£¬½öÓÃÓÚ·ÃÎÊ
+		T* ptr; // å°è£…åŸå§‹æŒ‡é’ˆï¼Œä»…ç”¨äºè®¿é—®
 		bool mIsValid;
 
 	public:
-		// ÔÊĞí´ÓÔ­Ê¼Ö¸Õë¡¢ÖÇÄÜÖ¸Õë»òÆäËû ObserverPtr ¹¹Ôì, Ä¬ÈÏ¹¹ÔìÒ»¸önullptrµÄ¶ÔÏó
+		// å…è®¸ä»åŸå§‹æŒ‡é’ˆã€æ™ºèƒ½æŒ‡é’ˆæˆ–å…¶ä»– ObserverPtr æ„é€ , é»˜è®¤æ„é€ ä¸€ä¸ªnullptrçš„å¯¹è±¡
 		//ObserverPtr() : ptr(nullptr) {};
-		explicit ObserverPtr(T* p = nullptr, bool isValid = false);
+		//explicit ObserverPtr(T* p = nullptr);
+		explicit ObserverPtr(T* p = nullptr);
 		explicit ObserverPtr(const std::shared_ptr<T>& sp);
 		explicit ObserverPtr(const std::unique_ptr<T>& up);
-		explicit ObserverPtr(const ObserverPtr<T>&& _P) noexcept;
 
-		// ÔÊĞí¿½±´¹¹ÔìºÍ¸³Öµ
-		ObserverPtr(const ObserverPtr&) = default;
-		ObserverPtr& operator=(const ObserverPtr&) = default;
+		// å…è®¸æ‹·è´æ„é€ å’Œèµ‹å€¼
+		ObserverPtr(const ObserverPtr<T>&);
+		ObserverPtr(const ObserverPtr<T>&& _P) noexcept;
+		ObserverPtr<T>& operator=(const ObserverPtr<T>&);
 
-		// Ìá¹©Ö¸Õë·ÃÎÊÓïÒå
+		// æä¾›æŒ‡é’ˆè®¿é—®è¯­ä¹‰
 		T* operator->() const;
 		T& operator*() const;
-		bool operator==(ObserverPtr<T>&);
-		bool operator==(ObserverPtr<T>&&);
+		bool operator==(const ObserverPtr<T>)const;
 
-		// ÏÔÊ½»ñÈ¡Ô­Ê¼Ö¸Õë£¨¿ÉÑ¡£©
+		// æ˜¾å¼è·å–åŸå§‹æŒ‡é’ˆï¼ˆå¯é€‰ï¼‰
 		T* get() const;
 		T& obj() const;
-		// ½ûÖ¹ÈÎºÎÊÍ·ÅÄÚ´æµÄ²Ù×÷
-		// ²»Ìá¹© release()¡¢reset() »òÎö¹¹º¯ÊıÖĞµÄ delete ²Ù×÷
+		// ç¦æ­¢ä»»ä½•é‡Šæ”¾å†…å­˜çš„æ“ä½œ
+		// ä¸æä¾› release()ã€reset() æˆ–ææ„å‡½æ•°ä¸­çš„ delete æ“ä½œ
 
 		void valid();
 		void expire();
 		bool isValid();
 	};
+	/*template<typename T>
+	bool operator==(const ObserverPtr<T>, const ObserverPtr<T>) { return lhs.isValid() && rhs.isValid() && lhs.ptr == rhs.ptr; };*/
 	//------------------------------------------------------------------------------
 	// Set alias
 	//------------------------------------------------------------------------------
@@ -101,7 +103,7 @@ namespace Isatronia::Framework
 
 		ObserverPtr<T> getResourceById(size_t);
 		size_t allocResource();
-		void releaseResource(size_t id);
+		void releaseResource(size_t id) noexcept;
 
 		void resize(size_t size = -1);
 		void reorder();
@@ -116,7 +118,7 @@ namespace Isatronia::Framework
 		size_t mNextId;
 		size_t mCapacity;
 
-		// ¶ÁĞ´Ëø
+		// è¯»å†™é”
 		mutable std::shared_mutex mAccessMutex;
 	};
 	//------------------------------------------------------------------------------
@@ -254,21 +256,36 @@ namespace Isatronia::Framework
 	//------------------------------------------------------------------------------
 	//------------------------------------------------------------------------------
 	//------------------------------------------------------------------------------
-	//	´úÂëÊµÏÖ
+	//	ä»£ç å®ç°
 	//------------------------------------------------------------------------------
 
 	//------------------------------------------------------------------------------
 	// ObserverPtr
 	//------------------------------------------------------------------------------
 
-	// ÔÊĞí´ÓÔ­Ê¼Ö¸Õë¡¢ÖÇÄÜÖ¸Õë»òÆäËû ObserverPtr ¹¹Ôì
-	template<typename T>
-	inline ObserverPtr<T>::ObserverPtr(T* p, bool valid) : ptr(p), mIsValid(valid)
+	// å…è®¸ä»åŸå§‹æŒ‡é’ˆã€æ™ºèƒ½æŒ‡é’ˆæˆ–å…¶ä»– ObserverPtr æ„é€ 
+	/*template<typename T>
+	inline ObserverPtr<T>::ObserverPtr(T* p)
 	{
-		if ( p != nullptr )
+		ptr = p;
+		if ( ptr != nullptr )
 		{
 			mIsValid = true;
+			return;
 		}
+		mIsValid = false;
+		return;
+	}*/
+	template<typename T>
+	inline ObserverPtr<T>::ObserverPtr(T* p)
+	{
+		ptr = p;
+		if ( ptr != nullptr )
+		{
+			mIsValid = true;
+			return;
+		}
+		mIsValid = false;
 		return;
 	}
 	template<typename T>
@@ -290,7 +307,23 @@ namespace Isatronia::Framework
 		return;
 	}
 
-	// Ìá¹©Ö¸Õë·ÃÎÊÓïÒå
+	template<typename T>
+	inline ObserverPtr<T>::ObserverPtr(const ObserverPtr<T>& _P)
+	{
+		ptr = _P.ptr;
+		mIsValid = _P.mIsValid;
+	}
+
+	template<typename T>
+	inline ObserverPtr<T>& ObserverPtr<T>::operator=(const ObserverPtr<T>& _P)
+	{
+		// TODO: insert return statement here
+		ptr = _P.ptr;
+		mIsValid = _P.mIsValid;
+		return *this;
+	}
+
+	// æä¾›æŒ‡é’ˆè®¿é—®è¯­ä¹‰
 	template<typename T>
 	inline T* ObserverPtr<T>::operator->() const
 	{
@@ -310,18 +343,12 @@ namespace Isatronia::Framework
 	}
 
 	template<typename T>
-	inline bool ObserverPtr<T>::operator==(ObserverPtr<T>& _P)
+	inline bool ObserverPtr<T>::operator==(const ObserverPtr<T> _P)const
 	{
 		return ptr == _P.ptr;
 	}
 
-	template<typename T>
-	inline bool ObserverPtr<T>::operator==(ObserverPtr<T>&& _P)
-	{
-		return ptr == _P.ptr;
-	}
-
-	// ÏÔÊ½»ñÈ¡Ô­Ê¼Ö¸Õë£¨¿ÉÑ¡£©
+	// æ˜¾å¼è·å–åŸå§‹æŒ‡é’ˆï¼ˆå¯é€‰ï¼‰
 	template<typename T>
 	inline T* ObserverPtr<T>::get() const
 	{
@@ -418,21 +445,25 @@ namespace Isatronia::Framework
 			{
 				CurrentId = mNextId++;
 			}
-			mIndexMapper.insert({ mNextId, mFreeIndexs.back() });
+			mIndexMapper.insert({ CurrentId, mFreeIndexs.back() });
 			mMemoryBlock[mFreeIndexs.back()].initialize();
-			mMemoryBlock[mFreeIndexs.back()].setId(mNextId);
+			mMemoryBlock[mFreeIndexs.back()].setId(CurrentId);
 			mFreeIndexs.pop_back();
+			return CurrentId;
 		}
 		else
 		{
+			CurrentId = mNextId++;
 			mMemoryBlock.emplace_back(T());
-			mIndexMapper.insert({ mNextId, mMemoryBlock.size() - 1 });
+			mMemoryBlock.back().initialize();
+			mMemoryBlock.back().setId(CurrentId);
+			mIndexMapper.insert({ CurrentId, mMemoryBlock.size() - 1 });
 		}
-		return mNextId;
+		return CurrentId;
 	}
 
 	template<ClassEntity T>
-	void MemoryBlock<T>::releaseResource(size_t id)
+	void MemoryBlock<T>::releaseResource(size_t id) noexcept
 	{
 		std::unique_lock<std::shared_mutex> lock(mAccessMutex);
 		auto it = mIndexMapper.find(id);
@@ -459,7 +490,7 @@ namespace Isatronia::Framework
 			mMemoryBlock.reserve(size);
 			for ( size_t i = mCapacity; i < size; ++i )
 			{
-				mFreeIndexs.push_back(i);
+				mFreeIndexs.push_back(static_cast<int>( i ));
 			}
 		}
 		else
@@ -496,7 +527,7 @@ namespace Isatronia::Framework
 		newMemoryBlock.reserve(mCapacity);
 		for ( const auto& [id, old_idx] : mIndexMapper )
 		{
-			newIndexMapper[id] = newMemoryBlock.size();
+			newIndexMapper[id] = static_cast<int>( newMemoryBlock.size() );
 			newMemoryBlock.emplace_back(std::move(mMemoryBlock[old_idx]));
 		}
 
@@ -511,8 +542,8 @@ namespace Isatronia::Framework
 	{
 		std::shared_lock<std::shared_mutex> lock(mAccessMutex);
 		auto it = mIndexMapper.find(id);
-		if ( it == mIndexMapper.end() )return ObserverPtr<T>(nullptr, false);
-		return ObserverPtr<T>(&mMemoryBlock[it->second], true);
+		if ( it == mIndexMapper.end() )return ObserverPtr<T>(nullptr);
+		return ObserverPtr<T>(&mMemoryBlock[it->second]);
 	}
 
 	template<ClassEntity T>

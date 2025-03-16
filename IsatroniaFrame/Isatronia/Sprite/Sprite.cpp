@@ -11,6 +11,7 @@
 namespace Isatronia::Sprite
 {
 	using namespace Isatronia::Exception;
+	using Resource::AnimationManager;
 
 	template<typename T>
 	inline void _SWAP_AND_RELEASE(T*& _Source, T*& _Target)
@@ -27,16 +28,18 @@ namespace Isatronia::Sprite
 
 	Sprite::Sprite()
 	{
-		std::unordered_map<string, Framework::ObserverPtr<Animation>>().swap(mAnimList);
+		std::unordered_map<string, size_t>().swap(mAnimList);
 		mState = SpriteState::beforeCreate;
 		mAnimationIndex = "idle";
+		mPlotMode = Isatronia::Windows::PixelPlotMode::Fixed;
 	}
 
 	Sprite::Sprite(const std::string& path)
 	{
-		mAnimList = std::unordered_map<string, Framework::ObserverPtr<Animation>>();
+		mAnimList = std::unordered_map<string, size_t>();
 		mState = SpriteState::beforeCreate;
 		mAnimationIndex = std::string();
+		mPlotMode = Isatronia::Windows::PixelPlotMode::Fixed;
 	}
 
 	Sprite::Sprite(Sprite&& _S) noexcept
@@ -44,7 +47,7 @@ namespace Isatronia::Sprite
 		mAnimList.swap(_S.mAnimList);
 		mState = _S.mState;
 		mAnimationIndex = _S.mAnimationIndex;
-
+		mPlotMode = _S.mPlotMode;
 		// deal with pointers.
 		return;
 	}
@@ -53,7 +56,7 @@ namespace Isatronia::Sprite
 	{
 		for ( auto [s, anim] : mAnimList )
 		{
-			anim->finalize();
+			AnimationManager::release(anim);
 		}
 		return;
 	}
@@ -64,6 +67,7 @@ namespace Isatronia::Sprite
 		mAnimList.swap(_S.mAnimList);
 		mState = _S.mState;
 		mAnimationIndex = _S.mAnimationIndex;
+		mPlotMode = _S.mPlotMode;
 		return;
 	}
 
@@ -71,7 +75,7 @@ namespace Isatronia::Sprite
 	{
 		try
 		{
-			return ( mAnimList[mAnimationIndex]->getCurrentImage() );
+			return ( getAnimObsPtr(mAnimationIndex)->getCurrentImage() );
 		}
 		catch ( ... )
 		{
@@ -100,10 +104,10 @@ namespace Isatronia::Sprite
 	{
 		for ( auto [k, v] : mAnimList )
 		{
-			v->finalize();
+			AnimationManager::release(v);
 		}
-		mState = SpriteState::beforeCreate;
-		mAnimationIndex = 'idle';
+		mState = Isatronia::Sprite::SpriteState::beforeCreate;
+		mAnimationIndex = "idle";
 	}
 
 	//------------------------------------------------------------------------------
@@ -114,24 +118,47 @@ namespace Isatronia::Sprite
 	{
 		namespace fs = std::filesystem;
 		using namespace Framework;
+		using Isatronia::Windows::PixelPlotMode;
 		if ( !fs::exists(path) )
 		{
 			throw std::runtime_error("File not found (path: " + path.string() + " )");
 		}
-		std::ifstream file = std::ifstream(path.string());
+		std::ifstream file = std::ifstream(path);
+		if ( !file )
+		{
+			throw std::runtime_error("File not found (path: " + path.string() + " )");
+
+		}
 		string line = "";
 		try
 		{
 			while ( std::getline(file, line) )
 			{
-				// ¥¶¿Ì√ø“ª––ƒ⁄»›
+				// Â§ÑÁêÜÊØè‰∏ÄË°åÂÜÖÂÆπ
 				auto [key, v] = Isatronia::Framework::splitKeyValue(line);
 				auto keys = Isatronia::Framework::splitString(key, ' ');
 				std::string val = make_string(strip(v));
 				if ( 1 == keys.size() )
 				{
+					if ( "mode" == key )
+					{
+						if ( "fixed" == val )
+						{
+							mPlotMode = PixelPlotMode::Fixed;
+							continue;
+						}
+						if ( "strech" == val )
+						{
+							mPlotMode = PixelPlotMode::Stretch;
+							continue;
+						}
+						if ( "repeat" == val )
+						{
+							mPlotMode = PixelPlotMode::Repeat;
+						}
+					}
 					continue;
-				}
+				}// Key size 1 end
 				if ( 2 == keys.size() )
 				{
 					if ( "clip" == keys[0] )
@@ -141,7 +168,7 @@ namespace Isatronia::Sprite
 							Resource::AnimationManager::setLoader(std::make_unique<Resource::AnimationLoader>());
 						}
 						auto [animid, anim] = Resource::AnimationManager::load(val);
-						mAnimList[keys[1]] = Resource::AnimationManager::get(animid);
+						mAnimList[keys[1]] = animid;
 						continue;
 					}
 					continue;

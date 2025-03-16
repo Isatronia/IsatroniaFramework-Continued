@@ -42,7 +42,7 @@ namespace Isatronia::Resource
 	private:
 		Framework::Timer mTimer;
 		unsigned __int32 mFrameGap;
-		// ´æ·ÅImageµÄid
+		// å­˜æ”¾Imageçš„id
 		std::vector<size_t> mAnimClip;
 		unsigned __int32 mIndex;
 	};

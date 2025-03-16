@@ -9,6 +9,7 @@
 #include <unordered_map>
 #include <string>
 #include <utility>
+#include <codecvt>
 #include "../Resource/RGBInfo.h"
 
 #define __RGB32BIT(a,r,g,b) ((b) + ((g) << 8) + ((r) << 16) + ((a) << 24))
@@ -19,8 +20,8 @@ namespace Isatronia::Framework
 	template<typename T>
 	void Swap(T& a, T& b) { T c; c = a; a = b; b = c; };
 
-	// UvcRectÀà£º
-	// ´æ´¢ÁËÒ»Ð©ÓÃÓÚäÖÈ¾ºÍÅÐ¶¨µÄ¾ØÐÎ
+	// UvcRectç±»ï¼š
+	// å­˜å‚¨äº†ä¸€äº›ç”¨äºŽæ¸²æŸ“å’Œåˆ¤å®šçš„çŸ©å½¢
 	class IFRect
 	{
 	public:
@@ -51,7 +52,6 @@ namespace Isatronia::Framework
 		int x,
 		int y);
 
-
 	std::pair<std::string_view, std::string_view> splitKeyValue(std::string_view s, const char delimiter = '=');
 
 	std::vector<std::string> splitString(std::string_view s, char delimiter = ',');
@@ -62,6 +62,14 @@ namespace Isatronia::Framework
 
 	inline std::string make_string(const std::string_view _SV) { return std::string(_SV); };
 
+#if defined(_WIN32)
+
+	std::string WStringToString(const std::wstring& wstr, UINT codePage = CP_ACP);
+#elif defined(__unix__) || defined(__linux__)
+
+	std::string WStringToString(const std::wstring& wstr) { std::wstring_convert<std::codecvt_utf8<wchar_t>> converter; return converter.to_bytes(wstr); }
+
+#endif
 	class StaticConfig
 	{
 	public:

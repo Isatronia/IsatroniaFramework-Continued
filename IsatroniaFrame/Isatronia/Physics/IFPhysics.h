@@ -1,10 +1,11 @@
 #pragma once
 #include <DirectXMath.h>
-
 #include "Utils.h"
 #include "IFMemory.h"
 #include "PhysicsActor.h"
 #include "Detectors.h"
+#include "QuadTree.h"
+#include "Timer.h"
 #include "AABB.h"
 
 namespace Isatronia::Physics
@@ -21,22 +22,31 @@ namespace Isatronia::Physics
 		IFPhysicWorld2D();
 		~IFPhysicWorld2D();
 
-		void initializeStaticDetector();
+		void initializeDetectors();
+		void initialize();
 
 		void PhysicsTick();
 
-		void setBroadPhaseDetector(std::unique_ptr<Detectors::BroadPhaseDetectorInterface2D>, PhysicsActorType);
+		void setBroadPhaseDetector(PhysicsActorType, std::unique_ptr<Detectors::BroadPhaseDetectorInterface2D>);
 		void registActor(Framework::ObserverPtr<PhysicsActor2D>);
 
 		void setGravity(DirectX::XMFLOAT2);
 
 		void clear();
 		void operator=(IFPhysicWorld2D&&) noexcept;
+
+		inline void setWorldSize(const IFAABB2D _A) { mWorldSize.setBounds(_A); };
+		inline void setWorldSize(const RECT _R) { mWorldSize.setBounds(_R); }
+		inline const IFAABB2D& getWorldSize() { return mWorldSize; };
+		inline void signTimer() { mTimer.Sign(); return; };
 	private:
+		inline Framework::ObserverPtr<PhysicsActor2D> getActorObsp(size_t id) { return PA2DManager::get(id); };
 
 	private:
+		Isatronia::Framework::Timer mTimer;
+		IFAABB2D mWorldSize;
 		DirectX::XMFLOAT2 mGravity;
 		std::array<std::unique_ptr<Detectors::BroadPhaseDetectorInterface2D>, static_cast<int>( PhysicsActorType::size )> mBroadPhaseDetector;
-		std::array<std::vector<Framework::ObserverPtr<PhysicsActor2D>>, static_cast<int>( PhysicsActorType::size )> mRegistedPhysicsActors;
+		std::array<std::vector<size_t>, static_cast<int>( PhysicsActorType::size )> mRegistedPhysicsActors;
 	};
 }

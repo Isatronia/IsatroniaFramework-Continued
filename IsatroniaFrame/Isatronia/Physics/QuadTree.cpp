@@ -1,4 +1,3 @@
-#include <algorithm>
 #include "QuadTree.h"
 
 namespace Isatronia::Physics::Detectors
@@ -6,14 +5,6 @@ namespace Isatronia::Physics::Detectors
 	QuadTreeNode::~QuadTreeNode()
 	{
 		AABBManager::release(mBounds.mId);
-		for ( auto _P : mNextNodes )
-		{
-			delete _P;
-		}
-		for ( auto _A : mRegistedActors )
-		{
-			PhysicsActor2DManager::release(_A->getId());
-		}
 		return;
 	}
 
@@ -34,27 +25,23 @@ namespace Isatronia::Physics::Detectors
 
 	void QuadTreeNode::insert(const Physics::PhysicsActor2D& _A, UINT16 Depth)
 	{
-		// µΩ¥Ô◊Ó¥Û…Ó∂»£¨ªÚ…–Œ¥◊∞¬˙£¨÷±Ω”–¥»Î
+		// Âà∞ËææÊúÄÂ§ßÊ∑±Â∫¶ÔºåÊàñÂ∞öÊú™Ë£ÖÊª°ÔºåÁõ¥Êé•ÂÜôÂÖ•
 		if ( Depth > mDepth || mRegistedActors.size() < mCapacity )
 		{
-			mRegistedActors.emplace_back(PhysicsActor2DManager::get(_A.getId()));
+			mRegistedActors.emplace_back(_A.getId());
 			return;
 		}
-		// ◊”Ω⁄µ„…–Œ¥¥¥Ω®£¨¥¥Ω®◊”Ω⁄µ„
-		for ( auto _N : mNextNodes )
+		// Â≠êËäÇÁÇπÂ∞öÊú™ÂàõÂª∫ÔºåÂàõÂª∫Â≠êËäÇÁÇπ
+		for ( auto& _N : mNextNodes )
 		{
 			if ( !_N )
 			{
-				auto bounds = mBounds.splitIntoQuadrants();
-				for ( int i = 0; i < 4; ++i )
-				{
-					mNextNodes[i] = new QuadTreeNode({ *bounds[i], mCapacity, mDepth });
-				}
+				createSubNodes();
 				break;
 			}
 		}
-		// ºÏ≤‚ «∑Ò”–“ª∏ˆ◊”Ω⁄µ„ÕÍ»´∞¸∫¨’‚∏ˆ‘™Àÿ
-		for ( auto _Node : mNextNodes )
+		// Ê£ÄÊµãÊòØÂê¶Êúâ‰∏Ä‰∏™Â≠êËäÇÁÇπÂÆåÂÖ®ÂåÖÂê´Ëøô‰∏™ÂÖÉÁ¥†
+		for ( auto& _Node : mNextNodes )
 		{
 			if ( _Node->isAABBInside(_A.getHitBox()) )
 			{
@@ -62,23 +49,23 @@ namespace Isatronia::Physics::Detectors
 				return;
 			}
 		}
-		// ∑Ò‘Ú◊¢≤·’‚∏ˆ‘™ÀÿµΩ±æΩ⁄µ„
+		// Âê¶ÂàôÊ≥®ÂÜåËøô‰∏™ÂÖÉÁ¥†Âà∞Êú¨ËäÇÁÇπ
 		mRegistedActors.emplace_back(_A.getId());
 		return;
 	}
 
 	void QuadTreeNode::remove(Framework::ObserverPtr<PhysicsActor2D> _AP)
 	{
-		auto it = std::find(mRegistedActors.begin(), mRegistedActors.end(), _AP);
+		auto it = std::find(mRegistedActors.begin(), mRegistedActors.end(), _AP->getId());
 		if ( it != mRegistedActors.end() )
 		{
-			// ’“µΩ¡À£¨÷±Ω”…æ≥˝
+			// ÊâæÂà∞‰∫ÜÔºåÁõ¥Êé•Âà†Èô§
 			mRegistedActors.erase(it);
 		}
 		else
 		{
-			// µ›πÈ≤È’“◊”«¯º‰
-			for ( auto _N : mNextNodes )
+			// ÈÄíÂΩíÊü•ÊâæÂ≠êÂå∫Èó¥
+			for ( auto& _N : mNextNodes )
 			{
 				if ( _N->isAABBInside(_AP->getHitBox()) )
 				{
@@ -99,18 +86,36 @@ namespace Isatronia::Physics::Detectors
 		return false;
 	}
 
-	std::vector<Framework::ObserverPtr<Physics::PhysicsActor2D>> QuadTreeNode::collisionDetect(Framework::ObserverPtr<Physics::PhysicsActor2D> _AP)
+	void QuadTreeNode::createSubNodes()
 	{
-		auto res = std::vector<Framework::ObserverPtr<Physics::PhysicsActor2D>>();
-		if ( isAABBInside(_AP->getHitBox()) )
+		auto bounds = mBounds.splitIntoQuadrants();
+		for ( int i = 0; i < 4; ++i )
+		{
+			mNextNodes[i] = std::make_unique<QuadTreeNode>(QuadTreeDesc(*bounds[i], mCapacity, mDepth));
+		}
+	}
+
+	void QuadTreeNode::clear()
+	{
+		for ( auto& p : mNextNodes )
+		{
+			createSubNodes();
+		}
+		std::vector<size_t>().swap(mRegistedActors);
+	}
+
+	std::vector<size_t> QuadTreeNode::collisionDetect(const IFAABB2D& _AB)
+	{
+		std::vector<size_t> res = std::vector<size_t>();
+		if ( isAABBInside(_AB) )
 		{
 			res.insert(res.end(), mRegistedActors.begin(), mRegistedActors.end());
 		}
-		for ( auto _N : mNextNodes )
+		for ( auto& _N : mNextNodes )
 		{
-			if ( _N && _N->isAABBInside(_AP->getHitBox()) )
+			if ( _N && _N->isAABBInside(_AB) )
 			{
-				std::vector<Framework::ObserverPtr<Physics::PhysicsActor2D>> vec = _N->collisionDetect(_AP);
+				std::vector<size_t> vec = _N->collisionDetect(_AB);
 				res.insert(res.end(), res.begin(), res.end());
 				return res;
 			}
@@ -121,42 +126,46 @@ namespace Isatronia::Physics::Detectors
 	QuadTreeDetector::QuadTreeDetector()
 	{
 		mHeadnode = nullptr;
-		mWorldSize = IFAABB2D();
 		mMaxDepth = 4;
 		mCapacity = 4;
 	}
 
-	void QuadTreeDetector::initialize(const QuadTreeDesc desc)
+	void QuadTreeDetector::initialize()
 	{
 		if ( mHeadnode ) return;
-		mHeadnode = new QuadTreeNode(desc);
-		mWorldSize = desc.Bounds;
-		mMaxDepth = desc.MaxDepth;
-		mCapacity = desc.Capacity;
+		QuadTreeDesc desc = QuadTreeDesc(mBounds, max(static_cast<UINT16>( 4 ), mCapacity), max(static_cast<UINT16>( 4 ), mMaxDepth));
+		mHeadnode = std::make_unique< QuadTreeNode>(desc);
 	}
 	QuadTreeDetector::~QuadTreeDetector()
 	{
-		delete mHeadnode;
 	}
 
 	QuadTreeDetector::QuadTreeDetector(QuadTreeDesc& desc) : QuadTreeDetector(std::move(desc)) {};
 
 	QuadTreeDetector::QuadTreeDetector(QuadTreeDesc&& desc)
 	{
-		initialize(desc);
+		mCapacity = desc.Capacity;
+		mMaxDepth = desc.MaxDepth;
+		initialize();
 	}
 
 	void QuadTreeDetector::clear()
 	{
-		delete mHeadnode;
+		mHeadnode->clear();
 	}
 
-	void QuadTreeDetector::insert(const Physics::PhysicsActor2D& _A) const
+	void Physics::Detectors::QuadTreeDetector::setBounds(IFAABB2D _A)
 	{
-		if ( mHeadnode )
+		mBounds.setBounds(_A);
+	}
+
+	void QuadTreeDetector::insert(const Physics::PhysicsActor2D& _A)
+	{
+		if ( nullptr == mHeadnode.get() )
 		{
-			mHeadnode->insert(_A, 0);
+			initialize();
 		}
+		mHeadnode->insert(_A, 0);
 		return;
 	}
 	void QuadTreeDetector::remove(const Framework::ObserverPtr<PhysicsActor2D> _AP) const
@@ -171,15 +180,19 @@ namespace Isatronia::Physics::Detectors
 			return;
 		}
 	}
-	std::vector<Framework::ObserverPtr<Physics::PhysicsActor2D>> QuadTreeDetector::collisionDetect(Framework::ObserverPtr<Physics::PhysicsActor2D> _AP)
+	std::vector<size_t> QuadTreeDetector::collisionDetect(Framework::ObserverPtr<Physics::PhysicsActor2D> _AP)
+	{
+		return collisionDetect(_AP->getHitBox());
+	}
+	std::vector<size_t> Physics::Detectors::QuadTreeDetector::collisionDetect(const IFAABB2D& _AB)
 	{
 		if ( mHeadnode )
 		{
-			return mHeadnode->collisionDetect(_AP);
+			return mHeadnode->collisionDetect(_AB);
 		}
 		else
 		{
-			return std::vector<Framework::ObserverPtr<Physics::PhysicsActor2D>>();
+			return std::vector<size_t>();
 		}
 	}
 }

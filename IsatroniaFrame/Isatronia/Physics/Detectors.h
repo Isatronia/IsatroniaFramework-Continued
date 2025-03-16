@@ -11,9 +11,12 @@ namespace Isatronia::Physics::Detectors
 		virtual ~BroadPhaseDetectorInterface2D() = 0;
 		
 		virtual void clear() = 0;
-		virtual void insert(const Physics::PhysicsActor2D&) const = 0;
+		virtual void setBounds(IFAABB2D) = 0;
+		virtual void initialize() = 0;
+		virtual void insert(const Physics::PhysicsActor2D&) = 0;
 		virtual void remove(const Framework::ObserverPtr<PhysicsActor2D>)const = 0;
-		virtual std::vector<Framework::ObserverPtr<PhysicsActor2D>> collisionDetect(Framework::ObserverPtr<PhysicsActor2D>) = 0;
+		virtual std::vector<size_t> collisionDetect(Framework::ObserverPtr<PhysicsActor2D>) = 0;
+		virtual std::vector<size_t> collisionDetect(const IFAABB2D&) = 0;
 	};
 
 	class NarrowPhaseDetectorInterface2D

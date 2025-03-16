@@ -4,6 +4,7 @@
 #include "Detectors.h"
 #include "AABB.h"
 #include "PhysicsActor.h"
+#include <algorithm>
 
 namespace Isatronia::Physics::Detectors
 {
@@ -26,35 +27,43 @@ namespace Isatronia::Physics::Detectors
 		void remove(Framework::ObserverPtr<PhysicsActor2D>);
 		bool isAABBInside(const IFAABB2D& _A) const;
 
-		std::vector<Framework::ObserverPtr<Physics::PhysicsActor2D>> collisionDetect(Framework::ObserverPtr<Physics::PhysicsActor2D>);
+		void createSubNodes();
+
+		void clear();
+
+		std::vector<size_t> collisionDetect(const IFAABB2D&);
 	public:
-		std::vector<Framework::ObserverPtr<PhysicsActor2D>> mRegistedActors;
+		std::vector<size_t> mRegistedActors;
 		Physics::IFAABB2D mBounds;
-		std::array<QuadTreeNode*, 4> mNextNodes;
+		std::array<std::unique_ptr<QuadTreeNode>, 4> mNextNodes;
 
 		UINT16 mCapacity;
 		UINT16 mDepth;
 	};
 
-	class QuadTreeDetector: public BroadPhaseDetectorInterface2D
+	class QuadTreeDetector : public BroadPhaseDetectorInterface2D
 	{
 	public:
+		virtual ~QuadTreeDetector();
 		explicit QuadTreeDetector();
 		explicit QuadTreeDetector(QuadTreeDesc& desc);
 		explicit QuadTreeDetector(QuadTreeDesc&& desc);
-		virtual ~QuadTreeDetector();
 
 		virtual void clear();
-		virtual void insert(const Physics::PhysicsActor2D&) const override;
+		virtual void setBounds(IFAABB2D) override;
+		virtual void insert(const Physics::PhysicsActor2D&) override;
 		virtual void remove(const Framework::ObserverPtr<PhysicsActor2D> AABBId)const override;
-		virtual std::vector<Framework::ObserverPtr<Physics::PhysicsActor2D>> collisionDetect(Framework::ObserverPtr<Physics::PhysicsActor2D>) override;
-		void initialize(const QuadTreeDesc desc);
+		virtual std::vector<size_t> collisionDetect(Framework::ObserverPtr<Physics::PhysicsActor2D>) override;
+		virtual std::vector<size_t> collisionDetect(const IFAABB2D&) override;
+		virtual void initialize() override;
+		
+		
+		inline virtual void initTree() { if ( !mHeadnode ) { mHeadnode = std::make_unique<QuadTreeNode>(QuadTreeDesc(mBounds, mCapacity, mMaxDepth)); }};
 
 	private:
-		QuadTreeNode* mHeadnode;
+		std::unique_ptr<QuadTreeNode> mHeadnode;
 		DirectX::XMFLOAT2 mMidPoint;
-		Physics::IFAABB2D mWorldSize;
-
+		IFAABB2D mBounds;
 		UINT16 mCapacity;
 		UINT16 mMaxDepth;
 	};

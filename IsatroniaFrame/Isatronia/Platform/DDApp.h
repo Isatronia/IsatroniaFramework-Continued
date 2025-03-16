@@ -18,7 +18,8 @@
 #pragma comment(lib,"ddraw.lib")
 #pragma comment(lib, "dxguid.lib")
 
-namespace Isatronia::Windows {
+namespace Isatronia::Windows
+{
 	using namespace Isatronia::Exception;
 	using Isatronia::Resource::Image;
 	using Isatronia::Resource::RGBInfo;
@@ -34,7 +35,7 @@ namespace Isatronia::Windows {
 	{
 		ObserverPtr<Image> img;
 		RECT targetRect;
-		PixelPlotMode mode;
+		PixelPlotMode mode = PixelPlotMode::Fixed;
 
 		RenderingTarget() = default;
 		RenderingTarget(ObserverPtr<Image> _IP, RECT _R, PixelPlotMode _PM) : img(_IP), targetRect(_R), mode(_PM) {};
@@ -52,7 +53,7 @@ namespace Isatronia::Windows {
 	class DDApp : public App
 	{
 	protected:
-		static DDApp* getAPP() { return dynamic_cast<DDApp*>(mApp); };
+		static DDApp* getAPP() { return dynamic_cast<DDApp*>( mApp ); };
 
 		DDApp(HINSTANCE hInstance);
 		DDApp(const DDApp& res) = delete;

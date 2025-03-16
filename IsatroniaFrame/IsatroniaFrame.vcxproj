@@ -129,6 +129,7 @@
       <LanguageStandard>stdcpp20</LanguageStandard>
       <LanguageStandard_C>stdc11</LanguageStandard_C>
       <AdditionalIncludeDirectories>F:\Programs\Visual Studio 2022\IsatroniaFrame\IsatroniaFrame\Isatronia;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
     </ClCompile>
     <Link>
       <SubSystem>Windows</SubSystem>
@@ -222,6 +223,7 @@
     <ClCompile Include="Demo\GameObjects.cpp" />
     <ClCompile Include="Isatronia\Physics\AABB.cpp" />
     <ClCompile Include="Isatronia\Physics\Destroyable.cpp" />
+    <ClCompile Include="Isatronia\Physics\Detectors.cpp" />
     <ClCompile Include="Isatronia\Physics\PhysicsActor.cpp" />
     <ClCompile Include="Isatronia\Physics\IFPhysics.cpp" />
     <ClCompile Include="Isatronia\Physics\QuadTree.cpp" />

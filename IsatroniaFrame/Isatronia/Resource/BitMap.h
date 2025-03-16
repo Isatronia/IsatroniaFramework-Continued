@@ -6,12 +6,19 @@
 //--------------------------------------------------------------------------------------
 #pragma once
 
-#include <Windows.h>
-#include <iostream>
-#include <conio.h>
-#include <vector>
-#include <ddraw.h>
+#include "../Exceptions/Exception.h"
+#include "../Exceptions/ImageException.h"
+#include "../Framework/Utils.h"
 #include "Image.h"
+#include "Macro.h"
+
+#include <conio.h>
+#include <ddraw.h>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <vector>
+#include <Windows.h>
 
 namespace Isatronia::Resource
 {

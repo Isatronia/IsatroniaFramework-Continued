@@ -1,5 +1,5 @@
 #include <filesystem>
-#include "PhysicsActor.h"
+
 #include "DemoGame.h"
 
 //------------------------------------------------------------------------------
@@ -7,19 +7,35 @@
 //------------------------------------------------------------------------------
 GameObjectSprite::GameObjectSprite()
 {
-	mActor = Isatronia::Physics::PhysicsActor2DManager::get(Isatronia::Physics::PhysicsActor2DManager::alloc());
+	mActor = Isatronia::Physics::PhysicsActor2DManager::alloc();
 	mSprite = std::move(Isatronia::Sprite::Sprite());
 }
 
-GameObjectSprite::GameObjectSprite(GameObjectSprite&& _O)
+GameObjectSprite::~GameObjectSprite()
 {
-	*this = std::move(_O);
+	if ( mActor )
+	{
+		Isatronia::Physics::PhysicsActor2DManager::release(mActor);
+	}
+}
+
+GameObjectSprite::GameObjectSprite(GameObjectSprite& _GOS): GameObjectSprite(std::move(_GOS))
+{
+}
+
+GameObjectSprite::GameObjectSprite(GameObjectSprite&& _O) noexcept
+{
+	mActor = std::move(_O.mActor);
+	mSprite = std::move(_O.mSprite);
+	_O.mActor = 0;
 }
 
 void GameObjectSprite::operator=(GameObjectSprite&& _O)
 {
+	if ( mActor ) Isatronia::Physics::PhysicsActor2DManager::release(mActor);
 	mActor = std::move(_O.mActor);
 	mSprite = std::move(_O.mSprite);
+	_O.mActor = 0;
 }
 
 void GameObjectSprite::loadSprite(const std::filesystem::path path)
@@ -27,12 +43,17 @@ void GameObjectSprite::loadSprite(const std::filesystem::path path)
 	mSprite.loadSpriteFromFile(path);
 }
 
-Isatronia::Windows::RenderingTarget GameObjectSprite::generateRenderingTarget()
+Isatronia::Windows::RenderingTarget GameObjectSprite::generateRenderingTarget(POINT CameraPos)
 {
 	auto res = Isatronia::Windows::RenderingTarget();
 	res.img = mSprite.getRenderingTarget();
-	res.targetRect = mActor->getHitBoxRECT(mSprite.getRenderingTarget()->getImageRect());
+	res.targetRect = getActor()->getHitBoxRECT();
 	res.mode = mSprite.getRenderingMode();
+
+	res.targetRect.top -= CameraPos.y;
+	res.targetRect.bottom -= CameraPos.y;
+	res.targetRect.left -= CameraPos.x;
+	res.targetRect.right -= CameraPos.x;
 	return res;
 }
 
@@ -41,7 +62,7 @@ Isatronia::Windows::RenderingTarget GameObjectSprite::generateRenderingTarget()
 //------------------------------------------------------------------------------
 Stage::Stage()
 {
-	mStageWorld = Isatronia::Physics::IFAABB2D();
+	
 	for ( auto v : mGosList )
 	{
 		std::vector<GameObjectSprite>().swap(v);
@@ -53,35 +74,48 @@ Stage::Stage()
 
 	// Detectors:
 	mWorld = Isatronia::Physics::IFPhysicWorld2D();
+	mWorld.initialize();
 }
 Stage::Stage(const std::filesystem::path _P)
 {
-	initialize(_P);
+	initialize();
 	return;
 }
 
-inline Stage::Stage(Stage& _S) : Stage(std::move(_S)) {}
+Stage::Stage(Stage& _S) : Stage(std::move(_S)) {}
 
-inline Stage::Stage(Stage&& _S)
+Stage::Stage(Stage&& _S)
 {
-	mStageWorld = _S.mStageWorld;
 	for ( int i = 0; i < static_cast<int>( Isatronia::Physics::PhysicsActorType::size ); ++i )
 	{
 		mGosList[i].swap(_S.mGosList[i]);
 	}
 }
 
-inline void Stage::initialize(const std::filesystem::path _ConfigPath)
+void Stage::initialize()
 {
 	Isatronia::Physics::IFAABB2D WorldDesc = Isatronia::Physics::IFAABB2D(0.0f, 0.0f, 1920.0f, 1080.0f);
-	mStageWorld = WorldDesc;
 	mRenderingTargetSubmitter = nullptr;
 	mCameraPosition = { 0,0 };
+	mWorld.initialize();
 	for ( auto v : mGosList )
 	{
 		std::vector<GameObjectSprite>().swap(v);
 	}
+	mWorld.setWorldSize(WorldDesc);
 	return;
+}
+
+void Stage::finalize()
+{
+	std::array<std::vector<GameObjectSprite>, static_cast<int>( Isatronia::Physics::PhysicsActorType::size )>().swap(mGosList);
+	mWorld.clear();
+	mKDE = nullptr;
+}
+
+void Stage::initializeDetectors()
+{
+	mWorld.initializeDetectors();
 }
 
 void Stage::registerRenderingTargetSubmitFunction(RenderingTargetSubmitter _F)
@@ -96,11 +130,14 @@ void Stage::onPhysics()
 
 void Stage::onRendering()
 {
+	//------------------------------------------------------------------------------
+	// Helping Function
+	//------------------------------------------------------------------------------
 	auto RendeLayer = [&] (Isatronia::Physics::PhysicsActorType _Layer)
 	{
 		for ( auto& _Gos : mGosList[static_cast<int>( _Layer )] )
 		{
-			Isatronia::Windows::RenderingTarget(_Gos.mSprite.getRenderingTarget(), _Gos.mActor->getHitBoxRECT(), _Gos.mSprite.getRenderingMode());
+			mRenderingTargetSubmitter(_Gos.generateRenderingTarget(mCameraPosition));
 		}
 	};
 	//------------------------------------------------------------------------------
@@ -111,8 +148,31 @@ void Stage::onRendering()
 	RendeLayer(Isatronia::Physics::PhysicsActorType::Kinematic);
 }
 
-void Stage::registerGameObjectSprite(GameObjectSprite& _GOS)
+size_t Stage::registerGameObjectSprite(GameObjectSprite& _GOS)
 {
-	mGosList[_GOS.mActor->getTypeIndex()].emplace_back(std::move(_GOS));
-	return;
+	int typeInd = _GOS.getActor()->getTypeIndex();
+	mWorld.registActor(_GOS.getActor());
+	mGosList[typeInd].emplace_back(std::move(_GOS));
+	return mGosList[typeInd].size();
+}
+
+std::vector<size_t> Stage::registerGameObjectSprite(std::vector<GameObjectSprite>& _v)
+{
+	std::vector<size_t> res;
+	res.reserve(_v.size());
+	for ( GameObjectSprite& _GOS : _v )
+	{
+		res.emplace_back(registerGameObjectSprite(_GOS));
+	}
+	return res;
+}
+
+Isatronia::Framework::ObserverPtr<GameObjectSprite> Stage::getGosByTypeAndIndex(size_t _I, Isatronia::Physics::PhysicsActorType _Ty) const
+{
+	if ( _I && mGosList[static_cast<int>( _Ty )].size() >= _I )
+	{
+		Isatronia::Framework::ObserverPtr<GameObjectSprite> p (const_cast<GameObjectSprite*>( mGosList[static_cast<int>( _Ty )].data() + (_I - 1) ));
+		return p;
+	}
+	return Isatronia::Framework::ObserverPtr<GameObjectSprite>();
 }

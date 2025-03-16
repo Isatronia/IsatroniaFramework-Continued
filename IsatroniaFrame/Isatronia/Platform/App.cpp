@@ -52,7 +52,7 @@ namespace Isatronia::Windows
 
 	LRESULT App::MsgProc(HWND hwnd, UINT mMessage, WPARAM wParam, LPARAM lParam)
 	{
-		// TODO: ÔÚ´Ë´¦Ìí¼ÓÊµÏÖ´úÂë.
+		// TODO: åœ¨æ­¤å¤„æ·»åŠ å®ç°ä»£ç .
 		switch ( mMessage )
 		{
 		case WM_ACTIVATE:
@@ -90,7 +90,7 @@ namespace Isatronia::Windows
 		{
 			PAINTSTRUCT ps;
 			HDC hdc = BeginPaint(hwnd, &ps);
-			// TODO: ÔÚ´Ë´¦Ìí¼ÓÊ¹ÓÃ hdc µÄÈÎºÎ»æÍ¼´úÂë...
+			// TODO: åœ¨æ­¤å¤„æ·»åŠ ä½¿ç”¨ hdc çš„ä»»ä½•ç»˜å›¾ä»£ç ...
 			EndPaint(hwnd, &ps);
 		}
 		break;
@@ -110,31 +110,31 @@ namespace Isatronia::Windows
 
 	App* App::GetApp()
 	{
-		// TODO: ÔÚ´Ë´¦Ìí¼ÓÊµÏÖ´úÂë.
+		// TODO: åœ¨æ­¤å¤„æ·»åŠ å®ç°ä»£ç .
 		return mApp;
 	}
 
 	HINSTANCE App::getAppInst()
 	{
-		// TODO: ÔÚ´Ë´¦Ìí¼ÓÊµÏÖ´úÂë.
+		// TODO: åœ¨æ­¤å¤„æ·»åŠ å®ç°ä»£ç .
 		return mhAppInst;
 	}
 
 	HWND App::getMainWnd()
 	{
-		// TODO: ÔÚ´Ë´¦Ìí¼ÓÊµÏÖ´úÂë.
+		// TODO: åœ¨æ­¤å¤„æ·»åŠ å®ç°ä»£ç .
 		return mhMainWnd;
 	}
 
 	float App::getAspectRatio()
 	{
-		// TODO: ÔÚ´Ë´¦Ìí¼ÓÊµÏÖ´úÂë.
+		// TODO: åœ¨æ­¤å¤„æ·»åŠ å®ç°ä»£ç .
 		return (float) mClientWidth / mClientHeight;
 	}
 
 	int App::Run()
 	{
-		// TODO: ÔÚ´Ë´¦Ìí¼ÓÊµÏÖ´úÂë.
+		// TODO: åœ¨æ­¤å¤„æ·»åŠ å®ç°ä»£ç .
 		MSG mMessage = { 0 };
 
 		mTimer.Reset();
@@ -161,7 +161,7 @@ namespace Isatronia::Windows
 					}
 					else
 					{
-						Sleep(100);
+						Sleep(10);
 					}
 					t2 = GetTickCount64();
 				}
@@ -200,7 +200,7 @@ namespace Isatronia::Windows
 
 	//void App::Draw(const UvcTimer& Timer)
 	//{
-	//	// TODO: ÔÚ´Ë´¦Ìí¼ÓÊµÏÖ´úÂë.
+	//	// TODO: åœ¨æ­¤å¤„æ·»åŠ å®ç°ä»£ç .
 	//}
 
 
@@ -217,7 +217,7 @@ namespace Isatronia::Windows
 
 	bool App::InitMainWindow()
 	{
-		// TODO: ÔÚ´Ë´¦Ìí¼ÓÊµÏÖ´úÂë.
+		// TODO: åœ¨æ­¤å¤„æ·»åŠ å®ç°ä»£ç .
 		WNDCLASSEX wc;
 		if ( mhAppInst == nullptr )
 		{
@@ -280,13 +280,13 @@ namespace Isatronia::Windows
 
 	bool App::CreatCommandObjects()
 	{
-		// TODO: ÔÚ´Ë´¦Ìí¼ÓÊµÏÖ´úÂë.
+		// TODO: åœ¨æ­¤å¤„æ·»åŠ å®ç°ä»£ç .
 		return true;
 	}
 
 	void App::FlushCommandQueue()
 	{
-		// TODO: ÔÚ´Ë´¦Ìí¼ÓÊµÏÖ´úÂë.
+		// TODO: åœ¨æ­¤å¤„æ·»åŠ å®ç°ä»£ç .
 	}
 
 }

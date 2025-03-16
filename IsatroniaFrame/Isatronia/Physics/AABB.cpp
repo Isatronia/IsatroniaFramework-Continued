@@ -31,10 +31,11 @@ namespace Isatronia::Physics
 	}
 	IFAABB2D::IFAABB2D(RECT _R)
 	{
-		mUpperBound = _R.top;
-		mLowerBound = _R.bottom;
-		mLeftBound = _R.left;
-		mRightBound = _R.right;
+		mId = 0;
+		mUpperBound = static_cast<float>( _R.top );
+		mLowerBound = static_cast<float>( _R.bottom );
+		mLeftBound = static_cast<float>( _R.left );
+		mRightBound = static_cast<float>( _R.right );
 		updateMidPoint();
 	}
 	IFAABB2D::IFAABB2D()
@@ -62,12 +63,12 @@ namespace Isatronia::Physics
 	bool IFAABB2D::isIntersect(const IFAABB2D& _A) const
 	{
 		// Vertical check
-		if ( mUpperBound > _A.mUpperBound && mLowerBound < _A.mUpperBound
-			|| mUpperBound > _A.mLowerBound && mLowerBound < _A.mLowerBound )
+		if ( mUpperBound < _A.mUpperBound && _A.mUpperBound < mLowerBound 
+			|| mUpperBound < _A.mLowerBound && _A.mLowerBound < mLowerBound  )
 		{
 			// Horizontal check
-			if ( mLeftBound < _A.mLeftBound && mRightBound >_A.mLeftBound
-				|| mLeftBound < _A.mRightBound && mRightBound > _A.mRightBound )
+			if ( mLeftBound < _A.mLeftBound && _A.mLeftBound < mRightBound
+				|| mLeftBound < _A.mRightBound && _A.mRightBound < mRightBound )
 			{
 				return true;
 			}
@@ -77,8 +78,8 @@ namespace Isatronia::Physics
 
 	bool IFAABB2D::isAABBInside(const IFAABB2D& _A) const
 	{
-		if ( mUpperBound <= _A.mUpperBound && mLowerBound <= _A.mLowerBound
-			&& mLeftBound >= _A.mLeftBound && mRightBound <= _A.mRightBound )
+		if ( mUpperBound <= _A.mUpperBound && mLowerBound >= _A.mLowerBound
+			&& mLeftBound <= _A.mLeftBound && mRightBound >= _A.mRightBound )
 		{
 			return true;
 		}
@@ -92,6 +93,16 @@ namespace Isatronia::Physics
 		mLeftBound = _A.mLeftBound;
 		mRightBound = _A.mRightBound;
 		updateMidPoint();
+	}
+
+	void IFAABB2D::setBounds(const RECT& _R)
+	{
+		mUpperBound = static_cast<float>( _R.top );
+		mLowerBound = static_cast<float>( _R.bottom );
+		mLeftBound = static_cast<float>( _R.left );
+		mRightBound = static_cast<float>( _R.right );
+		updateMidPoint();
+		return;
 	}
 
 	void IFAABB2D::setId(const size_t id)
@@ -114,7 +125,7 @@ namespace Isatronia::Physics
 		mUpperBound = _A.mUpperBound;
 		mLowerBound = _A.mLowerBound;
 		mLeftBound = _A.mLeftBound;
-		mRightBound = mRightBound;
+		mRightBound = _A.mRightBound;
 		updateMidPoint();
 		return *this;
 	}
@@ -130,7 +141,7 @@ namespace Isatronia::Physics
 
 	DirectX::XMFLOAT2 IFAABB2D::operator+(const POINT _P)
 	{
-		return operator+(DirectX::XMFLOAT2(_P.x, _P.y));
+		return operator+(DirectX::XMFLOAT2(static_cast<float>( _P.x ), static_cast<float>( _P.y )));
 	}
 
 	std::array<Framework::obs_ptr<IFAABB2D>, 4> IFAABB2D::splitIntoQuadrants()
@@ -165,18 +176,12 @@ namespace Isatronia::Physics
 		return res;
 	}
 
-	RECT IFAABB2D::getRenderingRECT(const RECT& TextureRect) const
+	RECT IFAABB2D::getRenderingRECT() const
 	{
-		LONG Xlen = std::abs( TextureRect.right - TextureRect.left );
-		LONG Ylen = std::abs( TextureRect.bottom - TextureRect.top );
-		LONG LeftBound = static_cast<LONG>( mMidPoint.x ) - ( Xlen >> 1 );
-		LONG UpperBound = static_cast<LONG>( mMidPoint.y ) - ( Ylen >> 1 );
-		return RECT(LeftBound, UpperBound, LeftBound+ Xlen, UpperBound + Ylen);
-	}
-
-	inline void IFAABB2D::updateMidPoint()
-	{
-		mMidPoint = { ( mLeftBound + mRightBound ) / 2, ( mUpperBound + mLowerBound ) / 2 };
-		return;
+		//LONG Xlen = std::abs(mRightBound - mLeftBound);
+		//LONG Ylen = std::abs(mLowerBound - mUpperBound);
+		//LONG LeftBound = static_cast<LONG>( mMidPoint.x ) - ( Xlen >> 1 );
+		//LONG UpperBound = static_cast<LONG>( mMidPoint.y ) - ( Ylen >> 1 );
+		return { static_cast<LONG> ( mLeftBound ),static_cast<LONG>( mUpperBound ) , static_cast<LONG>( mRightBound ), static_cast<LONG> ( mLowerBound ) };
 	}
 }

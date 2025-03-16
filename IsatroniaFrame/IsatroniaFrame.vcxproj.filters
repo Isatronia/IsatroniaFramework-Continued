@@ -174,6 +174,9 @@
     <ClCompile Include=".\Isatronia\Physics\Destroyable.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include=".\Isatronia\Physics\Detectors.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include=".\Isatronia\Physics\IFPhysics.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -214,12 +217,6 @@
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include=".\Isatronia\Sprite\Sprite.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
-    <ClCompile Include=".\Isatronia\**\*.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
-    <ClCompile Include=".\Isatronia\**\*.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include=".\Isatronia\Exceptions\Exception.h">
@@ -307,12 +304,6 @@
       <Filter>Dependences</Filter>
     </ClCompile>
     <ClCompile Include=".\Isatronia\Sprite\Sprite.h">
-      <Filter>Dependences</Filter>
-    </ClCompile>
-    <ClCompile Include=".\Isatronia\**\*.h">
-      <Filter>Dependences</Filter>
-    </ClCompile>
-    <ClCompile Include=".\Isatronia\**\*.h">
       <Filter>Dependences</Filter>
     </ClCompile>
     <ClCompile Include=".\Isatronia\**\*.h">
@@ -1914,96 +1905,12 @@
     <ClCompile Include="Demo\GameObjects.cpp">
       <Filter>Source Files\GameObjects</Filter>
     </ClCompile>
+    <ClCompile Include="Isatronia\Physics\Detectors.cpp">
+      <Filter>Source Files\IsatroniaFrame\Physics</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\Isatronia\Exceptions\ImageException.h">
-      <Filter>Dependences</Filter>
-    </ClInclude>
-    <ClInclude Include="..\Isatronia\Framework\Job.h">
-      <Filter>Dependences</Filter>
-    </ClInclude>
-    <ClInclude Include="..\Isatronia\Framework\Macro.h">
-      <Filter>Dependences</Filter>
-    </ClInclude>
-    <ClInclude Include="..\Isatronia\Framework\Timer.h">
-      <Filter>Dependences</Filter>
-    </ClInclude>
-    <ClInclude Include="..\Isatronia\Framework\Utils.h">
-      <Filter>Dependences</Filter>
-    </ClInclude>
-    <ClInclude Include="..\Isatronia\I18N\IsaI18N.h">
-      <Filter>Dependences</Filter>
-    </ClInclude>
-    <ClInclude Include="..\Isatronia\Platform\App.h">
-      <Filter>Dependences</Filter>
-    </ClInclude>
-    <ClInclude Include="..\Isatronia\Platform\DDApp.h">
-      <Filter>Dependences</Filter>
-    </ClInclude>
-    <ClInclude Include="..\Isatronia\Resource\Animation.h">
-      <Filter>Dependences</Filter>
-    </ClInclude>
-    <ClInclude Include="..\Isatronia\Resource\BitMap.h">
-      <Filter>Dependences</Filter>
-    </ClInclude>
-    <ClInclude Include="..\Isatronia\Resource\Image.h">
-      <Filter>Dependences</Filter>
-    </ClInclude>
-    <ClInclude Include="..\Isatronia\Resource\Resource.h">
-      <Filter>Dependences</Filter>
-    </ClInclude>
-    <ClInclude Include="..\Isatronia\Resource\ResourceFactory.h">
-      <Filter>Dependences</Filter>
-    </ClInclude>
-    <ClInclude Include="..\Isatronia\Resource\RGBInfo.h">
-      <Filter>Dependences</Filter>
-    </ClInclude>
-    <ClInclude Include="..\Isatronia\Sprite\Sprite.h">
-      <Filter>Dependences</Filter>
-    </ClInclude>
-    <ClInclude Include="..\Isatronia\Exceptions\ImageException.h">
-      <Filter>Dependences\Isatronia\Resource</Filter>
-    </ClInclude>
-    <ClInclude Include="..\Isatronia\Framework\Job.h">
-      <Filter>Dependences\Isatronia\Resource</Filter>
-    </ClInclude>
-    <ClInclude Include="..\Isatronia\Framework\Macro.h">
-      <Filter>Dependences\Isatronia\Resource</Filter>
-    </ClInclude>
-    <ClInclude Include="..\Isatronia\Framework\Timer.h">
-      <Filter>Dependences\Isatronia\Resource</Filter>
-    </ClInclude>
-    <ClInclude Include="..\Isatronia\Framework\Utils.h">
-      <Filter>Dependences\Isatronia\Resource</Filter>
-    </ClInclude>
-    <ClInclude Include="..\Isatronia\Platform\App.h">
-      <Filter>Dependences\Isatronia\Resource</Filter>
-    </ClInclude>
-    <ClInclude Include="..\Isatronia\Platform\DDApp.h">
-      <Filter>Dependences\Isatronia\Resource</Filter>
-    </ClInclude>
-    <ClInclude Include="..\Isatronia\Resource\Animation.h">
-      <Filter>Dependences\Isatronia\Resource</Filter>
-    </ClInclude>
-    <ClInclude Include="..\Isatronia\Resource\BitMap.h">
-      <Filter>Dependences\Isatronia\Resource</Filter>
-    </ClInclude>
-    <ClInclude Include="..\Isatronia\Resource\Image.h">
-      <Filter>Dependences\Isatronia\Resource</Filter>
-    </ClInclude>
-    <ClInclude Include="..\Isatronia\Resource\Resource.h">
-      <Filter>Dependences\Isatronia\Resource</Filter>
-    </ClInclude>
-    <ClInclude Include="..\Isatronia\Resource\ResourceFactory.h">
-      <Filter>Dependences\Isatronia\Resource</Filter>
-    </ClInclude>
-    <ClInclude Include="..\Isatronia\Resource\RGBInfo.h">
-      <Filter>Dependences\Isatronia\Resource</Filter>
-    </ClInclude>
-    <ClInclude Include="..\Isatronia\Sprite\Sprite.h">
-      <Filter>Dependences\Isatronia\Resource</Filter>
-    </ClInclude>
-    <ClInclude Include="..\Isatronia\Exceptions\ImageException.h">
       <Filter>Dependences\Isatronia\Framework</Filter>
     </ClInclude>
     <ClInclude Include="..\Isatronia\Framework\Job.h">
@@ -2016,9 +1923,6 @@
       <Filter>Dependences\Isatronia\Framework</Filter>
     </ClInclude>
     <ClInclude Include="..\Isatronia\Framework\Utils.h">
-      <Filter>Dependences\Isatronia\Framework</Filter>
-    </ClInclude>
-    <ClInclude Include="..\Isatronia\I18N\IsaI18N.h">
       <Filter>Dependences\Isatronia\Framework</Filter>
     </ClInclude>
     <ClInclude Include="..\Isatronia\Platform\App.h">

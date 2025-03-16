@@ -15,7 +15,7 @@ namespace Isatronia::Framework
 {
 	// Swap func for all types
 
-	// UvcRectÀà£º
+	// UvcRectç±»ï¼š
 	IFRect::IFRect()
 	{
 		mRect = { 0 };
@@ -81,11 +81,11 @@ namespace Isatronia::Framework
 		int x,
 		int y)
 	{
-		__int32 width = abs(mBitMapInfoHeader.biWidth); // ´¦Àí¸ºµÄbiWidth
+		__int32 width = abs(mBitMapInfoHeader.biWidth); // å¤„ç†è´Ÿçš„biWidth
 		__int32 bytesPerPixel = mBitMapInfoHeader.biBitCount / 8;
-		// ¼ÆËã¶ÔÆëºóµÄÃ¿ĞĞ×Ö½ÚÊı
+		// è®¡ç®—å¯¹é½åçš„æ¯è¡Œå­—èŠ‚æ•°
 		__int32 paddedWidth = ( width * bytesPerPixel + 3 ) & ~3;
-		// ¼ÆËãÆ«ÒÆÁ¿
+		// è®¡ç®—åç§»é‡
 		__int32 offset = y * paddedWidth + x * bytesPerPixel;
 
 		Isatronia::Resource::RGBAInfo col;
@@ -94,17 +94,17 @@ namespace Isatronia::Framework
 		case 16:
 		{
 			uint16_t pixel = *reinterpret_cast<const uint16_t*>( mBuffer + offset );
-			col.r = ( pixel >> 11 ) & 0x1F; // 5Î»ºìÉ«
-			col.g = ( pixel >> 5 ) & 0x3F; // 6Î»ÂÌÉ«
-			col.b = pixel & 0x1F;         // 5Î»À¶É«
+			col.r = ( pixel >> 11 ) & 0x1F; // 5ä½çº¢è‰²
+			col.g = ( pixel >> 5 ) & 0x3F; // 6ä½ç»¿è‰²
+			col.b = pixel & 0x1F;         // 5ä½è“è‰²
 			break;
 		}
-		case 24: // BGRË³Ğò
+		case 24: // BGRé¡ºåº
 			col.b = mBuffer[offset];
 			col.g = mBuffer[offset + 1];
 			col.r = mBuffer[offset + 2];
 			break;
-		case 32: // BGRAË³Ğò
+		case 32: // BGRAé¡ºåº
 			col.b = mBuffer[offset];
 			col.g = mBuffer[offset + 1];
 			col.r = mBuffer[offset + 2];
@@ -137,17 +137,17 @@ namespace Isatronia::Framework
 			end = s.find(delimiter, start);
 		}
 
-		// ´¦Àí×îºóÒ»¸ö×Ó´®
+		// å¤„ç†æœ€åä¸€ä¸ªå­ä¸²
 		if ( start < s.size() ) tokens.emplace_back(s.substr(start));
 		return tokens;
 	}
 	std::string toLower(const std::string& s)
 	{
 		std::string result;
-		result.reserve(s.size()); // Ô¤·ÖÅäÄÚ´æÓÅ»¯
+		result.reserve(s.size()); // é¢„åˆ†é…å†…å­˜ä¼˜åŒ–
 
 		std::transform(s.begin(), s.end(), std::back_inserter(result),
-			[] (unsigned char c) { return std::tolower(c); } // ±ØĞë×ªÎª unsigned char
+			[] (unsigned char c) { return std::tolower(c); } // å¿…é¡»è½¬ä¸º unsigned char
 		);
 		return result;
 	}
@@ -162,4 +162,25 @@ namespace Isatronia::Framework
 		size_t end = s.find_last_not_of(delimiters);
 		return s.substr(start, end - start + 1);
 	}
+
+#if defined(_WIN32)
+	std::string WStringToString(const std::wstring& wstr, UINT codePage)
+	{
+		if ( wstr.empty() )
+		{
+			return std::string();
+		}
+
+		int requiredSize = WideCharToMultiByte(codePage, 0, wstr.c_str(), -1, nullptr, 0, nullptr, nullptr);
+		if ( requiredSize == 0 )
+		{
+			// Handle error
+			return std::string();
+		}
+
+		std::string str(requiredSize - 1, '\0');
+		WideCharToMultiByte(codePage, 0, wstr.c_str(), -1, &str[0], requiredSize, nullptr, nullptr);
+		return str;
+	}
+#endif
 }

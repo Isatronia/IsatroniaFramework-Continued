@@ -10,6 +10,7 @@
 #include <cassert>
 #include <wrl.h>
 #include <queue>
+#include <functional>
 
 #include "../Framework/Timer.h"
 #include "../Resource/Image.h"
@@ -27,6 +28,8 @@ using namespace Isatronia::Exception;
 // Here is Class definiation
 namespace Isatronia::Windows {
 	using namespace Isatronia::Framework;
+
+	using KeyDownEventRecall = std::function<void(WPARAM)>;
 
 	class App
 	{
@@ -51,6 +54,7 @@ namespace Isatronia::Windows {
 		int mClientHeight;
 		int mClientBPP;
 		int mFrameGap;
+
 
 		// constructor and destructor
 	protected:

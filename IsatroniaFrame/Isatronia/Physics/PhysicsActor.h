@@ -1,9 +1,13 @@
 #pragma once
 #include <functional>
+#include <filesystem>
+#include <iostream>
+#include <fstream>
 #include "Utils.h"
 #include "IFMemory.h"
 #include "AABB.h"
 #include "RigidBody.h"
+#include "Macro.h"
 
 namespace Isatronia::Physics
 {
@@ -12,8 +16,7 @@ namespace Isatronia::Physics
 
 	using namespace Framework;
 
-	using CollisionRecallFunction2D = std::function<void(PhysicsActor2D*, Framework::ObserverPtr<PhysicsActor2D>)>;
-
+	using CollisionRecallFunction2D = std::function<void(PhysicsActor2D*, PhysicsActor2D*)>;
 
 	//------------------------------------------------------------------------------
 	// PhysicsActorType
@@ -35,22 +38,22 @@ namespace Isatronia::Physics
 	public:
 		virtual ~PhysicsActorInterface() = 0;
 
-		virtual const IFAABB2D& getHitBox() const = 0;
+		virtual const IFAABB2D getHitBox() const = 0;
 		virtual void setHitBox(Physics::IFAABB2D& hitbox) noexcept = 0;
-
-		virtual inline void setId(size_t id) { mId = id; return; };
-		virtual inline const size_t getId() const { return mId; };
-		virtual inline void setType(const PhysicsActorType& _T) { mActorType = _T; };
-		virtual inline const PhysicsActorType getType() const { return mActorType; };
-		virtual inline const int getTypeIndex() { return static_cast<int>( mActorType ); }
 
 		virtual void initialize() = 0;
 		virtual void finalize() = 0;
 
 		virtual void onCollision(PhysicsActorInterface*) = 0;
+
+		inline const size_t getId() const { return mId; };
+		inline void setId(size_t id) { mId = id; return; };
+		inline void setType(const PhysicsActorType& _T) { mActorType = _T; };
+		inline const PhysicsActorType getType() const { return mActorType; };
+		inline const int getTypeIndex() { return static_cast<int>( mActorType ); }
 	protected:
-		size_t mId;
-		PhysicsActorType mActorType;
+		size_t mId = 0;
+		PhysicsActorType mActorType = PhysicsActorType::Static;
 	};
 
 	//------------------------------------------------------------------------------
@@ -64,28 +67,39 @@ namespace Isatronia::Physics
 		PhysicsActor2D(PhysicsActor2D&&) noexcept;
 		virtual ~PhysicsActor2D();
 
-		const Physics::IFAABB2D& getHitBox() const;
+		const Physics::IFAABB2D getHitBox() const;
 		RECT getHitBoxRECT();
-		RECT getHitBoxRECT(const RECT& TextureRect) const;
-		void setHitBox(Physics::IFAABB2D& hitbox) noexcept;
 
-		bool isCollision(const Framework::ObserverPtr<PhysicsActor2D>) const;
+		inline bool isCollision(const Framework::ObserverPtr<PhysicsActor2D>& _PA2D) const { return getAABB()->isIntersect(_PA2D->getHitBox()); };
+		bool isInside(const Framework::ObserverPtr<PhysicsActor2D>& _PA2D) const { return getAABB()->isAABBInside(_PA2D->getHitBox()) || _PA2D->getHitBox().isAABBInside(*getAABB()); };
 
-		void setCollisionRecallFunction(CollisionRecallFunction2D);
-
-		virtual void setId(size_t id);
 		virtual void initialize();
 		virtual void finalize();
 
 		void onCollision(PhysicsActorInterface* _PAI);
 		void tick();
-		void setMass(float);
-		void applyForce(float, float);
-		void applyForce(DirectX::XMFLOAT2);
+
+		inline ObserverPtr<Physics::IFAABB2D> getAABB() const { return AABBManager::get(mAABB); };
+		inline float getHitBoxSize() { return getAABB()->getAreaSize(); };
+		inline RECT getHitBoxRECT() const { return getAABB()->getRenderingRECT(); };
+		inline float getRigidMass() const { return mRigid._mass; };
+
+		inline void setHitBox(Physics::IFAABB2D& hitbox) noexcept { getAABB()->setBounds(hitbox); return; };
+		inline void setCollisionRecallFunction(CollisionRecallFunction2D _F) { mOnCollision = std::move(_F); };
+		inline void setMass(float _M) { mRigid._mass = _M; return; };
+
+		inline void applyForce(float x, float y, long long dT) { applyForce(DirectX::XMFLOAT2(x, y), dT); return; };
+		inline void applyForce(DirectX::XMFLOAT2 _F, long long dT) { mRigid.applyForce(_F, dT); return; };
+		inline void setVielocity(DirectX::XMFLOAT2 _v) { mRigid._vielocity = _v; return; };
+		inline void addVielocity(DirectX::XMFLOAT2 _v) { mRigid._vielocity.x += _v.x;  mRigid._vielocity.y += _v.y; return; };
+		inline DirectX::XMFLOAT2& getVielocity() { return mRigid._vielocity; };
+
+		bool operator==(PhysicsActor2D&);
 
 	protected:
 		CollisionRecallFunction2D mOnCollision;
-		ObserverPtr<Physics::IFAABB2D> mAABB;
+		size_t mAABB;
+		//ObserverPtr<Physics::IFAABB2D> mAABB;
 		RigidBody2D mRigid;
 	};
 
@@ -101,5 +115,5 @@ namespace Isatronia::Physics
 		virtual std::pair<size_t, PhysicsActor2D&> load(std::filesystem::path path);
 	};
 
-	void DefaultCollisionBehavior(PhysicsActor2D*, Framework::ObserverPtr<PhysicsActor2D>);
+	void DefaultCollisionBehavior(PhysicsActor2D*, PhysicsActor2D*);
 }

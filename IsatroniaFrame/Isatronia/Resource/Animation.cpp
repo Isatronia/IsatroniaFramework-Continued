@@ -59,7 +59,7 @@ namespace Isatronia::Resource
 
 	float Animation::getFrameRate()
 	{
-		return static_cast<float>(1000) / mFrameGap;
+		return static_cast<float>( 1000 ) / mFrameGap;
 	}
 
 	void Animation::setFrameRate(unsigned __int32 frameRate)
@@ -67,7 +67,6 @@ namespace Isatronia::Resource
 		mFrameGap = static_cast<unsigned __int32>( 1000.0 / frameRate );
 		return;
 	}
-
 
 	Isatronia::Framework::ObserverPtr<Image> Animation::getImageByIndex(const size_t index)
 	{
@@ -78,7 +77,7 @@ namespace Isatronia::Resource
 	{
 		if ( mTimer.DeltaTime() > mFrameGap )
 		{
-			mIndex = ( mIndex + ( mTimer.DeltaTime() / mFrameGap ) ) % mAnimClip.size();
+			mIndex = ( mIndex + ( mTimer.DeltaTime() / mFrameGap ) ) % static_cast<int>( mAnimClip.size() );
 			mTimer.Sign();
 		}
 		return ImageManager::get(mAnimClip[( mIndex )]);
@@ -89,7 +88,7 @@ namespace Isatronia::Resource
 		std::vector<size_t>().swap(mAnimClip);
 		mIndex = 0;
 		mTimer.Reset();
-		mFrameGap = static_cast<__int32>( 1000 / 30);
+		mFrameGap = static_cast<__int32>( 1000 / 30 );
 		return;
 	}
 
@@ -124,7 +123,11 @@ namespace Isatronia::Resource
 		{
 			throw std::runtime_error("File not found (path: " + path.string() + " )");
 		}
-		std::ifstream file = std::ifstream(path.string());
+		std::ifstream file = std::ifstream(path.wstring());
+		if ( !file )
+		{
+			throw std::runtime_error("File not found (path: " + path.string() + " )");
+		}
 
 		size_t animId = AnimationManager::alloc();
 		Animation& animation = *AnimationManager::get(animId);
@@ -132,16 +135,19 @@ namespace Isatronia::Resource
 		std::vector<size_t> clip;
 		std::string line;
 		fs::path clipPath = fs::path(path);
+		fs::path _P = "";
 		try
 		{
 			while ( std::getline(file, line) )
 			{
-				// ¥¶¿Ì√ø“ª––ƒ⁄»›
+				// Â§ÑÁêÜÊØè‰∏ÄË°åÂÜÖÂÆπ
 				auto [key, val] = Isatronia::Framework::splitKeyValue(line);
 				key = Framework::strip(key);
+				val = Framework::strip(val);
 				if ( "path" == key )
 				{
 					clipPath = fs::path(val);
+					clipPath = clipPath.is_absolute() ? clipPath : fs::absolute(clipPath);
 					continue;
 				}
 				if ( "framerate" == key )
@@ -164,15 +170,18 @@ namespace Isatronia::Resource
 				{
 					for ( auto img : Framework::splitString(val, ',') )
 					{
-						fs::path p(Framework::make_string(Framework::strip(img)));
-						if ( !fs::exists(clipPath / p) )
+						fs::path p(std::string(Framework::strip(img)));
+						_P = p.is_absolute() ? p : clipPath / p;
+						std::error_code ec;
+						if ( !fs::exists(_P, ec) && ec )
 						{
+							std::string sz = ec.message();
 							continue;
 						}
 						if ( ".bmp" == p.extension().string() )
 						{
 							ImageManager::setLoader(std::make_unique<BitmapLoader>());
-							auto [id, img] = ImageManager::load(( clipPath / p.string() ).string());
+							auto [id, img] = ImageManager::load(( clipPath / p ).string());
 							clip.emplace_back(id);
 							continue;
 						}

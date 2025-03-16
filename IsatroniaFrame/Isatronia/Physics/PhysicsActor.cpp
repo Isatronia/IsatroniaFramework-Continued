@@ -1,30 +1,31 @@
 #include "PhysicsActor.h"
-#include "Macro.h"
-#include <filesystem>
-#include <iostream>
-#include <fstream>
 
 namespace Isatronia::Physics
 {
-	PhysicsActor2D::PhysicsActor2D()
+	PhysicsActorInterface::~PhysicsActorInterface()
 	{
-		initialize();
 		return;
 	}
 
-	PhysicsActor2D::PhysicsActor2D(PhysicsActor2D& _E)
+	PhysicsActor2D::PhysicsActor2D()
 	{
-		mId = _E.mId;
-		mAABB = _E.mAABB;
-		mRigid = _E.mRigid;
-		mOnCollision = _E.mOnCollision;
+		mAABB = 0;
+		mId = 0;
+		mRigid = RigidBody2D();
+		setCollisionRecallFunction(DefaultCollisionBehavior);
 		return;
+	}
+
+	PhysicsActor2D::PhysicsActor2D(PhysicsActor2D& _E) : PhysicsActor2D(std::move(_E))
+	{
 	}
 
 	PhysicsActor2D::PhysicsActor2D(PhysicsActor2D&& _E) noexcept
 	{
 		mId = _E.mId;
+		_E.mId = 0;
 		mAABB = _E.mAABB;
+		_E.mAABB = 0;
 		mRigid = _E.mRigid;
 		mOnCollision = std::move(_E.mOnCollision);
 		return;
@@ -36,48 +37,24 @@ namespace Isatronia::Physics
 		return;
 	}
 
-	const Physics::IFAABB2D& PhysicsActor2D::getHitBox() const
+	const Physics::IFAABB2D PhysicsActor2D::getHitBox() const
 	{
-		return *mAABB;
+		return getAABB()->getBounds();
 	}
 
 	RECT PhysicsActor2D::getHitBoxRECT()
 	{
 		return {
-			static_cast<LONG>( mAABB->mLeftBound ),
-			static_cast<LONG>( mAABB->mUpperBound ),
-			static_cast<LONG>( mAABB->mRightBound ),
-			static_cast<LONG>( mAABB->mLowerBound ),
+			static_cast<LONG>( getAABB()->mLeftBound ),
+			static_cast<LONG>( getAABB()->mUpperBound ),
+			static_cast<LONG>( getAABB()->mRightBound ),
+			static_cast<LONG>( getAABB()->mLowerBound ),
 		};
 	}
 
-	RECT PhysicsActor2D::getHitBoxRECT(const RECT& TextureRect) const
-	{
-		return mAABB->getRenderingRECT(TextureRect);
-	}
-
-	inline void PhysicsActor2D::setHitBox(Physics::IFAABB2D& hitbox) noexcept
-	{
-		mAABB->setBounds(hitbox);
-		return;
-	}
-	bool PhysicsActor2D::isCollision(const Framework::ObserverPtr<PhysicsActor2D> _PA2D) const
-	{
-		return mAABB->isIntersect(_PA2D->getHitBox());
-	}
-	inline void PhysicsActor2D::setCollisionRecallFunction(CollisionRecallFunction2D _F)
-	{
-		mOnCollision = std::move(_F);
-	}
-	inline void PhysicsActor2D::setId(size_t id)
-	{
-		mId = id;
-	}
 	void PhysicsActor2D::initialize()
 	{
-		size_t id = Physics::AABBManager::alloc();
-		mAABB = Physics::AABBManager::get(id);
-		mAABB->mId = id;
+		mAABB = Physics::AABBManager::alloc();
 		mId = 0;
 		mRigid = RigidBody2D();
 		setCollisionRecallFunction(DefaultCollisionBehavior);
@@ -85,20 +62,22 @@ namespace Isatronia::Physics
 	}
 	void PhysicsActor2D::finalize()
 	{
-		if ( mId ) PhysicsActor2DManager::release(mId);
-		Physics::AABBManager::release(mAABB->mId);
-		mAABB.expire();
+		if ( mAABB )
+		{
+			Physics::AABBManager::release(mAABB);
+			getAABB().expire();
+		}
 		mId = 0;
 		mRigid = RigidBody2D();
 		return;
 	}
-	
-	inline void PhysicsActor2D::onCollision(PhysicsActorInterface* _PAI)
+
+	void PhysicsActor2D::onCollision(PhysicsActorInterface* _PAI)
 	{
 		if ( mOnCollision )
 		{
-			auto param = PhysicsActor2DManager::get(_PAI->getId());
-			mOnCollision(this, param);
+			Isatronia::Framework::ObserverPtr<PhysicsActor2D> param = PhysicsActor2DManager::get(_PAI->getId());
+			mOnCollision(this, param.get());
 			return;
 		}
 		return;
@@ -114,31 +93,28 @@ namespace Isatronia::Physics
 		DirectX::XMVECTOR a = DirectX::XMLoadFloat2(&mRigid._acceleration);
 		DirectX::XMStoreFloat2(&mRigid._vielocity, DirectX::XMVectorAdd(v, a));
 
-		mAABB->mLeftBound += mRigid._vielocity.x;
-		mAABB->mRightBound += mRigid._vielocity.x;
-		mAABB->mUpperBound += mRigid._vielocity.y;
-		mAABB->mLowerBound += mRigid._vielocity.y;
+		ObserverPtr<IFAABB2D> _AABB = getAABB();
 
-		mRigid._vielocity = { 0.0f, 0.0f };
+		_AABB->mLeftBound += mRigid._vielocity.x;
+		_AABB->mRightBound += mRigid._vielocity.x;
+		_AABB->mUpperBound += mRigid._vielocity.y;
+		_AABB->mLowerBound += mRigid._vielocity.y;
+		_AABB->updateMidPoint();
+
+		if ( mActorType == PhysicsActorType::Kinematic )
+			mRigid._vielocity = { 0.0f, 0.0f };
+
 		mRigid._acceleration = { 0.0f, 0.0f };
 	}
 
-	void PhysicsActor2D::setMass(float _M)
+	bool PhysicsActor2D::operator==(PhysicsActor2D& _PA)
 	{
-		mRigid._mass = _M;
+		if ( _PA.mId == mId )
+			return true;
+		return false;
 	}
 
-	inline void PhysicsActor2D::applyForce(float x, float y)
-	{
-		applyForce(DirectX::XMFLOAT2(x, y));
-	}
-
-	inline void PhysicsActor2D::applyForce(DirectX::XMFLOAT2 _F)
-	{
-		mRigid.applyForce(_F);
-	}
-
-	void DefaultCollisionBehavior(PhysicsActor2D* self, Framework::ObserverPtr<PhysicsActor2D> _obj)
+	void DefaultCollisionBehavior(PhysicsActor2D* self, PhysicsActor2D* _obj)
 	{
 		//------------------------------------------------------------------------------
 		// Static and Trigger not take part in collision detection
@@ -148,39 +124,14 @@ namespace Isatronia::Physics
 		IFAABB2D myHitbox = self->getHitBox();
 		const IFAABB2D& targetHitbox = _obj->getHitBox();
 		float diff = 0.0f;
-		if ( myHitbox.mLeftBound < targetHitbox.mRightBound || myHitbox.mRightBound > targetHitbox.mLeftBound )
-		{	
-			// Horizontal collision first
-			if ( myHitbox.mLeftBound < targetHitbox.mRightBound )
-			{
-				diff = targetHitbox.mRightBound - myHitbox.mLeftBound;
-				myHitbox.mLeftBound += diff;
-				myHitbox.mRightBound += diff;
-			}
-			if ( myHitbox.mRightBound > targetHitbox.mLeftBound )
-			{
-				diff = myHitbox.mRightBound - targetHitbox.mLeftBound;
-				myHitbox.mLeftBound -= diff;
-				myHitbox.mRightBound -= diff;
-			}
-		}
-		else
-		{	
-			// Vertical collision then
-			if ( myHitbox.mUpperBound > targetHitbox.mLowerBound )
-			{
-				diff = myHitbox.mUpperBound - targetHitbox.mLowerBound;
-				myHitbox.mUpperBound -= diff;
-				myHitbox.mLowerBound -= diff;
-			}
-			if ( myHitbox.mLowerBound < targetHitbox.mUpperBound )
-			{
-				diff = targetHitbox.mUpperBound - myHitbox.mLowerBound;
-				myHitbox.mUpperBound += diff;
-				myHitbox.mLowerBound += diff;
-			}
-		}
+		DirectX::XMFLOAT2 dir = { myHitbox.getMidPoint().x - targetHitbox.getMidPoint().x, myHitbox.getMidPoint().y - targetHitbox.getMidPoint().y };
+
+		diff = myHitbox.mLowerBound - myHitbox.mUpperBound;
+		myHitbox.mUpperBound = targetHitbox.mUpperBound - diff;
+		myHitbox.mLowerBound = targetHitbox.mUpperBound;
+
 		self->setHitBox(myHitbox);
+		self->setVielocity({ 0,0 });
 		return;
 	}
 	std::pair<size_t, PhysicsActor2D&> PhysicsActor2DLoader::load(std::filesystem::path path)
@@ -204,7 +155,6 @@ namespace Isatronia::Physics
 			{
 				auto [key, val] = Isatronia::Framework::splitKeyValue(line);
 				key = Framework::strip(key);
-
 			}
 		}
 		catch ( ... )

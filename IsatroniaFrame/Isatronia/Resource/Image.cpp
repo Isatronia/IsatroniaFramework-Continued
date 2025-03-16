@@ -201,7 +201,7 @@ void Image::setImageMemory(RGBAInfo* img)
 //
 //int Image::loadImage(const char* fileName)
 //{
-//	// TODO: ÔÚ´Ë´¦Ìí¼ÓÊµÏÖ´úÂë.
+//	// TODO: åœ¨æ­¤å¤„æ·»åŠ å®ç°ä»£ç .
 //
 //	int fileHandle,	// the file handle
 //		index;			// looping index
@@ -292,7 +292,7 @@ void Image::setImageMemory(RGBAInfo* img)
 //
 //bool Image::Flip()
 //{
-//	// TODO: ÔÚ´Ë´¦Ìí¼ÓÊµÏÖ´úÂë.
+//	// TODO: åœ¨æ­¤å¤„æ·»åŠ å®ç°ä»£ç .
 //	UCHAR* buffer = (UCHAR*)malloc(sizeof(mBuffer));
 //
 //	if (mBitMapInfoHeader.biHeight < 0) return true; // the BM do not need flip.

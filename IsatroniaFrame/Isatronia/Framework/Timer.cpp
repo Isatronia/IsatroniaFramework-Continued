@@ -17,25 +17,21 @@ namespace Isatronia::Framework
 	//return total time sence the Timer been setted up
 	__int64 Timer::TotalTIme()
 	{
-		// TODO: 在此处添加实现代码.
 		return GetTickCount64() - mBaseTime;
 	}
 
 	__int64 Timer::DeltaTime()
 	{
-		// TODO: 在此处添加实现代码.
 		return GetTickCount64() - mPrevTime;
 	}
 
 	void Timer::Reset()
 	{
-		// TODO: 在此处添加实现代码.
 		mBaseTime = GetTickCount64();
 	}
 
 	void Timer::Start()
 	{
-		// TODO: 在此处添加实现代码.
 		if ( mStopped )
 		{
 			mStopped = false;
@@ -44,7 +40,6 @@ namespace Isatronia::Framework
 
 	void Timer::Stop()
 	{
-		// TODO: 在此处添加实现代码.
 		if ( !mStopped )
 		{
 			mStopped = true;
