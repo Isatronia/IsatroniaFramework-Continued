@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include <iostream>
 #include <map>
 #include "IFMemory.h"
@@ -48,8 +48,8 @@ namespace Isatronia::Sprite
 
 		Framework::ObserverPtr<Image> getRenderingTarget();
 
-		void setRenderingMode(Isatronia::Windows::PixelPlotMode);
-		Isatronia::Windows::PixelPlotMode getRenderingMode();
+		void setRenderingMode(Isatronia::Rendering::ScaleMode);
+		Isatronia::Rendering::ScaleMode getRenderingMode();
 
 		void setCurrentAnimClip(std::string);
 		void finalize();
@@ -60,7 +60,7 @@ namespace Isatronia::Sprite
 		// Member
 		//------------------------------------------------------------------------------
 	private:
-		Isatronia::Windows::PixelPlotMode mPlotMode;
+		Isatronia::Rendering::ScaleMode mPlotMode;
 		std::unordered_map<string, size_t> mAnimList;
 		SpriteState mState;
 		std::string mAnimationIndex;

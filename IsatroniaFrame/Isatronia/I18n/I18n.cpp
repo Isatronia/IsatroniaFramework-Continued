@@ -6,13 +6,10 @@
 //--------------------------------------------------------------------------------------
 
 #include "I18n.h"
-#include "Exception.h"
-#include "RuntimeException.h"
 
 namespace Isatronia::I18N
 {
 	using std::wstring;
-	using namespace Isatronia::Exception;
 
 	wstring CheckLocal()
 	{
@@ -20,7 +17,7 @@ namespace Isatronia::I18N
 		wchar_t name[LOCALE_NAME_MAX_LENGTH];
 		if ( LCIDToLocaleName(lcid, name, LOCALE_NAME_MAX_LENGTH, NULL) == 0 )
 		{
-			throw new RuntimeException("Locale language detect failed, English is set as default.");
+			throw std::runtime_error("Locale language detect failed, English is set as default.");
 		}
 		return wstring(name);
 	}

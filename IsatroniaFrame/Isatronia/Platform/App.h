@@ -1,4 +1,4 @@
-//--------------------------------------------------------------------------------------
+﻿//--------------------------------------------------------------------------------------
 // File: App.h
 //
 // Copyright (c) Ishgrina. All rights reserved.
@@ -15,6 +15,7 @@
 #include "../Framework/Timer.h"
 #include "../Resource/Image.h"
 #include "../Exceptions/Exception.h"
+#include "../Rendering/IRenderingContext.h"
 
 // defines: Change these settings to control your App.
 #define CLIENT_WIDTH		1920
@@ -29,7 +30,7 @@ using namespace Isatronia::Exception;
 namespace Isatronia::Windows {
 	using namespace Isatronia::Framework;
 
-	using KeyDownEventRecall = std::function<void(WPARAM)>;
+	using KeyDownEventRecall = std::function<void(WPARAM, LPARAM)>;
 
 	class App
 	{
@@ -54,6 +55,11 @@ namespace Isatronia::Windows {
 		int mClientHeight;
 		int mClientBPP;
 		int mFrameGap;
+
+		//------------------------------------------------------------------------------
+		// Abstract rendering context (set by subclass in Initialize)
+		//------------------------------------------------------------------------------
+		Isatronia::Rendering::IRenderingContext* mRenderingContext;
 
 
 		// constructor and destructor

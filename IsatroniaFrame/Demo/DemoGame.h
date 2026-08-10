@@ -1,9 +1,7 @@
-#pragma once
+﻿#pragma once
 #include "IsatroniaFramework.h"
 #include "PhysicsActor.h"
 #include <functional>
-
-using RenderingTargetSubmitter = std::function<void(Isatronia::Windows::RenderingTarget)>;
 using Isatronia::Framework::obs_ptr;
 
 enum class GameState
@@ -29,7 +27,7 @@ public:
 
 	inline obs_ptr<Isatronia::Physics::PhysicsActor2D> getActor() { return Isatronia::Physics::PhysicsActor2DManager::get(mActor); };
 	inline Isatronia::Sprite::Sprite& getSprite() { return mSprite; };
-	Isatronia::Windows::RenderingTarget generateRenderingTarget(POINT CameraPos = { 0,0 });
+	Isatronia::Rendering::RenderCommand2D generateRenderingTarget(POINT CameraPos = { 0,0 });
 public:
 	size_t mActor;
 	Isatronia::Sprite::Sprite mSprite;
@@ -47,7 +45,7 @@ public:
 	void initialize();
 	void finalize();
 	void initializeDetectors();
-	void registerRenderingTargetSubmitFunction(RenderingTargetSubmitter);
+	void setRenderingContext(Isatronia::Rendering::IRenderingContext* ctx);
 
 	void onPhysics();
 	void onRendering();
@@ -62,8 +60,8 @@ public:
 	inline void setWorldSize(Isatronia::Physics::IFAABB2D _A) { mWorld.setWorldSize(_A); };
 	inline void registKeyDownEvent(Isatronia::Windows::KeyDownEventRecall _KE) { mKDE = std::move(_KE); };
 	inline void registKeyUpEvent(Isatronia::Windows::KeyDownEventRecall _KE) { mKUE = std::move(_KE); };
-	inline void onKeyDown(WPARAM wParam) { if ( mKDE ) mKDE(wParam); };
-	inline void onKeyUp(WPARAM wParam) { if ( mKUE ) mKUE(wParam); };
+	inline void onKeyDown(WPARAM wParam, LPARAM lParam) { if ( mKDE ) mKDE(wParam, lParam); };
+	inline void onKeyUp(WPARAM wParam, LPARAM lParam) { if ( mKUE ) mKUE(wParam, lParam); };
 	inline void setGravity(DirectX::XMFLOAT2 _G) { mWorld.setGravity(_G); };
 
 protected:
@@ -76,8 +74,9 @@ private:
 	POINT mCameraPosition;
 	Isatronia::Windows::KeyDownEventRecall mKDE;
 	Isatronia::Windows::KeyDownEventRecall mKUE;
-	RenderingTargetSubmitter mRenderingTargetSubmitter;
+	Isatronia::Rendering::IRenderingContext* mRenderingContext;
 
 	// Detectors:
 	Isatronia::Physics::IFPhysicWorld2D mWorld;
 };
+

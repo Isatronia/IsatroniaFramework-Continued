@@ -43,9 +43,9 @@ void GameObjectSprite::loadSprite(const std::filesystem::path path)
 	mSprite.loadSpriteFromFile(path);
 }
 
-Isatronia::Windows::RenderingTarget GameObjectSprite::generateRenderingTarget(POINT CameraPos)
+Isatronia::Rendering::RenderCommand2D GameObjectSprite::generateRenderingTarget(POINT CameraPos)
 {
-	auto res = Isatronia::Windows::RenderingTarget();
+	auto res = Isatronia::Rendering::RenderCommand2D();
 	res.img = mSprite.getRenderingTarget();
 	res.targetRect = getActor()->getHitBoxRECT();
 	res.mode = mSprite.getRenderingMode();
@@ -70,7 +70,7 @@ Stage::Stage()
 	}
 	mCameraPosition = { 0,0 };
 
-	mRenderingTargetSubmitter = nullptr;
+	mRenderingContext = nullptr;
 
 	// Detectors:
 	mWorld = Isatronia::Physics::IFPhysicWorld2D();
@@ -95,7 +95,7 @@ Stage::Stage(Stage&& _S)
 void Stage::initialize()
 {
 	Isatronia::Physics::IFAABB2D WorldDesc = Isatronia::Physics::IFAABB2D(0.0f, 0.0f, 1920.0f, 1080.0f);
-	mRenderingTargetSubmitter = nullptr;
+	mRenderingContext = nullptr;
 	mCameraPosition = { 0,0 };
 	mWorld.initialize();
 	for ( auto v : mGosList )
@@ -111,6 +111,7 @@ void Stage::finalize()
 	std::array<std::vector<GameObjectSprite>, static_cast<int>( Isatronia::Physics::PhysicsActorType::size )>().swap(mGosList);
 	mWorld.clear();
 	mKDE = nullptr;
+	mRenderingContext = nullptr;
 }
 
 void Stage::initializeDetectors()
@@ -118,9 +119,9 @@ void Stage::initializeDetectors()
 	mWorld.initializeDetectors();
 }
 
-void Stage::registerRenderingTargetSubmitFunction(RenderingTargetSubmitter _F)
+void Stage::setRenderingContext(Isatronia::Rendering::IRenderingContext* ctx)
 {
-	mRenderingTargetSubmitter = std::move(_F);
+	mRenderingContext = ctx;
 }
 
 void Stage::onPhysics()
@@ -137,7 +138,7 @@ void Stage::onRendering()
 	{
 		for ( auto& _Gos : mGosList[static_cast<int>( _Layer )] )
 		{
-			mRenderingTargetSubmitter(_Gos.generateRenderingTarget(mCameraPosition));
+			if (mRenderingContext) mRenderingContext->submit(_Gos.generateRenderingTarget(mCameraPosition));
 		}
 	};
 	//------------------------------------------------------------------------------
@@ -176,3 +177,5 @@ Isatronia::Framework::ObserverPtr<GameObjectSprite> Stage::getGosByTypeAndIndex(
 	}
 	return Isatronia::Framework::ObserverPtr<GameObjectSprite>();
 }
+
+

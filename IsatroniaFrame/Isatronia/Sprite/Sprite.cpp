@@ -1,8 +1,6 @@
-#include "Sprite.h"
+﻿#include "Sprite.h"
 #include "Utils.h"
 #include "Macro.h"
-#include "Exception.h"
-#include "RuntimeException.h"
 
 #include <errors.h>
 #include <exception>
@@ -31,7 +29,7 @@ namespace Isatronia::Sprite
 		std::unordered_map<string, size_t>().swap(mAnimList);
 		mState = SpriteState::beforeCreate;
 		mAnimationIndex = "idle";
-		mPlotMode = Isatronia::Windows::PixelPlotMode::Fixed;
+		mPlotMode = Isatronia::Rendering::ScaleMode::Fixed;
 	}
 
 	Sprite::Sprite(const std::string& path)
@@ -39,7 +37,7 @@ namespace Isatronia::Sprite
 		mAnimList = std::unordered_map<string, size_t>();
 		mState = SpriteState::beforeCreate;
 		mAnimationIndex = std::string();
-		mPlotMode = Isatronia::Windows::PixelPlotMode::Fixed;
+		mPlotMode = Isatronia::Rendering::ScaleMode::Fixed;
 	}
 
 	Sprite::Sprite(Sprite&& _S) noexcept
@@ -84,12 +82,12 @@ namespace Isatronia::Sprite
 		return Framework::ObserverPtr<Image>();
 	}
 
-	void Sprite::setRenderingMode(Isatronia::Windows::PixelPlotMode _m)
+	void Sprite::setRenderingMode(Isatronia::Rendering::ScaleMode _m)
 	{
 		mPlotMode = _m;
 	}
 
-	Isatronia::Windows::PixelPlotMode Sprite::getRenderingMode()
+	Isatronia::Rendering::ScaleMode Sprite::getRenderingMode()
 	{
 		return mPlotMode;
 	}
@@ -118,7 +116,7 @@ namespace Isatronia::Sprite
 	{
 		namespace fs = std::filesystem;
 		using namespace Framework;
-		using Isatronia::Windows::PixelPlotMode;
+		using Isatronia::Rendering::ScaleMode;
 		if ( !fs::exists(path) )
 		{
 			throw std::runtime_error("File not found (path: " + path.string() + " )");
@@ -144,17 +142,17 @@ namespace Isatronia::Sprite
 					{
 						if ( "fixed" == val )
 						{
-							mPlotMode = PixelPlotMode::Fixed;
+							mPlotMode = ScaleMode::Fixed;
 							continue;
 						}
 						if ( "strech" == val )
 						{
-							mPlotMode = PixelPlotMode::Stretch;
+							mPlotMode = ScaleMode::Stretch;
 							continue;
 						}
 						if ( "repeat" == val )
 						{
-							mPlotMode = PixelPlotMode::Repeat;
+							mPlotMode = ScaleMode::Repeat;
 						}
 					}
 					continue;
@@ -183,3 +181,4 @@ namespace Isatronia::Sprite
 		return;
 	}
 }
+

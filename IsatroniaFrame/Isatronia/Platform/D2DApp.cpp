@@ -1,0 +1,506 @@
+
+//--------------------------------------------------------------------------------------
+// File: D2DApp.cpp
+//
+// Copyright (c) Ishgrina. All rights reserved.
+// Licensed under the MIT License.
+//
+// Description:
+// Direct2D rendering backend implementation.
+//--------------------------------------------------------------------------------------
+#include "D2DApp.h"
+#include <thread>
+#include <algorithm>
+
+#include "../Framework/Macro.h"
+#include "../Resource/Image.h"
+
+namespace Isatronia::Windows
+{
+	using Isatronia::Resource::RGBAInfo;
+	using namespace Isatronia::Exception;
+	namespace Rendering = Isatronia::Rendering;
+
+	//------------------------------------------------------------------------------
+	// Window procedure for the D2D window class
+	//------------------------------------------------------------------------------
+	LRESULT CALLBACK
+		D2DAppMainWndProc(HWND hwnd, UINT mMessage, WPARAM wParam, LPARAM lParam)
+	{
+		return D2DApp::GetApp()->MsgProc(hwnd, mMessage, wParam, lParam);
+	}
+
+	//------------------------------------------------------------------------------
+	// Constructor / Destructor
+	//------------------------------------------------------------------------------
+	D2DApp::D2DApp(HINSTANCE hInstance)
+		: App(hInstance)
+		, mD2DFactory(nullptr)
+		, mRenderTarget(nullptr)
+		, mDWriteFactory(nullptr)
+		, mWICFactory(nullptr)
+		, mDpiX(96.0f)
+		, mDpiY(96.0f)
+		, mComInitialized(false)
+	{
+	}
+
+	D2DApp::~D2DApp()
+	{
+		stopRendering();
+		if (mComInitialized)
+		{
+			CoUninitialize();
+			mComInitialized = false;
+		}
+	}
+
+	//------------------------------------------------------------------------------
+	// Initialize - entry point called from WinMain
+	//------------------------------------------------------------------------------
+	void D2DApp::Initialize()
+	{
+		if (!InitMainWindow())
+		{
+			MessageBoxA(0, "InitWindow Failed.", "", MB_OK);
+			throw std::runtime_error("InitWindow Failed.");
+		}
+
+		if (!InitD2D())
+		{
+			MessageBoxA(0, "InitD2D Failed.", "", MB_OK);
+			throw std::runtime_error("InitD2D Failed.");
+		}
+
+		OnResize();
+	}
+
+	//------------------------------------------------------------------------------
+	// InitMainWindow - register & create a window for D2D rendering
+	//------------------------------------------------------------------------------
+	bool D2DApp::InitMainWindow()
+	{
+		if (mhAppInst == nullptr)
+		{
+			MessageBoxW(0, L"Null instance.", 0, MB_OK);
+			return false;
+		}
+
+		WNDCLASSEX wc;
+		memset(&wc, 0, sizeof(wc));
+
+		wc.cbSize       = sizeof(WNDCLASSEX);
+		wc.style        = CS_DBLCLKS | CS_OWNDC | CS_HREDRAW | CS_VREDRAW;
+		wc.lpfnWndProc  = D2DAppMainWndProc;
+		wc.cbClsExtra   = 0;
+		wc.cbWndExtra   = 0;
+		wc.hInstance    = mhAppInst;
+		wc.hIcon        = LoadIcon(NULL, IDI_APPLICATION);
+		wc.hCursor      = LoadCursor(NULL, IDC_ARROW);
+		wc.hbrBackground = (HBRUSH)GetStockObject(BLACK_BRUSH);
+		wc.lpszMenuName = NULL;
+		wc.lpszClassName = L"D2DMainWnd";
+		wc.hIconSm      = LoadIcon(NULL, IDI_APPLICATION);
+
+		if (!RegisterClassEx(&wc))
+		{
+			MessageBoxW(0, L"RegisterClass Failed.", 0, MB_OK);
+			return false;
+		}
+
+		RECT r = { 0, 0, mClientWidth, mClientHeight };
+		AdjustWindowRect(&r, WS_OVERLAPPEDWINDOW, false);
+		int width  = r.right - r.left;
+		int height = r.bottom - r.top;
+
+		mhMainWnd = CreateWindowEx(
+			NULL,
+			L"D2DMainWnd",
+			mMainWndCaption.c_str(),
+			WS_OVERLAPPEDWINDOW,
+			0, 0,
+			width, height,
+			NULL,
+			NULL,
+			mhAppInst,
+			NULL
+		);
+
+		if (!mhMainWnd)
+		{
+			MessageBoxW(0, L"CreateWindow Failed.", 0, MB_OK);
+			return false;
+		}
+
+		ShowWindow(mhMainWnd, SW_SHOW);
+		UpdateWindow(mhMainWnd);
+		return true;
+	}
+
+	//------------------------------------------------------------------------------
+	// InitD2D - create D2D factory, render target, DWrite factory, WIC factory
+	//------------------------------------------------------------------------------
+	bool D2DApp::InitD2D()
+	{
+		HRESULT hr;
+
+		// COM initialization (required by WIC)
+		hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+		if (SUCCEEDED(hr) || hr == RPC_E_CHANGED_MODE)
+		{
+			mComInitialized = true;
+		}
+
+		// Create Direct2D factory
+		hr = D2D1CreateFactory(
+			D2D1_FACTORY_TYPE_SINGLE_THREADED,
+			__uuidof(ID2D1Factory),
+			reinterpret_cast<void**>(&mD2DFactory)
+		);
+		if (FAILED(hr))
+		{
+			__POSTERR("Failed to create Direct2D factory.");
+			return false;
+		}
+
+		// Query desktop DPI
+		mD2DFactory->GetDesktopDpi(&mDpiX, &mDpiY);
+
+		// Create DirectWrite factory
+		hr = DWriteCreateFactory(
+			DWRITE_FACTORY_TYPE_SHARED,
+			__uuidof(IDWriteFactory),
+			reinterpret_cast<IUnknown**>(&mDWriteFactory)
+		);
+		if (FAILED(hr))
+		{
+			__POSTERR("Failed to create DirectWrite factory.");
+			return false;
+		}
+
+		// Create WIC imaging factory (for optional bitmap decoding)
+		hr = CoCreateInstance(
+			CLSID_WICImagingFactory,
+			nullptr,
+			CLSCTX_INPROC_SERVER,
+			IID_PPV_ARGS(&mWICFactory)
+		);
+		if (FAILED(hr))
+		{
+			__POSTERR("Failed to create WIC imaging factory.");
+			return false;
+		}
+
+		// Create hardware-accelerated render target (96 DPI for 1:1 pixel mapping)
+		RECT rc;
+		GetClientRect(mhMainWnd, &rc);
+
+		D2D1_RENDER_TARGET_PROPERTIES rtProps =
+			D2D1::RenderTargetProperties(
+				D2D1_RENDER_TYPE_DEFAULT,
+				D2D1::PixelFormat(
+					DXGI_FORMAT_B8G8R8A8_UNORM,
+					D2D1_ALPHA_MODE_PREMULTIPLIED
+				),
+				96.0f,
+				96.0f
+			);
+
+		D2D1_HWND_RENDER_TARGET_PROPERTIES hwndProps =
+			D2D1::HwndRenderTargetProperties(
+				mhMainWnd,
+				D2D1::SizeU(
+					static_cast<UINT32>(rc.right - rc.left),
+					static_cast<UINT32>(rc.bottom - rc.top)
+				)
+			);
+
+		hr = mD2DFactory->CreateHwndRenderTarget(
+			&rtProps,
+			&hwndProps,
+			&mRenderTarget
+		);
+		if (FAILED(hr))
+		{
+			__POSTERR("Failed to create D2D render target.");
+			return false;
+		}
+
+		return true;
+	}
+
+	//------------------------------------------------------------------------------
+	// OnResize - resize the D2D render target when the window changes
+	//------------------------------------------------------------------------------
+	void D2DApp::OnResize()
+	{
+		if (mRenderTarget)
+		{
+			RECT rc;
+			GetClientRect(mhMainWnd, &rc);
+			D2D1_SIZE_U size = D2D1::SizeU(
+				static_cast<UINT32>(rc.right - rc.left),
+				static_cast<UINT32>(rc.bottom - rc.top)
+			);
+			mRenderTarget->Resize(size);
+		}
+	}
+
+	//------------------------------------------------------------------------------
+	// Update - base override, does nothing by default
+	//------------------------------------------------------------------------------
+	void D2DApp::Update(const Timer& Timer)
+	{
+		// Subclasses override this for per-frame game logic.
+	}
+
+	//------------------------------------------------------------------------------
+	// submitRenderTask - thread-safe push onto the draw queue
+	//------------------------------------------------------------------------------
+	void D2DApp::submitRenderTask(Rendering::RenderCommand2D&& target)
+	{
+		std::lock_guard<std::mutex> lock(mQueueMutex);
+		mRenderingTargets.push(std::move(target));
+	}
+
+	//------------------------------------------------------------------------------
+	// startRendering - drain the render queue via Direct2D
+	//------------------------------------------------------------------------------
+	void D2DApp::startRendering()
+	{
+		if (!mRenderTarget || mStopFlag.load())
+			return;
+
+		mRenderTarget->BeginDraw();
+		mRenderTarget->SetTransform(D2D1::Matrix3x2F::Identity());
+		mRenderTarget->Clear(D2D1::ColorF(0, 0, 0, 1.0f));
+
+		while (!mRenderingTargets.empty())
+		{
+			Rendering::RenderCommand2D target;
+			{
+				std::lock_guard<std::mutex> lock(mQueueMutex);
+				if (mRenderingTargets.empty())
+					break;
+				target = std::move(mRenderingTargets.front());
+				mRenderingTargets.pop();
+			}
+
+			if (!target.img.isValid() || !target.img->isLoaded())
+				continue;
+
+			ID2D1Bitmap* bitmap = GetOrCreateBitmap(target.img);
+			if (!bitmap)
+				continue;
+
+			RECT srcRect = target.img->getImageRect();
+			DrawBitmapForMode(bitmap, srcRect, target.targetRect, target.mode);
+		}
+
+		HRESULT hr = mRenderTarget->EndDraw();
+
+		// If the render target was lost (e.g. alt-tab, mode switch), recreate it
+		if (hr == D2DERR_RECREATE_TARGET)
+		{
+			stopRendering();
+
+			// Re-create factory & render target
+			ReleaseCOM(mD2DFactory);
+			if (FAILED(D2D1CreateFactory(
+				D2D1_FACTORY_TYPE_SINGLE_THREADED,
+				__uuidof(ID2D1Factory),
+				reinterpret_cast<void**>(&mD2DFactory)
+			)))
+			{
+				return;
+			}
+
+			RECT rc;
+			GetClientRect(mhMainWnd, &rc);
+			D2D1_RENDER_TARGET_PROPERTIES rtProps =
+				D2D1::RenderTargetProperties(
+					D2D1_RENDER_TYPE_DEFAULT,
+					D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED),
+					96.0f, 96.0f
+				);
+			D2D1_HWND_RENDER_TARGET_PROPERTIES hwndProps =
+				D2D1::HwndRenderTargetProperties(
+					mhMainWnd,
+					D2D1::SizeU(
+						static_cast<UINT32>(rc.right - rc.left),
+						static_cast<UINT32>(rc.bottom - rc.top)
+					)
+				);
+			mD2DFactory->CreateHwndRenderTarget(&rtProps, &hwndProps, &mRenderTarget);
+		}
+	}
+
+	//------------------------------------------------------------------------------
+	// stopRendering - release all D2D resources gracefully
+	//------------------------------------------------------------------------------
+	void D2DApp::stopRendering()
+	{
+		mStopFlag.store(true);
+
+		// Drain the render queue
+		{
+			std::lock_guard<std::mutex> lock(mQueueMutex);
+			std::queue<Rendering::RenderCommand2D>().swap(mRenderingTargets);
+		}
+
+		// Release cached D2D bitmaps
+		for (auto& [id, bmp] : mBitmapCache)
+		{
+			ReleaseCOM(bmp);
+		}
+		mBitmapCache.clear();
+
+		// Release D2D / DWrite / WIC objects
+		ReleaseCOM(mRenderTarget);
+		ReleaseCOM(mDWriteFactory);
+		ReleaseCOM(mWICFactory);
+		ReleaseCOM(mD2DFactory);
+	}
+
+	//------------------------------------------------------------------------------
+	// GetOrCreateBitmap - convert engine Image to a cached ID2D1Bitmap
+	//------------------------------------------------------------------------------
+	ID2D1Bitmap* D2DApp::GetOrCreateBitmap(const Framework::ObserverPtr<Image>& image)
+	{
+		if (!image.isValid() || !image->isLoaded() || !mRenderTarget)
+			return nullptr;
+
+		size_t imageId = image->getId();
+
+		// Return cached bitmap if still valid
+		{
+			auto it = mBitmapCache.find(imageId);
+			if (it != mBitmapCache.end() && it->second)
+				return it->second;
+		}
+
+		// Gather image info
+		const auto& imgInfo = image->getImageInfo();
+		UINT32 width  = static_cast<UINT32>(imgInfo.getWidth());
+		UINT32 height = static_cast<UINT32>(imgInfo.getHeight());
+
+		if (width == 0 || height == 0)
+			return nullptr;
+
+		const auto& pixels = image->getImage();
+		size_t pixelCount = static_cast<size_t>(width) * static_cast<size_t>(height);
+
+		// Convert RGBA -> BGRA (B8G8R8A8 format expected by Direct2D)
+		std::vector<UCHAR> bgraBuffer(pixelCount * 4);
+		for (size_t i = 0; i < pixelCount; ++i)
+		{
+			bgraBuffer[i * 4 + 0] = pixels[i].b;  // B
+			bgraBuffer[i * 4 + 1] = pixels[i].g;  // G
+			bgraBuffer[i * 4 + 2] = pixels[i].r;  // R
+			bgraBuffer[i * 4 + 3] = pixels[i].a;  // A
+		}
+
+		D2D1_BITMAP_PROPERTIES props = D2D1::BitmapProperties(
+			D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE),
+			mDpiX,
+			mDpiY
+		);
+
+		ID2D1Bitmap* bitmap = nullptr;
+		HRESULT hr = mRenderTarget->CreateBitmap(
+			D2D1::SizeU(width, height),
+			bgraBuffer.data(),
+			width * 4,  // stride = width * 4 bytes
+			&props,
+			&bitmap
+		);
+
+		if (FAILED(hr) || !bitmap)
+			return nullptr;
+
+		mBitmapCache[imageId] = bitmap;
+		return bitmap;
+	}
+
+	//------------------------------------------------------------------------------
+	// DrawBitmapForMode - render a bitmap with the specified plot mode
+	//------------------------------------------------------------------------------
+	void D2DApp::DrawBitmapForMode(
+		ID2D1Bitmap* bitmap,
+		const RECT& srcRect,
+		const RECT& dstRect,
+		Rendering::ScaleMode mode)
+	{
+		if (!bitmap || !mRenderTarget)
+			return;
+
+		UINT32 bmpW = bitmap->GetSize().width;
+		UINT32 bmpH = bitmap->GetSize().height;
+
+		switch (mode)
+		{
+		case Rendering::ScaleMode::Fixed:
+		{
+			// Draw at native bitmap size, positioned at dstRect origin
+			D2D1_RECT_F d2dDest = D2D1::RectF(
+				static_cast<float>(dstRect.left),
+				static_cast<float>(dstRect.top),
+				static_cast<float>(dstRect.left) + static_cast<float>(bmpW),
+				static_cast<float>(dstRect.top)  + static_cast<float>(bmpH)
+			);
+			mRenderTarget->DrawBitmap(
+				bitmap,
+				d2dDest,
+				1.0f,
+				D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR
+			);
+			break;
+		}
+		case Rendering::ScaleMode::Stretch:
+		{
+			// Stretch bitmap to fill the destination rectangle
+			D2D1_RECT_F d2dDest = D2D1::RectF(
+				static_cast<float>(dstRect.left),
+				static_cast<float>(dstRect.top),
+				static_cast<float>(dstRect.right),
+				static_cast<float>(dstRect.bottom)
+			);
+			mRenderTarget->DrawBitmap(
+				bitmap,
+				d2dDest,
+				1.0f,
+				D2D1_BITMAP_INTERPOLATION_MODE_LINEAR
+			);
+			break;
+		}
+		case Rendering::ScaleMode::Repeat:
+		{
+			// Tile the bitmap across the destination rectangle
+			LONG tileW = static_cast<LONG>(bmpW);
+			LONG tileH = static_cast<LONG>(bmpH);
+
+			for (LONG y = dstRect.top; y < dstRect.bottom; y += tileH)
+			{
+				for (LONG x = dstRect.left; x < dstRect.right; x += tileW)
+				{
+					D2D1_RECT_F tileRect = D2D1::RectF(
+						static_cast<float>(x),
+						static_cast<float>(y),
+						static_cast<float>(x + tileW),
+						static_cast<float>(y + tileH)
+					);
+					mRenderTarget->DrawBitmap(
+						bitmap,
+						tileRect,
+						1.0f,
+						D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR
+					);
+				}
+			}
+			break;
+		}
+		}
+	}
+
+} // namespace Isatronia::Windows
+

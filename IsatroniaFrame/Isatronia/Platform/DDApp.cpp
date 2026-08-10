@@ -1,4 +1,4 @@
-//--------------------------------------------------------------------------------------
+﻿//--------------------------------------------------------------------------------------
 // File: DDApp.cpp
 //
 // Copyright (c) Ishgrina. All rights reserved.
@@ -12,13 +12,13 @@
 //#include "../../libs/dxerr.h"
 #include "RGBInfo.h"
 #include "Macro.h"
-#include "RuntimeException.h"
 
 namespace Isatronia::Windows
 {
 	using Isatronia::Resource::RGBInfo;
 	using Isatronia::Resource::RGBAInfo;
 	using namespace Isatronia::Exception;
+	namespace Rendering = Isatronia::Rendering;
 
 	template<typename T>
 	void InitializeWithZero(T& obj)
@@ -65,7 +65,7 @@ namespace Isatronia::Windows
 
 	void DDApp::Update(const Timer& Timer)
 	{
-		// TODO: 在此处添加实现代码.
+		// TODO: 在此处添加实现代码
 		RECT destRect, srcRect;
 		InitializeWithZero(destRect);
 		InitializeWithZero(srcRect);
@@ -207,7 +207,7 @@ namespace Isatronia::Windows
 
 	bool DDApp::InitDDraw()
 	{
-		// TODO: 在此处添加实现代码.
+		// TODO: 在此处添加实现代码
 
 		if ( FAILED(DirectDrawCreateEx(NULL, (void**) &mDD7, IID_IDirectDraw7, NULL)) )
 		{
@@ -254,9 +254,9 @@ namespace Isatronia::Windows
 	void DDApp::InitializeDrawStrategies()
 	{
 		m_drawStrategies = {
-		{PixelPlotMode::Fixed,   FixedModeCalculator},
-		{PixelPlotMode::Stretch, StretchModeCalculator},
-		{PixelPlotMode::Repeat,  RepeatModeCalculator}
+		{Rendering::ScaleMode::Fixed,   FixedModeCalculator},
+		{Rendering::ScaleMode::Stretch, StretchModeCalculator},
+		{Rendering::ScaleMode::Repeat,  RepeatModeCalculator}
 		};
 	}
 
@@ -299,7 +299,6 @@ namespace Isatronia::Windows
 		if ( FAILED(debug = mDD7->CreateSurface(&mDDSD, &mlpDDSurefacePrimary, NULL)) )
 		{
 			__POSTERR("Primery Surface Creat Failed");
-			//DXTrace(__FILEW__, __LINE__, debug, NULL, TRUE);
 			return false;
 		}
 
@@ -375,10 +374,10 @@ namespace Isatronia::Windows
 		return;
 	}
 
-	void DDApp::renderTargetWithTiling(const RenderingTarget& target)
+	void DDApp::renderTargetWithTiling(const Rendering::RenderCommand2D& target)
 	{
-		const auto& destRect = (target.mode == PixelPlotMode::Fixed) ? target.img->getTargetRect(target.targetRect.left, target.targetRect.top) : target.targetRect;
-		const auto srcRect = target.img->getImageRect();  // 获取动态源矩形
+		const auto& destRect = (target.scaleMode == Rendering::ScaleMode::Fixed) ? target.image->getTargetRect(target.destination.left, target.destination.top) : target.destination;
+		const auto srcRect = target.image->getImageRect();
 
 		// 计算分块参数
 		constexpr int TileHeight = 64;  // 根据CPU缓存行调整（64-256px）
@@ -418,19 +417,19 @@ namespace Isatronia::Windows
 
 			workers.emplace_back([this, &target, tileSrc, tileDest]
 			{
-				// 需要确保DrawImageToDDSurface线程安全
+				// 需要确认DrawImageToDDSurface线程安全
 				DrawImageToDDSurface(
-					*target.img,
+					*target.image,
 					mDDSD,  // 假设ddsd是类成员
 					tileSrc,
 					tileDest,
-					target.mode
+					target.scaleMode
 				);
 			});
 		}
 	}
 
-	void DDApp::submitRenderTask(Isatronia::Windows::RenderingTarget&& _RT)
+	void DDApp::submitRenderTask(Isatronia::Rendering::RenderCommand2D&& _RT)
 	{
 		{
 			std::lock_guard lock(mQueueMutex);
@@ -443,7 +442,7 @@ namespace Isatronia::Windows
 	{
 		while ( !mRenderingTargets.empty() )
 		{
-			RenderingTarget target;
+			Rendering::RenderCommand2D target;
 			{
 				std::unique_lock lock(mQueueMutex);
 
@@ -465,11 +464,9 @@ namespace Isatronia::Windows
 		mStopFlag.store(true);
 	}
 
-	int DDApp::DrawImageToDDSurface(Image& ubmp, DDSURFACEDESC2 ddsd, const RECT SrcRect, const RECT DestRect, PixelPlotMode drawMode = PixelPlotMode::Fixed)
+	int DDApp::DrawImageToDDSurface(Image& ubmp, DDSURFACEDESC2 ddsd, const RECT SrcRect, const RECT DestRect, Rendering::ScaleMode drawMode)
 	{
 		using Isatronia::Resource::RGBAInfo;
-		//UCHAR r = 0, g = 0, b = 0;
-		RGBAInfo col = RGBAInfo();
 
 		if ( m_drawStrategies.empty() )
 		{
@@ -479,8 +476,7 @@ namespace Isatronia::Windows
 		auto it = m_drawStrategies.find(drawMode);
 		if ( it == m_drawStrategies.end() )
 		{
-			// 处理未知模式（如返回错误码或默认策略）
-			drawMode = PixelPlotMode::Fixed;
+			drawMode = Rendering::ScaleMode::Fixed;
 		}
 		const auto& calculator = it->second;
 
@@ -550,7 +546,7 @@ namespace Isatronia::Windows
 		if ( !InitMainWindow() )
 		{
 			MessageBoxA(0, "InitWindow Failed.", "", MB_OK);
-			throw( new RuntimeException("InitWindow Failed.") );
+			throw( std::runtime_error("InitWindow Failed.") );
 			return;
 		}
 
@@ -567,7 +563,7 @@ namespace Isatronia::Windows
 
 	bool DDApp::InitMainWindow()
 	{
-		// TODO: 在此处添加实现代码.
+		// TODO: 在此处添加实现代码
 		WNDCLASSEX wc;
 		if ( mhAppInst == nullptr )
 		{

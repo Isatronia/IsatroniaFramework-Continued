@@ -1,10 +1,11 @@
-#define WIN32_LEAN_AND_MEAN_
+﻿#define WIN32_LEAN_AND_MEAN_
 #include <iostream>
 #include <conio.h>
 #include <Windows.h>
 #include <fstream>
 #include <deque>
 #include <vector>
+#include <format>
 #include <map>
 
 #include "IsatroniaFrame/Demo/DemoGame.h"
@@ -40,6 +41,7 @@ private:
 	virtual void Draw(const Timer& Timer)override;
 	virtual void Update(const Timer& Timer)override;
 
+	inline void logDebugString(std::string&& s) { mDebugStrings.emplace_back(std::move(s)); };
 protected:
 	virtual void KeyDownEvent(WPARAM wParam);
 
@@ -102,7 +104,7 @@ void TestApp::Draw(const Timer& Timer)
 {
 	using Isatronia::Resource::ImageManager;
 	auto bkg_ptr = ImageManager::get(bkg_id);
-	submitRenderTask({ bkg_ptr, bkg_ptr->getImageRect(), Isatronia::Windows::PixelPlotMode::Fixed});
+	submitRenderTask({ bkg_ptr, bkg_ptr->getImageRect(), Isatronia::Rendering::ScaleMode::Fixed});
 	Stage::getInstance().onRendering();
 	
 	startRendering();
@@ -115,7 +117,11 @@ void TestApp::Update(const Timer& Timer)
 	//------------------------------------------------------------------------------
 	// Logic Tick
 	//------------------------------------------------------------------------------
+	__int64 bgnTime = GetTickCount64();
 	LogicTick(Timer);
+	logDebugString(std::format("Logic Time Used: {}", GetTickCount64() - bgnTime));
+	bgnTime = GetTickCount64();
+	mTimer.Sign();
 
 	//------------------------------------------------------------------------------
 	// Rendering Tick
@@ -155,10 +161,12 @@ void TestApp::Update(const Timer& Timer)
 	old_bcol = SetBkColor(hdc, RGB(0, 0, 0));
 	old_tmode = SetBkMode(hdc, TRANSPARENT);
 
+	logDebugString(std::format("FPS:{}", 1000.0f / static_cast<float>( mTimer.DeltaTime() )));
+
 	for ( int i = 0; i < mDebugStrings.size(); ++i )
 	{
 		wstring _DebugInfo = wstring(mDebugStrings[i].begin(), mDebugStrings[i].end());
-		TextOut(hdc, 0, ( 30 + 15 * i ), _DebugInfo.c_str(), static_cast<int>( _DebugInfo.size() ));
+		TextOut(hdc, 10, ( 30 + 15 * i ), _DebugInfo.c_str(), static_cast<int>( _DebugInfo.size() ));
 	}
 	vector<string>().swap(mDebugStrings);
 	mDebugStrings.reserve(8);
@@ -183,7 +191,7 @@ void TestApp::KeyDownEvent(WPARAM wParam)
 
 void TestApp::GlobalInitialization()
 {
-	setFrameRate(75);
+	setFrameRate(1000);
 	Isatronia::Resource::ImageManager::Initialize();
 	Isatronia::Resource::AnimationManager::Initialize();
 	Isatronia::Physics::AABBManager::Initialize();
@@ -199,11 +207,7 @@ void TestApp::GlobalInitialization()
 	//------------------------------------------------------------------------------
 	
 	DemoGameUnitTest();
-	Stage::getInstance().registerRenderingTargetSubmitFunction([this] (Isatronia::Windows::RenderingTarget&& _R)
-	{
-		this->submitRenderTask(std::move(_R));
-		return;
-	});
+	Stage::getInstance().setRenderingContext(this);
 	Stage::getInstance().startPhysics();
 	return;
 }
@@ -252,12 +256,12 @@ LRESULT TestApp::MsgProc(HWND hwnd, UINT mMessage, WPARAM wParam, LPARAM lParam)
 	break;
 	case WM_KEYDOWN:
 		KeyDownEvent(wParam);
-		Stage::getInstance().onKeyDown(wParam);
+		Stage::getInstance().onKeyDown(wParam, lParam);
 		break;
 	case WM_KEYUP:
 	{
 		//KeyUpEvent(wParam);
-		Stage::getInstance().onKeyUp(wParam);
+		Stage::getInstance().onKeyUp(wParam, lParam);
 		break;
 	}
 	case WM_PAINT:
@@ -294,3 +298,4 @@ void TestApp::Finalize()
 	Isatronia::Physics::AABBManager::Finalize();
 	return;
 }
+

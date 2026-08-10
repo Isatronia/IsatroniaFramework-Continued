@@ -1,12 +1,10 @@
-//--------------------------------------------------------------------------------------
+﻿//--------------------------------------------------------------------------------------
 // File: App.cpp
 //
 // Copyright (c) Ishgrina. All rights reserved.
 // Licensed under the MIT License.
 //--------------------------------------------------------------------------------------
 #include "App.h"
-#include "Exception.h"
-#include "RuntimeException.h"
 
 
 
@@ -40,6 +38,7 @@ namespace Isatronia::Windows
 		mClientHeight = CLIENT_HEIGHT;
 		mClientBPP = CLIENT_BPP;
 		mFrameGap = static_cast<int>( 1000 / CLIENT_FRAMERATE );
+		mRenderingContext = nullptr;
 		assert(mApp == nullptr);
 		mApp = this;
 		return;
@@ -176,7 +175,7 @@ namespace Isatronia::Windows
 		if ( !InitMainWindow() )
 		{
 			MessageBoxA(0, "InitWindow Failed.", "", MB_OK);
-			throw( new RuntimeException("InitWindow Failed.") );
+			throw( std::runtime_error("InitWindow Failed.") );
 			return;
 		}
 		OnResize();

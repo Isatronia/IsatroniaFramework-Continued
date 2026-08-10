@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup Label="ProjectConfigurations">
     <ProjectConfiguration Include="Debug|Win32">
@@ -71,9 +71,9 @@
   </ImportGroup>
   <PropertyGroup Label="UserMacros" />
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
-    <IncludePath>F:\Programs\Visual Studio 2022\IsatroniaFrame;$(IncludePath)</IncludePath>
-    <SourcePath>F:\Programs\Visual Studio 2022\IsatroniaFrame\Isatronia;$(SourcePath)</SourcePath>
-    <ExternalIncludePath>F:\Programs\Visual Studio 2022\IsatroniaFrame;$(ExternalIncludePath)</ExternalIncludePath>
+    <IncludePath>..\IsatroniaFrame;$(IncludePath)</IncludePath>
+    <SourcePath>..\IsatroniaFrame\Isatronia;$(SourcePath)</SourcePath>
+    <ExternalIncludePath>..\IsatroniaFrame;$(ExternalIncludePath)</ExternalIncludePath>
   </PropertyGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">
     <ClCompile>

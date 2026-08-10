@@ -1,4 +1,4 @@
-//--------------------------------------------------------------------------------------
+﻿//--------------------------------------------------------------------------------------
 // File: DDApp.h
 //
 // Copyright (c) Ishgrina. All rights reserved.
@@ -14,6 +14,8 @@
 #include "../Exceptions/Exception.h"
 #include "../Resource/Image.h"
 #include "../Resource/RGBInfo.h"
+#include "../Rendering/RenderTypes.h"
+#include "../Rendering/IRenderingContext.h"
 
 #pragma comment(lib,"ddraw.lib")
 #pragma comment(lib, "dxguid.lib")
@@ -24,33 +26,11 @@ namespace Isatronia::Windows
 	using Isatronia::Resource::Image;
 	using Isatronia::Resource::RGBInfo;
 
-	enum class PixelPlotMode
-	{
-		Fixed,
-		Repeat,
-		Stretch
-	};
+	// Backward-compatible aliases (will be removed in Phase 2)
+	using PixelPlotMode = Isatronia::Rendering::ScaleMode;
+	using RenderingTarget = Isatronia::Rendering::RenderCommand2D;
 
-	struct RenderingTarget
-	{
-		ObserverPtr<Image> img;
-		RECT targetRect;
-		PixelPlotMode mode = PixelPlotMode::Fixed;
-
-		RenderingTarget() = default;
-		RenderingTarget(ObserverPtr<Image> _IP, RECT _R, PixelPlotMode _PM) : img(_IP), targetRect(_R), mode(_PM) {};
-		explicit RenderingTarget(ObserverPtr<Image> _I, int x = 0, int y = 0)
-		{
-			img = _I;
-			targetRect = _I->getTargetRect(x, y);
-			mode = PixelPlotMode::Fixed;
-		}
-		RenderingTarget(RenderingTarget&& _RT) = default;
-
-		RenderingTarget& operator=(RenderingTarget&) = default;
-	};
-
-	class DDApp : public App
+	class DDApp : public App, public Isatronia::Rendering::IRenderingContext
 	{
 	protected:
 		static DDApp* getAPP() { return dynamic_cast<DDApp*>( mApp ); };
@@ -60,6 +40,25 @@ namespace Isatronia::Windows
 		DDApp& operator=(const DDApp& res) = delete;
 		virtual ~DDApp();
 
+		//------------------------------------------------------------------------------
+		// IRenderingContext
+		//------------------------------------------------------------------------------
+	public:
+		void submit(Isatronia::Rendering::RenderCommand2D&& cmd) override
+		{
+			submitRenderTask(std::move(cmd));
+		}
+
+		void present() override { startRendering(); }
+
+		void* nativeWindowHandle() const override { return mhMainWnd; }
+
+		bool supports(Isatronia::Rendering::BackendCapability cap) const override
+		{
+			return false; // DDraw supports only basic 2D
+		}
+
+	protected:
 		bool InitDDraw();
 		void InitializeDrawStrategies();
 
@@ -74,7 +73,7 @@ namespace Isatronia::Windows
 
 		DDSURFACEDESC2 GetDDSD() { return mDDSD; };
 
-		void renderTargetWithTiling(const RenderingTarget& target);
+		void renderTargetWithTiling(const Isatronia::Rendering::RenderCommand2D& target);
 		void startRendering();
 		void stopRendering();
 
@@ -83,10 +82,10 @@ namespace Isatronia::Windows
 		virtual void Initialize()override;
 		virtual bool InitMainWindow()override;
 	public:
-		void submitRenderTask(Isatronia::Windows::RenderingTarget&&);
+		void submitRenderTask(Isatronia::Rendering::RenderCommand2D&&);
 	private:
 		// WARNING - Must Run in Draw func!!!!
-		int DrawImageToDDSurface(Image& ubmp, DDSURFACEDESC2 ddsd, const RECT SrcRect, const RECT DestRect, PixelPlotMode drawMode);
+		int DrawImageToDDSurface(Image& ubmp, DDSURFACEDESC2 ddsd, const RECT SrcRect, const RECT DestRect, Isatronia::Rendering::ScaleMode drawMode);
 
 	protected:
 		using CoordCalculator = std::function<std::pair<int, int>(
@@ -113,12 +112,12 @@ namespace Isatronia::Windows
 		int mSurfaceBPP;
 
 		std::queue<RECT> mClipperRECTQue;
-		std::unordered_map<PixelPlotMode, CoordCalculator> m_drawStrategies;
+		std::unordered_map<Isatronia::Rendering::ScaleMode, CoordCalculator> m_drawStrategies;
 
 		//------------------------------------------------------------------------------
 		// Rendering
 		//------------------------------------------------------------------------------
-		std::queue<RenderingTarget> mRenderingTargets;
+		std::queue<Isatronia::Rendering::RenderCommand2D> mRenderingTargets;
 		std::mutex mQueueMutex;
 		std::atomic<bool> mStopFlag{ false };
 	};

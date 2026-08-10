@@ -101,9 +101,7 @@ namespace Isatronia::Physics
 		_AABB->mLowerBound += mRigid._vielocity.y;
 		_AABB->updateMidPoint();
 
-		if ( mActorType == PhysicsActorType::Kinematic )
-			mRigid._vielocity = { 0.0f, 0.0f };
-
+		if ( mActorType != PhysicsActorType::Kinematic )
 		mRigid._acceleration = { 0.0f, 0.0f };
 	}
 
