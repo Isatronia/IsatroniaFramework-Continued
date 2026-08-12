@@ -9,12 +9,9 @@
 #include <map>
 
 #include "IsatroniaFrame/Demo/DemoGame.h"
-
-//#include "DDApp.h"
-//#include "Exception.h"
-//#include "RuntimeException.h"
-//#include "BitMap.h"
-//#include "Animation.h"
+#include "IsatroniaFrame/Isatronia/Platform/DDApp.h"
+#include "IsatroniaFrame/Isatronia/Platform/D2DApp.h"
+#include "IsatroniaFrame/Isatronia/Platform/RenderingBackend.h"
 
 using std::string;
 using std::deque;
@@ -26,12 +23,12 @@ using namespace Isatronia::Windows;
 
 extern void DemoGameUnitTest();
 
-class TestApp :public DDApp
+template<typename Backend>
+class TestApp : public Backend
 {
 public:
 
-	//TestApp(HINSTANCE hInstance) :App(hInstance) { mFullScreenState = false; };
-	explicit TestApp(HINSTANCE hInstance, int Width = 1920, int Height = 1080) :DDApp(hInstance) { mFullScreenState = false; mClientWidth = Width; mClientHeight = Height; };
+	explicit TestApp(HINSTANCE hInstance, int Width = 1920, int Height = 1080) :Backend(hInstance) { this->mClientWidth = Width; this->mClientHeight = Height; };
 	virtual LRESULT MsgProc(HWND hwnd, UINT mMessage, WPARAM wParam, LPARAM lParam);
 	virtual void Initialize();
 	virtual void GlobalInitialization();
@@ -46,8 +43,8 @@ protected:
 	virtual void KeyDownEvent(WPARAM wParam);
 
 public:
-	void Pause() { mAppPaused = true; return; };
-	void unPause() { mAppPaused = false; return; };
+	void Pause() { this->mAppPaused = true; return; };
+	void unPause() { this->mAppPaused = false; return; };
 
 private:
 	std::vector<string> mDebugStrings = std::vector<string>();
@@ -75,10 +72,17 @@ int APIENTRY WinMain(
 
 	try
 	{
-		// 前置数据载入
+		// Runtime backend selection (Auto currently resolves to DDraw).
+		const auto backend = RenderingBackend::resolveBackend(
+			RenderingBackend::parseCommandLine(GetCommandLineW()));
+		if ( backend == Isatronia::Rendering::BackendType::D2D )
+		{
+			TestApp<D2DApp> app(hInstance);
+			app.Initialize();
+			return app.Run();
+		}
 
-		// Init App
-		TestApp app(hInstance);
+		TestApp<DDApp> app(hInstance);
 		app.Initialize();
 		return app.Run();
 	}
@@ -95,103 +99,58 @@ int APIENTRY WinMain(
 	return -1;
 }
 
-void TestApp::LogicTick(const Timer& Timer)
+template<typename Backend>
+void TestApp<Backend>::LogicTick(const Timer& Timer)
 {
 	Stage::getInstance().onPhysics();
 }
 
-void TestApp::Draw(const Timer& Timer)
+template<typename Backend>
+void TestApp<Backend>::Draw(const Timer& Timer)
 {
 	using Isatronia::Resource::ImageManager;
 	auto bkg_ptr = ImageManager::get(bkg_id);
-	submitRenderTask({ bkg_ptr, bkg_ptr->getImageRect(), Isatronia::Rendering::ScaleMode::Fixed});
+	this->mRenderingContext->submit({ bkg_ptr, bkg_ptr->getImageRect(), Isatronia::Rendering::ScaleMode::Fixed });
 	Stage::getInstance().onRendering();
-	
-	startRendering();
-	return;
 }
 
-void TestApp::Update(const Timer& Timer)
+template<typename Backend>
+void TestApp<Backend>::Update(const Timer& Timer)
 {
-	// TODO: 在此处添加实现代码.
-	//------------------------------------------------------------------------------
 	// Logic Tick
-	//------------------------------------------------------------------------------
 	__int64 bgnTime = GetTickCount64();
 	LogicTick(Timer);
 	logDebugString(std::format("Logic Time Used: {}", GetTickCount64() - bgnTime));
 	bgnTime = GetTickCount64();
-	mTimer.Sign();
+	this->mTimer.Sign();
 
-	//------------------------------------------------------------------------------
 	// Rendering Tick
-	//------------------------------------------------------------------------------
-	// To Draw Debug Info
-	HDC hdc;
-	COLORREF old_fcol, old_bcol;
-	int old_tmode;
-
-	memset(&mDDSD, 0, sizeof(mDDSD));
-	mDDSD.dwSize = sizeof(mDDSD);
-	if ( FAILED(mlpDDSurefacePrimary->Lock(NULL, &mDDSD,
-		DDLOCK_SURFACEMEMORYPTR | DDLOCK_WAIT,
-		NULL)) )
-	{
-		//MessageBox(mhMainWnd, "Lock Falied", "Error", MB_OK);
-		//PostQuitMessage(0);
-		return;
-	}
-
+	this->mRenderingContext->beginFrame();
 	Draw(Timer);
-
-	if ( FAILED(mlpDDSurefacePrimary->Unlock(NULL)) )
-	{
-		MessageBoxA(mhMainWnd, "Unlock Falied", "Error", MB_OK);
-		PostQuitMessage(0);
-		return;
-	}
-
-	//if (!ShowDebugInfo)	return;
-	if ( FAILED(mlpDDSurefacePrimary->GetDC(&hdc)) )
-	{
-		Exception("DC get ERR").showErrorDialog();
-		return;
-	}
-	old_fcol = SetTextColor(hdc, RGB(255, 255, 255));
-	old_bcol = SetBkColor(hdc, RGB(0, 0, 0));
-	old_tmode = SetBkMode(hdc, TRANSPARENT);
-
-	logDebugString(std::format("FPS:{}", 1000.0f / static_cast<float>( mTimer.DeltaTime() )));
+	logDebugString(std::format("FPS:{}", 1000.0f / static_cast<float>( this->mTimer.DeltaTime() )));
 
 	for ( int i = 0; i < mDebugStrings.size(); ++i )
 	{
 		wstring _DebugInfo = wstring(mDebugStrings[i].begin(), mDebugStrings[i].end());
-		TextOut(hdc, 10, ( 30 + 15 * i ), _DebugInfo.c_str(), static_cast<int>( _DebugInfo.size() ));
+		this->mRenderingContext->drawDebugText(10, 30 + 15 * i, _DebugInfo);
 	}
 	vector<string>().swap(mDebugStrings);
 	mDebugStrings.reserve(8);
 
-	SetTextColor(hdc, old_fcol);
-	SetBkColor(hdc, old_bcol);
-	SetBkMode(hdc, old_tmode);
-
-	if ( FAILED(mlpDDSurefacePrimary->ReleaseDC(hdc)) )
-	{
-		Exception("DC release ERR").showErrorDialog();
-		return;
-	}
-
-	return;
+	this->mRenderingContext->present();
+	this->mRenderingContext->endFrame();
 }
 
-void TestApp::KeyDownEvent(WPARAM wParam)
+template<typename Backend>
+void TestApp<Backend>::KeyDownEvent(WPARAM wParam)
 {
 	
 }
 
-void TestApp::GlobalInitialization()
+template<typename Backend>
+void TestApp<Backend>::GlobalInitialization()
 {
-	setFrameRate(1000);
+	this->setFrameRate(1000);
 	Isatronia::Resource::ImageManager::Initialize();
 	Isatronia::Resource::AnimationManager::Initialize();
 	Isatronia::Physics::AABBManager::Initialize();
@@ -207,31 +166,21 @@ void TestApp::GlobalInitialization()
 	//------------------------------------------------------------------------------
 	
 	DemoGameUnitTest();
-	Stage::getInstance().setRenderingContext(this);
+	Stage::getInstance().setRenderingContext(this->mRenderingContext);
 	Stage::getInstance().startPhysics();
 	return;
 }
 
-void TestApp::Initialize()
+template<typename Backend>
+void TestApp<Backend>::Initialize()
 {
-	// TODO: 在此处添加实现代码.
-	if ( !InitMainWindow() )
-	{
-		throw std::runtime_error(
-			"Initralize main window Failed.");
-	}
-
-	if ( !InitDDraw() )
-	{
-		throw std::runtime_error(
-			"Initralize DirectDraw Failed.");
-	}
+	Backend::Initialize();
 	GlobalInitialization();
-	OnResize();
 	return;
 }
 
-LRESULT TestApp::MsgProc(HWND hwnd, UINT mMessage, WPARAM wParam, LPARAM lParam)
+template<typename Backend>
+LRESULT TestApp<Backend>::MsgProc(HWND hwnd, UINT mMessage, WPARAM wParam, LPARAM lParam)
 {
 	// TODO: 在此处添加实现代码.
 	switch ( mMessage )
@@ -240,13 +189,13 @@ LRESULT TestApp::MsgProc(HWND hwnd, UINT mMessage, WPARAM wParam, LPARAM lParam)
 		if ( LOWORD(wParam) == WA_INACTIVE )
 		{
 			// when the Window is inactive, pause the game.
-			mAppPaused = true;
-			mTimer.Stop();
+			this->mAppPaused = true;
+			this->mTimer.Stop();
 		}
 		else
 		{
-			mAppPaused = false;
-			mTimer.Start();
+			this->mAppPaused = false;
+			this->mTimer.Start();
 		}
 		return 0;
 		break;
@@ -274,11 +223,11 @@ LRESULT TestApp::MsgProc(HWND hwnd, UINT mMessage, WPARAM wParam, LPARAM lParam)
 	break;
 	case WM_MOVE:
 	{
-		OnResize();
+		this->OnResize();
 	}
 	break;
 	case WM_DESTROY:
-		stopRendering();
+		this->stopRendering();
 		Finalize();
 		PostQuitMessage(0);
 		break;
@@ -288,7 +237,8 @@ LRESULT TestApp::MsgProc(HWND hwnd, UINT mMessage, WPARAM wParam, LPARAM lParam)
 	return 0;
 }
 
-void TestApp::Finalize()
+template<typename Backend>
+void TestApp<Backend>::Finalize()
 {
 	Stage::getInstance().finalize();
 	Isatronia::Resource::AnimationManager::Finalize();

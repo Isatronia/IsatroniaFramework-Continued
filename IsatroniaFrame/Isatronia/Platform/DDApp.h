@@ -10,6 +10,8 @@
 
 #include <ddraw.h>
 #include <functional>
+#include <string>
+#include <vector>
 
 #include "../Exceptions/Exception.h"
 #include "../Resource/Image.h"
@@ -25,10 +27,6 @@ namespace Isatronia::Windows
 	using namespace Isatronia::Exception;
 	using Isatronia::Resource::Image;
 	using Isatronia::Resource::RGBInfo;
-
-	// Backward-compatible aliases (will be removed in Phase 2)
-	using PixelPlotMode = Isatronia::Rendering::ScaleMode;
-	using RenderingTarget = Isatronia::Rendering::RenderCommand2D;
 
 	class DDApp : public App, public Isatronia::Rendering::IRenderingContext
 	{
@@ -49,7 +47,10 @@ namespace Isatronia::Windows
 			submitRenderTask(std::move(cmd));
 		}
 
+		void beginFrame() override;
 		void present() override { startRendering(); }
+		void endFrame() override;
+		void drawDebugText(int x, int y, const std::wstring& text) override;
 
 		void* nativeWindowHandle() const override { return mhMainWnd; }
 
@@ -110,6 +111,7 @@ namespace Isatronia::Windows
 
 		// always save depth of Surface to make sure u r using the right fn. to paint.
 		int mSurfaceBPP;
+		bool mFrameLocked;
 
 		std::queue<RECT> mClipperRECTQue;
 		std::unordered_map<Isatronia::Rendering::ScaleMode, CoordCalculator> m_drawStrategies;
@@ -118,6 +120,7 @@ namespace Isatronia::Windows
 		// Rendering
 		//------------------------------------------------------------------------------
 		std::queue<Isatronia::Rendering::RenderCommand2D> mRenderingTargets;
+		std::vector<Isatronia::Rendering::DebugText2D> mDebugTexts;
 		std::mutex mQueueMutex;
 		std::atomic<bool> mStopFlag{ false };
 	};

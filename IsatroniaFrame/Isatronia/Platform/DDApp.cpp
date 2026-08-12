@@ -51,6 +51,8 @@ namespace Isatronia::Windows
 		mClientRect = { 0 };
 		mCurBackBuffer = 1;
 		mSurfaceBPP = 0;
+		mFrameLocked = false;
+		mRenderingContext = this;
 	}
 
 	DDApp::~DDApp()
@@ -65,20 +67,19 @@ namespace Isatronia::Windows
 
 	void DDApp::Update(const Timer& Timer)
 	{
-		// TODO: 在此处添加实现代码
-		RECT destRect, srcRect;
-		InitializeWithZero(destRect);
-		InitializeWithZero(srcRect);
+		beginFrame();
+		Draw(Timer);
+		present();
+		endFrame();
+	}
 
-		destRect.top = 0;
-		destRect.bottom = mClientHeight;
-		destRect.left = 0;
-		destRect.right = mClientWidth;
-
-		srcRect.top = 0;
-		srcRect.bottom = mClientHeight;
-		srcRect.left = 0;
-		srcRect.right = mClientWidth;
+	void DDApp::beginFrame()
+	{
+		mFrameLocked = false;
+		if ( mlpDDSurefacePrimary == nullptr )
+		{
+			return;
+		}
 
 		memset(&mDDSD, 0, sizeof(mDDSD));
 		mDDSD.dwSize = sizeof(mDDSD);
@@ -88,23 +89,34 @@ namespace Isatronia::Windows
 		{
 			return;
 		}
+		mFrameLocked = true;
+	}
 
-		Draw(Timer);
+	void DDApp::endFrame()
+	{
+		if ( !mFrameLocked )
+		{
+			mDebugTexts.clear();
+			return;
+		}
 
 		if ( FAILED(mlpDDSurefacePrimary->Unlock(NULL)) )
 		{
 			MessageBoxA(mhMainWnd, "Unlock Falied", "Error", MB_OK);
 			PostQuitMessage(0);
+			mFrameLocked = false;
+			mDebugTexts.clear();
 			return;
 		}
+		mFrameLocked = false;
 
+		RECT destRect = { 0, 0, mClientWidth, mClientHeight };
+		RECT srcRect = destRect;
 		if ( mFullScreenState )
 		{
 			if ( FAILED(mlpDDSurefacePrimary->Flip(NULL, DDFLIP_WAIT)) )
 			{
 				MessageBoxA(NULL, "Flip blocked", "Error", MB_OK);
-				//PostQuitMessage(0);
-				return;
 			}
 		}
 		else
@@ -113,10 +125,33 @@ namespace Isatronia::Windows
 			{
 				__POSTERR("Blt Failed");
 				PostQuitMessage(0);
-				return;
 			}
 		}
-		return;
+
+		if ( !mDebugTexts.empty() )
+		{
+			HDC hdc = nullptr;
+			if ( SUCCEEDED(mlpDDSurefacePrimary->GetDC(&hdc)) )
+			{
+				const COLORREF oldFcol = SetTextColor(hdc, RGB(255, 255, 255));
+				const COLORREF oldBcol = SetBkColor(hdc, RGB(0, 0, 0));
+				const int oldTmode = SetBkMode(hdc, TRANSPARENT);
+				for ( const auto& entry : mDebugTexts )
+				{
+					TextOutW(hdc, entry.x, entry.y, entry.text.c_str(), static_cast<int>( entry.text.size() ));
+				}
+				SetTextColor(hdc, oldFcol);
+				SetBkColor(hdc, oldBcol);
+				SetBkMode(hdc, oldTmode);
+				mlpDDSurefacePrimary->ReleaseDC(hdc);
+			}
+		}
+		mDebugTexts.clear();
+	}
+
+	void DDApp::drawDebugText(int x, int y, const std::wstring& text)
+	{
+		mDebugTexts.push_back({ x, y, text });
 	}
 
 	LPDIRECTDRAWCLIPPER DDApp::DDrawAttachClipper()
@@ -440,6 +475,11 @@ namespace Isatronia::Windows
 
 	void DDApp::startRendering()
 	{
+		if ( mDDSD.lpSurface == nullptr )
+		{
+			return;
+		}
+
 		while ( !mRenderingTargets.empty() )
 		{
 			Rendering::RenderCommand2D target;
@@ -477,6 +517,7 @@ namespace Isatronia::Windows
 		if ( it == m_drawStrategies.end() )
 		{
 			drawMode = Rendering::ScaleMode::Fixed;
+			it = m_drawStrategies.find(drawMode);
 		}
 		const auto& calculator = it->second;
 

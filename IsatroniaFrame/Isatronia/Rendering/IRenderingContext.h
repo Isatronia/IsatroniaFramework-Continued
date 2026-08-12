@@ -13,6 +13,7 @@
 #pragma once
 
 #include "RenderTypes.h"
+#include <string>
 
 namespace Isatronia::Rendering {
 
@@ -37,8 +38,17 @@ namespace Isatronia::Rendering {
 		/// Submit a 2D render command (thread-safe).
 		virtual void submit(RenderCommand2D&& cmd) = 0;
 
+		/// Called before a frame's commands are submitted.
+		virtual void beginFrame() {}
+
 		/// Flush all pending commands to the screen.
 		virtual void present() = 0;
+
+		/// Called after the frame has been presented.
+		virtual void endFrame() {}
+
+		/// Queue a debug text overlay for the current frame.
+		virtual void drawDebugText(int x, int y, const std::wstring& text) {}
 
 		/// Return the native window handle for the current platform.
 		virtual void* nativeWindowHandle() const = 0;

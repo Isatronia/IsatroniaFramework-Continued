@@ -38,6 +38,7 @@ namespace Isatronia::Windows
 		mClientHeight = CLIENT_HEIGHT;
 		mClientBPP = CLIENT_BPP;
 		mFrameGap = static_cast<int>( 1000 / CLIENT_FRAMERATE );
+		mSmokeTest = false;
 		mRenderingContext = nullptr;
 		assert(mApp == nullptr);
 		mApp = this;
@@ -131,10 +132,16 @@ namespace Isatronia::Windows
 		return (float) mClientWidth / mClientHeight;
 	}
 
+	void App::setSmokeTest(bool enabled)
+	{
+		mSmokeTest = enabled;
+	}
+
 	int App::Run()
 	{
 		// TODO: 在此处添加实现代码.
 		MSG mMessage = { 0 };
+		bool frameRendered = false;
 
 		mTimer.Reset();
 
@@ -157,12 +164,19 @@ namespace Isatronia::Windows
 					if ( !mAppPaused )
 					{
 						Update(mTimer);
+						frameRendered = true;
 					}
 					else
 					{
 						Sleep(10);
 					}
 					t2 = GetTickCount64();
+				}
+
+				if ( mSmokeTest && frameRendered )
+				{
+					PostQuitMessage(0);
+					frameRendered = false;
 				}
 			}
 		}

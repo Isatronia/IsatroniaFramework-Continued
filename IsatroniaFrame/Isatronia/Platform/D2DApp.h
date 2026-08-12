@@ -15,6 +15,8 @@
 #include <dwrite.h>
 #include <wincodec.h>
 #include <functional>
+#include <string>
+#include <vector>
 
 #include "../Exceptions/Exception.h"
 #include "../Resource/Image.h"
@@ -32,10 +34,6 @@ namespace Isatronia::Windows
 	using Isatronia::Resource::Image;
 	using Isatronia::Resource::RGBInfo;
 	using Isatronia::Resource::RGBAInfo;
-
-	// Backward-compatible aliases (will be removed in Phase 2)
-	using D2DPixelPlotMode = Isatronia::Rendering::ScaleMode;
-	using D2DRenderingTarget = Isatronia::Rendering::RenderCommand2D;
 
 	class D2DApp : public App, public Isatronia::Rendering::IRenderingContext
 	{
@@ -57,6 +55,7 @@ namespace Isatronia::Windows
 		}
 
 		void present() override { startRendering(); }
+		void drawDebugText(int x, int y, const std::wstring& text) override;
 
 		void* nativeWindowHandle() const override { return mhMainWnd; }
 
@@ -77,6 +76,7 @@ namespace Isatronia::Windows
 		// Direct2D initialization
 		//------------------------------------------------------------------------------
 		bool InitD2D();
+		bool CreateD2DResources();
 
 		//------------------------------------------------------------------------------
 		// Rendering pipeline
@@ -119,6 +119,8 @@ namespace Isatronia::Windows
 		ID2D1HwndRenderTarget*  mRenderTarget;
 		IDWriteFactory*         mDWriteFactory;
 		IWICImagingFactory*     mWICFactory;
+		ID2D1SolidColorBrush*   mTextBrush;
+		IDWriteTextFormat*      mTextFormat;
 
 		//------------------------------------------------------------------------------
 		// Bitmap cache (Image ID -> D2D bitmap)
@@ -129,6 +131,7 @@ namespace Isatronia::Windows
 		// Rendering queue
 		//------------------------------------------------------------------------------
 		std::queue<Isatronia::Rendering::RenderCommand2D> mRenderingTargets;
+		std::vector<Isatronia::Rendering::DebugText2D> mDebugTexts;
 		std::mutex                     mQueueMutex;
 		std::atomic<bool>              mStopFlag{ false };
 

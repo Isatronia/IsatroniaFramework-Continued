@@ -109,7 +109,6 @@
     <ClCompile Include="Isatronia\Exceptions\Exception.cpp" />
     <ClCompile Include="Isatronia\Exceptions\ImageException.cpp" />
     <ClCompile Include="Isatronia\Exceptions\RuntimeException.cpp" />
-    <ClCompile Include="Isatronia\Framework\IFPhysic.cpp" />
     <ClCompile Include="Isatronia\Framework\Job.cpp" />
     <ClCompile Include="Isatronia\Framework\Timer.cpp" />
     <ClCompile Include="Isatronia\Framework\Utils.cpp" />
@@ -125,6 +124,7 @@
     <ClCompile Include="Isatronia\Platform\D2DApp.cpp" />
     <ClCompile Include="Isatronia\Platform\DDApp.cpp" />
     <ClCompile Include="Isatronia\Platform\IFMemory.cpp" />
+    <ClCompile Include="Isatronia\Platform\RenderingBackend.cpp" />
     <ClCompile Include="Isatronia\Resource\Animation.cpp" />
     <ClCompile Include="Isatronia\Resource\Bitmap.cpp" />
     <ClCompile Include="Isatronia\Resource\Image.cpp" />
@@ -159,6 +159,7 @@
     <ClInclude Include="Isatronia\Platform\D2DApp.h" />
     <ClInclude Include="Isatronia\Platform\DDApp.h" />
     <ClInclude Include="Isatronia\Platform\IFMemory.h" />
+    <ClInclude Include="Isatronia\Platform\RenderingBackend.h" />
     <ClInclude Include="Isatronia\Rendering\IRenderingContext.h" />
     <ClInclude Include="Isatronia\Rendering\RenderTypes.h" />
     <ClInclude Include="Isatronia\Resource\Animation.h" />

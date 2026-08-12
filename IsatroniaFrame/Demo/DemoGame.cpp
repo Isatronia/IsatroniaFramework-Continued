@@ -46,14 +46,14 @@ void GameObjectSprite::loadSprite(const std::filesystem::path path)
 Isatronia::Rendering::RenderCommand2D GameObjectSprite::generateRenderingTarget(POINT CameraPos)
 {
 	auto res = Isatronia::Rendering::RenderCommand2D();
-	res.img = mSprite.getRenderingTarget();
-	res.targetRect = getActor()->getHitBoxRECT();
-	res.mode = mSprite.getRenderingMode();
+	res.image = mSprite.getRenderingTarget();
+	res.destination = getActor()->getHitBoxRECT();
+	res.scaleMode = mSprite.getRenderingMode();
 
-	res.targetRect.top -= CameraPos.y;
-	res.targetRect.bottom -= CameraPos.y;
-	res.targetRect.left -= CameraPos.x;
-	res.targetRect.right -= CameraPos.x;
+	res.destination.top -= CameraPos.y;
+	res.destination.bottom -= CameraPos.y;
+	res.destination.left -= CameraPos.x;
+	res.destination.right -= CameraPos.x;
 	return res;
 }
 

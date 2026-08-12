@@ -11,10 +11,21 @@
 //--------------------------------------------------------------------------------------
 #pragma once
 
-#include "../Framework/IFMemory.h"
+#include "../Platform/IFMemory.h"
 #include "../Resource/Image.h"
+#include <string>
 
 namespace Isatronia::Rendering {
+
+	/// Render backends available for runtime selection.
+	enum class BackendType
+	{
+		DDraw,
+		D2D,
+		D3D12,
+		OpenGL,
+		Auto
+	};
 
 	/// Scale / tiling mode for rendering a 2D image.
 	enum class ScaleMode
@@ -30,6 +41,14 @@ namespace Isatronia::Rendering {
 		Framework::ObserverPtr<Resource::Image> image;
 		RECT destination;
 		ScaleMode scaleMode = ScaleMode::Fixed;
+	};
+
+	/// A platform-neutral debug text overlay entry.
+	struct DebugText2D
+	{
+		int x = 0;
+		int y = 0;
+		std::wstring text;
 	};
 
 } // namespace Isatronia::Rendering

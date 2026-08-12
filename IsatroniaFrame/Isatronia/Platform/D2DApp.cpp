@@ -39,10 +39,13 @@ namespace Isatronia::Windows
 		, mRenderTarget(nullptr)
 		, mDWriteFactory(nullptr)
 		, mWICFactory(nullptr)
+		, mTextBrush(nullptr)
+		, mTextFormat(nullptr)
 		, mDpiX(96.0f)
 		, mDpiY(96.0f)
 		, mComInitialized(false)
 	{
+		mRenderingContext = this;
 	}
 
 	D2DApp::~D2DApp()
@@ -164,7 +167,8 @@ namespace Isatronia::Windows
 		}
 
 		// Query desktop DPI
-		mD2DFactory->GetDesktopDpi(&mDpiX, &mDpiY);
+		mDpiX = static_cast<float>(GetDpiForWindow(mhMainWnd));
+		mDpiY = mDpiX;
 
 		// Create DirectWrite factory
 		hr = DWriteCreateFactory(
@@ -197,7 +201,7 @@ namespace Isatronia::Windows
 
 		D2D1_RENDER_TARGET_PROPERTIES rtProps =
 			D2D1::RenderTargetProperties(
-				D2D1_RENDER_TYPE_DEFAULT,
+				D2D1_RENDER_TARGET_TYPE_DEFAULT,
 				D2D1::PixelFormat(
 					DXGI_FORMAT_B8G8R8A8_UNORM,
 					D2D1_ALPHA_MODE_PREMULTIPLIED
@@ -223,6 +227,42 @@ namespace Isatronia::Windows
 		if (FAILED(hr))
 		{
 			__POSTERR("Failed to create D2D render target.");
+			return false;
+		}
+
+		return CreateD2DResources();
+	}
+
+	bool D2DApp::CreateD2DResources()
+	{
+		if (mD2DFactory == nullptr || mDWriteFactory == nullptr || mRenderTarget == nullptr)
+		{
+			return false;
+		}
+
+		HRESULT hr = mRenderTarget->CreateSolidColorBrush(
+			D2D1::ColorF(D2D1::ColorF::White),
+			&mTextBrush
+		);
+		if (FAILED(hr))
+		{
+			__POSTERR("Failed to create D2D text brush.");
+			return false;
+		}
+
+		hr = mDWriteFactory->CreateTextFormat(
+			L"Consolas",
+			nullptr,
+			DWRITE_FONT_WEIGHT_NORMAL,
+			DWRITE_FONT_STYLE_NORMAL,
+			DWRITE_FONT_STRETCH_NORMAL,
+			16.0f,
+			L"en-US",
+			&mTextFormat
+		);
+		if (FAILED(hr))
+		{
+			__POSTERR("Failed to create DWrite text format.");
 			return false;
 		}
 
@@ -286,40 +326,54 @@ namespace Isatronia::Windows
 				mRenderingTargets.pop();
 			}
 
-			if (!target.img.isValid() || !target.img->isLoaded())
+			if (!target.image.isValid() || !target.image->isLoaded())
 				continue;
 
-			ID2D1Bitmap* bitmap = GetOrCreateBitmap(target.img);
+			ID2D1Bitmap* bitmap = GetOrCreateBitmap(target.image);
 			if (!bitmap)
 				continue;
 
-			RECT srcRect = target.img->getImageRect();
-			DrawBitmapForMode(bitmap, srcRect, target.targetRect, target.mode);
+			RECT srcRect = target.image->getImageRect();
+			DrawBitmapForMode(bitmap, srcRect, target.destination, target.scaleMode);
 		}
+
+		for (const auto& entry : mDebugTexts)
+		{
+			if (mTextBrush == nullptr || mTextFormat == nullptr)
+				break;
+
+			const D2D1_RECT_F textRect = D2D1::RectF(
+				static_cast<float>(entry.x),
+				static_cast<float>(entry.y),
+				static_cast<float>(entry.x) + static_cast<float>(mClientWidth),
+				static_cast<float>(entry.y) + 64.0f
+			);
+			mRenderTarget->DrawText(
+				entry.text.c_str(),
+				static_cast<UINT32>(entry.text.size()),
+				mTextFormat,
+				textRect,
+				mTextBrush,
+				D2D1_DRAW_TEXT_OPTIONS_NONE,
+				DWRITE_MEASURING_MODE_NATURAL
+			);
+		}
+		mDebugTexts.clear();
 
 		HRESULT hr = mRenderTarget->EndDraw();
 
 		// If the render target was lost (e.g. alt-tab, mode switch), recreate it
 		if (hr == D2DERR_RECREATE_TARGET)
 		{
-			stopRendering();
-
-			// Re-create factory & render target
-			ReleaseCOM(mD2DFactory);
-			if (FAILED(D2D1CreateFactory(
-				D2D1_FACTORY_TYPE_SINGLE_THREADED,
-				__uuidof(ID2D1Factory),
-				reinterpret_cast<void**>(&mD2DFactory)
-			)))
-			{
-				return;
-			}
+			ReleaseCOM(mTextFormat);
+			ReleaseCOM(mTextBrush);
+			ReleaseCOM(mRenderTarget);
 
 			RECT rc;
 			GetClientRect(mhMainWnd, &rc);
 			D2D1_RENDER_TARGET_PROPERTIES rtProps =
 				D2D1::RenderTargetProperties(
-					D2D1_RENDER_TYPE_DEFAULT,
+					D2D1_RENDER_TARGET_TYPE_DEFAULT,
 					D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED),
 					96.0f, 96.0f
 				);
@@ -332,7 +386,14 @@ namespace Isatronia::Windows
 					)
 				);
 			mD2DFactory->CreateHwndRenderTarget(&rtProps, &hwndProps, &mRenderTarget);
+			CreateD2DResources();
+			mStopFlag.store(false);
 		}
+	}
+
+	void D2DApp::drawDebugText(int x, int y, const std::wstring& text)
+	{
+		mDebugTexts.push_back({ x, y, text });
 	}
 
 	//------------------------------------------------------------------------------
@@ -356,6 +417,8 @@ namespace Isatronia::Windows
 		mBitmapCache.clear();
 
 		// Release D2D / DWrite / WIC objects
+		ReleaseCOM(mTextFormat);
+		ReleaseCOM(mTextBrush);
 		ReleaseCOM(mRenderTarget);
 		ReleaseCOM(mDWriteFactory);
 		ReleaseCOM(mWICFactory);
@@ -367,7 +430,7 @@ namespace Isatronia::Windows
 	//------------------------------------------------------------------------------
 	ID2D1Bitmap* D2DApp::GetOrCreateBitmap(const Framework::ObserverPtr<Image>& image)
 	{
-		if (!image.isValid() || !image->isLoaded() || !mRenderTarget)
+		if (image.get() == nullptr || !image->isLoaded() || !mRenderTarget)
 			return nullptr;
 
 		size_t imageId = image->getId();

@@ -1,6 +1,7 @@
 ﻿#include "Sprite.h"
 #include "Utils.h"
 #include "Macro.h"
+#include "../Exceptions/Exception.h"
 
 #include <errors.h>
 #include <exception>

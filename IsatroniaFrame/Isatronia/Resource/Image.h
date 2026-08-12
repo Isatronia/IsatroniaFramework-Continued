@@ -11,8 +11,6 @@
 #include <conio.h>
 #include <vector>
 
-#include <ddraw.h>
-
 #include "./Resource.h"
 #include "./RGBInfo.h"
 #include "./ImageInfo.h"

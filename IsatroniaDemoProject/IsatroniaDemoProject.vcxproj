@@ -70,8 +70,23 @@
     <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
   </ImportGroup>
   <PropertyGroup Label="UserMacros" />
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">
+    <IncludePath>..\IsatroniaFrame;..\IsatroniaFrame\Isatronia;..\IsatroniaFrame\Isatronia\Common;..\IsatroniaFrame\Isatronia\Exceptions;..\IsatroniaFrame\Isatronia\Framework;..\IsatroniaFrame\Isatronia\I18n;..\IsatroniaFrame\Isatronia\Physics;..\IsatroniaFrame\Isatronia\Platform;..\IsatroniaFrame\Isatronia\Rendering;..\IsatroniaFrame\Isatronia\Resource;..\IsatroniaFrame\Isatronia\Sprite;$(IncludePath)</IncludePath>
+    <SourcePath>..\IsatroniaFrame\Isatronia;$(SourcePath)</SourcePath>
+    <ExternalIncludePath>..\IsatroniaFrame;$(ExternalIncludePath)</ExternalIncludePath>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">
+    <IncludePath>..\IsatroniaFrame;..\IsatroniaFrame\Isatronia;..\IsatroniaFrame\Isatronia\Common;..\IsatroniaFrame\Isatronia\Exceptions;..\IsatroniaFrame\Isatronia\Framework;..\IsatroniaFrame\Isatronia\I18n;..\IsatroniaFrame\Isatronia\Physics;..\IsatroniaFrame\Isatronia\Platform;..\IsatroniaFrame\Isatronia\Rendering;..\IsatroniaFrame\Isatronia\Resource;..\IsatroniaFrame\Isatronia\Sprite;$(IncludePath)</IncludePath>
+    <SourcePath>..\IsatroniaFrame\Isatronia;$(SourcePath)</SourcePath>
+    <ExternalIncludePath>..\IsatroniaFrame;$(ExternalIncludePath)</ExternalIncludePath>
+  </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
-    <IncludePath>..\IsatroniaFrame;$(IncludePath)</IncludePath>
+    <IncludePath>..\IsatroniaFrame;..\IsatroniaFrame\Isatronia;..\IsatroniaFrame\Isatronia\Common;..\IsatroniaFrame\Isatronia\Exceptions;..\IsatroniaFrame\Isatronia\Framework;..\IsatroniaFrame\Isatronia\I18n;..\IsatroniaFrame\Isatronia\Physics;..\IsatroniaFrame\Isatronia\Platform;..\IsatroniaFrame\Isatronia\Rendering;..\IsatroniaFrame\Isatronia\Resource;..\IsatroniaFrame\Isatronia\Sprite;$(IncludePath)</IncludePath>
+    <SourcePath>..\IsatroniaFrame\Isatronia;$(SourcePath)</SourcePath>
+    <ExternalIncludePath>..\IsatroniaFrame;$(ExternalIncludePath)</ExternalIncludePath>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+    <IncludePath>..\IsatroniaFrame;..\IsatroniaFrame\Isatronia;..\IsatroniaFrame\Isatronia\Common;..\IsatroniaFrame\Isatronia\Exceptions;..\IsatroniaFrame\Isatronia\Framework;..\IsatroniaFrame\Isatronia\I18n;..\IsatroniaFrame\Isatronia\Physics;..\IsatroniaFrame\Isatronia\Platform;..\IsatroniaFrame\Isatronia\Rendering;..\IsatroniaFrame\Isatronia\Resource;..\IsatroniaFrame\Isatronia\Sprite;$(IncludePath)</IncludePath>
     <SourcePath>..\IsatroniaFrame\Isatronia;$(SourcePath)</SourcePath>
     <ExternalIncludePath>..\IsatroniaFrame;$(ExternalIncludePath)</ExternalIncludePath>
   </PropertyGroup>
@@ -81,6 +96,8 @@
       <SDLCheck>true</SDLCheck>
       <PreprocessorDefinitions>WIN32;_DEBUG;_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
+      <LanguageStandard>stdcpp20</LanguageStandard>
+      <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
     </ClCompile>
     <Link>
       <SubSystem>Console</SubSystem>
@@ -95,6 +112,8 @@
       <SDLCheck>true</SDLCheck>
       <PreprocessorDefinitions>WIN32;NDEBUG;_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
+      <LanguageStandard>stdcpp20</LanguageStandard>
+      <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
     </ClCompile>
     <Link>
       <SubSystem>Console</SubSystem>
@@ -110,6 +129,7 @@
       <PreprocessorDefinitions>_DEBUG;_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
       <LanguageStandard>stdcpp20</LanguageStandard>
+      <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
     </ClCompile>
     <Link>
       <SubSystem>Windows</SubSystem>
@@ -124,6 +144,8 @@
       <SDLCheck>true</SDLCheck>
       <PreprocessorDefinitions>NDEBUG;_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
+      <LanguageStandard>stdcpp20</LanguageStandard>
+      <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
     </ClCompile>
     <Link>
       <SubSystem>Console</SubSystem>
@@ -133,13 +155,22 @@
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
-    <ProjectReference Include="..\IsatroniaFrame\IsatroniaFrame.vcxproj">
-      <Project>{b459b918-1730-4017-9038-5445657d82e2}</Project>
-    </ProjectReference>
-  </ItemGroup>
-  <ItemGroup>
     <ClCompile Include="Code\Main.cpp" />
     <ClCompile Include="Code\Windows\DemoApp.cpp" />
+    <ClCompile Include="..\IsatroniaFrame\Isatronia\Exceptions\Exception.cpp" />
+    <ClCompile Include="..\IsatroniaFrame\Isatronia\Exceptions\ImageException.cpp" />
+    <ClCompile Include="..\IsatroniaFrame\Isatronia\Exceptions\RuntimeException.cpp" />
+    <ClCompile Include="..\IsatroniaFrame\Isatronia\Framework\Timer.cpp" />
+    <ClCompile Include="..\IsatroniaFrame\Isatronia\Framework\Utils.cpp" />
+    <ClCompile Include="..\IsatroniaFrame\Isatronia\Platform\App.cpp" />
+    <ClCompile Include="..\IsatroniaFrame\Isatronia\Platform\D2DApp.cpp" />
+    <ClCompile Include="..\IsatroniaFrame\Isatronia\Platform\DDApp.cpp" />
+    <ClCompile Include="..\IsatroniaFrame\Isatronia\Platform\IFMemory.cpp" />
+    <ClCompile Include="..\IsatroniaFrame\Isatronia\Platform\RenderingBackend.cpp" />
+    <ClCompile Include="..\IsatroniaFrame\Isatronia\Resource\Image.cpp" />
+    <ClCompile Include="..\IsatroniaFrame\Isatronia\Resource\ImageInfo.cpp" />
+    <ClCompile Include="..\IsatroniaFrame\Isatronia\Resource\Resource.cpp" />
+    <ClCompile Include="..\IsatroniaFrame\Isatronia\Resource\RGBInfo.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="Code\Windows\DemoApp.h" />

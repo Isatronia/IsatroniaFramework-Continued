@@ -2,7 +2,7 @@
 #include <iostream>
 #include <map>
 #include "IFMemory.h"
-#include "DDApp.h"
+#include "../Rendering/RenderTypes.h"
 #include "Animation.h"
 #include "Image.h"
 

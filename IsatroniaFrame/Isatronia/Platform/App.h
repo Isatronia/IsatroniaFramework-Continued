@@ -55,6 +55,7 @@ namespace Isatronia::Windows {
 		int mClientHeight;
 		int mClientBPP;
 		int mFrameGap;
+		bool mSmokeTest;
 
 		//------------------------------------------------------------------------------
 		// Abstract rendering context (set by subclass in Initialize)
@@ -76,6 +77,7 @@ namespace Isatronia::Windows {
 		HINSTANCE			getAppInst();
 		HWND				getMainWnd();
 		float				getAspectRatio();
+		void				setSmokeTest(bool enabled);
 
 		int Run();
 
