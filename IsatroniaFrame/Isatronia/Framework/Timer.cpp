@@ -10,50 +10,50 @@ namespace Isatronia::Framework
 {
 	Timer::Timer()
 	{
-		mBaseTime = GetTickCount64();
+		_baseTime = GetTickCount64();
 		return;
 	}
 
 	//return total time sence the Timer been setted up
 	__int64 Timer::totalTime()
 	{
-		return GetTickCount64() - mBaseTime;
+		return GetTickCount64() - _baseTime;
 	}
 
 	__int64 Timer::deltaTime()
 	{
-		return GetTickCount64() - mPrevTime;
+		return GetTickCount64() - _prevTime;
 	}
 
 	void Timer::reset()
 	{
-		mBaseTime = GetTickCount64();
+		_baseTime = GetTickCount64();
 	}
 
 	void Timer::start()
 	{
-		if ( mStopped )
+		if ( _stopped )
 		{
-			mStopped = false;
+			_stopped = false;
 		}
 	}
 
 	void Timer::stop()
 	{
-		if ( !mStopped )
+		if ( !_stopped )
 		{
-			mStopped = true;
+			_stopped = true;
 		}
 	}
 
 	void Timer::sign()
 	{
-		mPrevTime = GetTickCount64();
+		_prevTime = GetTickCount64();
 	}
 
 	void Timer::frameBegin()
 	{
-		mTimeOfThisFrime = GetTickCount64();
+		_timeOfThisFrime = GetTickCount64();
 		return;
 	}
 }

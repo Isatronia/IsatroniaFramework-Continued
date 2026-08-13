@@ -10,7 +10,7 @@ namespace Isatronia::Framework
 {
 	Job::Job(std::jthread* thread)
 	{
-		this->job = thread;
+		this->_job = thread;
 		thread = nullptr;
 		return;
 	}

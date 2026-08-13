@@ -13,7 +13,7 @@ namespace Isatronia::Framework
 	class Job
 	{
 	private:
-		std::jthread* job = nullptr;
+		std::jthread* _job = nullptr;
 	public:
 		Job(std::jthread* thread);
 	};
