@@ -15,12 +15,14 @@ namespace Isatronia::Exception
 
 	class ImageException : public FileException
 	{
+	public:
 		using FileException::FileException;
 	
 	};
 
 	class BitmapFlipException : public ImageException
 	{
+	public:
 		using ImageException::ImageException;
 	};
 }

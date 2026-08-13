@@ -13,11 +13,11 @@
 #include "Isatronia/Resource/RGBInfo.h"
 
 template<typename Backend>
-void DemoApp<Backend>::Initialize()
+void DemoApp<Backend>::initialize()
 {
-	Backend::Initialize();
+	Backend::initialize();
 
-	Isatronia::Resource::ImageManager::Initialize();
+	Isatronia::Resource::ImageManager::initialize();
 	mCheckerboardId = Isatronia::Resource::ImageManager::alloc();
 	auto image = Isatronia::Resource::ImageManager::get(mCheckerboardId);
 	if ( !image.isValid() )
@@ -50,16 +50,16 @@ void DemoApp<Backend>::Initialize()
 }
 
 template<typename Backend>
-void DemoApp<Backend>::Update(const Isatronia::Framework::Timer& timer)
+void DemoApp<Backend>::update(const Isatronia::Framework::Timer& timer)
 {
 	this->mRenderingContext->beginFrame();
-	Draw(timer);
+	draw(timer);
 	this->mRenderingContext->present();
 	this->mRenderingContext->endFrame();
 }
 
 template<typename Backend>
-void DemoApp<Backend>::Draw(const Isatronia::Framework::Timer& timer)
+void DemoApp<Backend>::draw(const Isatronia::Framework::Timer& timer)
 {
 	auto image = Isatronia::Resource::ImageManager::get(mCheckerboardId);
 	if ( !image.isValid() || !image->isLoaded() )

@@ -75,10 +75,10 @@ namespace Isatronia::Resource
 
 	Isatronia::Framework::ObserverPtr<Image> Animation::getCurrentImage()
 	{
-		if ( mTimer.DeltaTime() > mFrameGap )
+		if ( mTimer.deltaTime() > mFrameGap )
 		{
-			mIndex = ( mIndex + ( mTimer.DeltaTime() / mFrameGap ) ) % static_cast<int>( mAnimClip.size() );
-			mTimer.Sign();
+			mIndex = ( mIndex + ( mTimer.deltaTime() / mFrameGap ) ) % static_cast<__int32>( mAnimClip.size() );
+			mTimer.sign();
 		}
 		return ImageManager::get(mAnimClip[( mIndex )]);
 	}
@@ -87,7 +87,7 @@ namespace Isatronia::Resource
 		Resource::initialize();
 		std::vector<size_t>().swap(mAnimClip);
 		mIndex = 0;
-		mTimer.Reset();
+		mTimer.reset();
 		mFrameGap = static_cast<__int32>( 1000 / 30 );
 		return;
 	}
@@ -102,9 +102,9 @@ namespace Isatronia::Resource
 	{
 		try
 		{
-			for ( auto img : mAnimClip )
+			for ( auto _IMG : mAnimClip )
 			{
-				ImageManager::release(img);
+				ImageManager::release(_IMG);
 			}
 		}
 		catch ( ... )
@@ -141,9 +141,9 @@ namespace Isatronia::Resource
 			while ( std::getline(file, line) )
 			{
 				// 处理每一行内容
-				auto [key, val] = Isatronia::Framework::splitKeyValue(line);
-				key = Framework::strip(key);
-				val = Framework::strip(val);
+				auto [key, val] = Isatronia::Framework::SplitKeyValue(line);
+				key = Framework::Strip(key);
+				val = Framework::Strip(val);
 				if ( "path" == key )
 				{
 					clipPath = fs::path(val);
@@ -153,8 +153,8 @@ namespace Isatronia::Resource
 				if ( "framerate" == key )
 				{
 					__int32 framerate = 0;
-					auto stripedval = Framework::strip(val);
-					auto [ptr, ec] = std::from_chars(stripedval.data(), stripedval.data() + stripedval.size(), framerate);
+					std::string Stripedval = Framework::Strip(val);
+					auto [ptr, ec] = std::from_chars(Stripedval.data(), Stripedval.data() + Stripedval.size(), framerate);
 					if ( ec == std::errc{} )
 					{ // successful conversion
 						animation.setFrameRate(framerate);
@@ -168,9 +168,9 @@ namespace Isatronia::Resource
 				}
 				if ( "anim" == key )
 				{
-					for ( auto img : Framework::splitString(val, ',') )
+					for ( auto _IMG : Framework::SplitString(val, ',') )
 					{
-						fs::path p(std::string(Framework::strip(img)));
+						fs::path p(std::string(Framework::Strip(_IMG)));
 						_P = p.is_absolute() ? p : clipPath / p;
 						std::error_code ec;
 						if ( !fs::exists(_P, ec) && ec )
@@ -192,9 +192,9 @@ namespace Isatronia::Resource
 		}
 		catch ( ... )
 		{
-			for ( auto id : clip )
+			for ( auto _ID : clip )
 			{
-				ImageManager::release(id);
+				ImageManager::release(_ID);
 			}
 			AnimationManager::release(animId);
 		}

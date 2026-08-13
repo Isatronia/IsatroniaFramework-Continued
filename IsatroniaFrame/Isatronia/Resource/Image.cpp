@@ -47,7 +47,7 @@ namespace Isatronia::Resource
 		return;
 	}
 
-	inline RGBAInfo& Image::getPixelRGBA(int x, int y)
+	inline RGBAInfo& Image::getPixelRGBA(__int32 x, __int32 y)
 	{
 		if ( x < 0 || y < 0
 			|| x > mImageInfo.getWidth()
@@ -82,7 +82,7 @@ namespace Isatronia::Resource
 		return { 0, 0, mImageInfo.getWidth(), mImageInfo.getHeight() };
 	}
 
-	const RECT Image::getTargetRect(int x, int y)
+	const RECT Image::getTargetRect(__int32 x, __int32 y)
 	{
 		return { x, y, x + mImageInfo.getWidth(), y + mImageInfo.getHeight() };
 	}
@@ -126,9 +126,9 @@ namespace Isatronia::Resource
 
 	void Image::setImage(ImageInfo* info, std::vector<RGBAInfo>& img)
 	{
-		if ( info != nullptr )
+		if ( nullptr != info )
 		{
-			if ( info != &mImageInfo )
+			if ( &mImageInfo != info )
 			{
 				mImageInfo = *info;
 			}
@@ -139,9 +139,9 @@ namespace Isatronia::Resource
 
 	void Image::setImage(ImageInfo* info, std::vector<RGBAInfo>&& img)
 	{
-		if ( info != nullptr )
+		if ( nullptr != info )
 		{
-			if ( info != &mImageInfo )
+			if ( &mImageInfo != info )
 			{
 				mImageInfo = *info;
 			}
@@ -152,7 +152,7 @@ namespace Isatronia::Resource
 
 	void Image::setPixel(unsigned __int32 x, unsigned __int32 y, RGBAInfo& pixel)
 	{
-		if ( mImageInfo.getWidth() <= static_cast<int>( x ) || mImageInfo.getHeight() <= static_cast<int>( y ) )
+		if ( mImageInfo.getWidth() <= static_cast<__int32>( x ) || mImageInfo.getHeight() <= static_cast<__int32>( y ) )
 		{
 			// TODO:
 			mImage[mImageInfo.getWidth() * y + x] = pixel;
@@ -164,7 +164,7 @@ namespace Isatronia::Resource
 /*
 void Image::setImageMemory(RGBAInfo* img)
 	{
-		if ( img != nullptr )
+		if ( nullptr != img )
 		{
 			if ( mBuffer ) delete[] mBuffer;
 			mBuffer = img;
@@ -199,11 +199,11 @@ void Image::setImageMemory(RGBAInfo* img)
 //{
 //}
 //
-//int Image::loadImage(const char* fileName)
+//__int32 Image::loadImage(const char* fileName)
 //{
 //	// TODO: 在此处添加实现代码.
 //
-//	int fileHandle,	// the file handle
+//	__int32 fileHandle,	// the file handle
 //		index;			// looping index
 //
 //	UCHAR* tempBuffer = nullptr;	// used to convert 24bit image to 16bit
@@ -245,7 +245,7 @@ void Image::setImageMemory(RGBAInfo* img)
 //	}// end if
 //
 //	// in case of 16 bits
-//	_llseek(fileHandle, -(int)(mBitMapFileHeader.bfSize), SEEK_END);
+//	_llseek(fileHandle, -(__int32)(mBitMapFileHeader.bfSize), SEEK_END);
 //
 //	// now read in the Image
 //	if (mBitMapInfoHeader.biBitCount == 8 ||
@@ -280,7 +280,7 @@ void Image::setImageMemory(RGBAInfo* img)
 //	return 1;
 //}
 //
-//int Image::unloadImage()
+//__int32 Image::unloadImage()
 //{
 //	if (mBuffer != nullptr)
 //	{
@@ -300,7 +300,7 @@ void Image::setImageMemory(RGBAInfo* img)
 //
 //	mBitCnt = mBitMapInfoHeader.biBitCount / 8;
 //	// Flip the bitmap
-//	for (int y = 0; y < mBitMapInfoHeader.biHeight; y++)
+//	for (__int32 y = 0; y < mBitMapInfoHeader.biHeight; y++)
 //	{
 //		memcpy(buffer + y * mBitMapInfoHeader.biHeight,
 //			mBuffer + (mBitMapInfoHeader.biHeight - y) * mBitMapInfoHeader.biHeight,
@@ -349,7 +349,7 @@ RECT Image::GetRect()
 	return r;
 }
 
-LPDIRECTDRAWSURFACE7 Image::CreatDDSurface(LPDIRECTDRAW7& lpDD7, int Height, int Width, int mem_flags)
+LPDIRECTDRAWSURFACE7 Image::CreatDDSurface(LPDIRECTDRAW7& lpDD7, __int32 Height, __int32 Width, __int32 mem_flags)
 {
 	DDSURFACEDESC2 ddsd;
 	LPDIRECTDRAWSURFACE7 lpdds7;
@@ -375,11 +375,11 @@ LPDIRECTDRAWSURFACE7 Image::CreatDDSurface(LPDIRECTDRAW7& lpDD7, int Height, int
 	return lpdds7;
 }
 
-int Image::loadBufferTODDSurface(LPDIRECTDRAW7& lpdd7)
+__int32 Image::loadBufferTODDSurface(LPDIRECTDRAW7& lpdd7)
 {
 	mlpDDS7 = CreatDDSurface(lpdd7, mBitMapInfoHeader.biHeight, mBitMapInfoHeader.biWidth);
 
-	if (mlpDDS7 == nullptr)
+		if (nullptr == mlpDDS7)
 	{
 		__POSTERR(L"Creat Surface ERR");
 		PostQuitMessage(0);
@@ -400,13 +400,13 @@ int Image::loadBufferTODDSurface(LPDIRECTDRAW7& lpdd7)
 	}
 
 	UINT* videoBuffer = (UINT*)& ddsd.lpSurface;
-	int lPitch32 = (int)(ddsd.lPitch >> 2);
-	int index = 0;
+	__int32 lPitch32 = (__int32)(ddsd.lPitch >> 2);
+	__int32 index = 0;
 	UCHAR blue, green, red;
 
-	for (int y = 0; y < mBitMapInfoHeader.biHeight; y++)
+	for (__int32 y = 0; y < mBitMapInfoHeader.biHeight; y++)
 	{
-		for (int x = 0; x < mBitMapInfoHeader.biWidth; x++)
+		for (__int32 x = 0; x < mBitMapInfoHeader.biWidth; x++)
 		{
 			blue = mBuffer[index * 3 + 0];
 			green = mBuffer[index * 3 + 1];
@@ -428,7 +428,7 @@ int Image::loadBufferTODDSurface(LPDIRECTDRAW7& lpdd7)
 	return 1;
 }
 
-int Image::loadImageToDDSurface(LPDIRECTDRAW7& lpdd7, const char* fileName)
+__int32 Image::loadImageToDDSurface(LPDIRECTDRAW7& lpdd7, const char* fileName)
 {
 	if (!loadImage(fileName))
 	{

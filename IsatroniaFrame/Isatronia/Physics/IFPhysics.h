@@ -38,7 +38,7 @@ namespace Isatronia::Physics
 		inline void setWorldSize(const IFAABB2D _A) { mWorldSize.setBounds(_A); };
 		inline void setWorldSize(const RECT _R) { mWorldSize.setBounds(_R); }
 		inline const IFAABB2D& getWorldSize() { return mWorldSize; };
-		inline void signTimer() { mTimer.Sign(); return; };
+		inline void signTimer() { mTimer.sign(); return; };
 	private:
 		inline Framework::ObserverPtr<PhysicsActor2D> getActorObsp(size_t id) { return PA2DManager::get(id); };
 
@@ -46,7 +46,7 @@ namespace Isatronia::Physics
 		Isatronia::Framework::Timer mTimer;
 		IFAABB2D mWorldSize;
 		DirectX::XMFLOAT2 mGravity;
-		std::array<std::unique_ptr<Detectors::BroadPhaseDetectorInterface2D>, static_cast<int>( PhysicsActorType::size )> mBroadPhaseDetector;
-		std::array<std::vector<size_t>, static_cast<int>( PhysicsActorType::size )> mRegistedPhysicsActors;
+		std::array<std::unique_ptr<Detectors::BroadPhaseDetectorInterface2D>, static_cast<__int32>( PhysicsActorType::size )> mBroadPhaseDetector;
+		std::array<std::vector<size_t>, static_cast<__int32>( PhysicsActorType::size )> mRegistedPhysicsActors;
 	};
 }

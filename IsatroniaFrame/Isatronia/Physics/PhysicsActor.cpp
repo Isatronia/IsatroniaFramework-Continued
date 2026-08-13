@@ -117,7 +117,7 @@ namespace Isatronia::Physics
 		//------------------------------------------------------------------------------
 		// Static and Trigger not take part in collision detection
 		//------------------------------------------------------------------------------
-		if ( self->getType() == PhysicsActorType::Static || self->getType() == PhysicsActorType::Trigger )
+		if ( PhysicsActorType::Static == self->getType() || PhysicsActorType::Trigger == self->getType() )
 			return;
 		IFAABB2D myHitbox = self->getHitBox();
 		const IFAABB2D& targetHitbox = _obj->getHitBox();
@@ -151,8 +151,8 @@ namespace Isatronia::Physics
 		{
 			while ( std::getline(file, line) )
 			{
-				auto [key, val] = Isatronia::Framework::splitKeyValue(line);
-				key = Framework::strip(key);
+				auto [key, val] = Isatronia::Framework::SplitKeyValue(line);
+				key = Framework::Strip(key);
 			}
 		}
 		catch ( ... )

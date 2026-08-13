@@ -15,7 +15,7 @@ namespace Isatronia::Physics
 		DirectX::XMFLOAT2 _acceleration;
 
 	public:
-		inline void applyForce(DirectX::XMFLOAT2 _F, long long dT)
+		inline void applyForce(DirectX::XMFLOAT2 _F, __int64 dT)
 		{
 			//------------------------------------------------------------------------------
 			// Vielocity:: Unit:: Pixel per Second (PPS)

@@ -14,8 +14,6 @@ namespace Isatronia::Physics
 	class PhysicsActorInterface;
 	class PhysicsActor2D;
 
-	using namespace Framework;
-
 	using CollisionRecallFunction2D = std::function<void(PhysicsActor2D*, PhysicsActor2D*)>;
 
 	//------------------------------------------------------------------------------
@@ -50,7 +48,7 @@ namespace Isatronia::Physics
 		inline void setId(size_t id) { mId = id; return; };
 		inline void setType(const PhysicsActorType& _T) { mActorType = _T; };
 		inline const PhysicsActorType getType() const { return mActorType; };
-		inline const int getTypeIndex() { return static_cast<int>( mActorType ); }
+		inline const __int32 getTypeIndex() { return static_cast<__int32>( mActorType ); }
 	protected:
 		size_t mId = 0;
 		PhysicsActorType mActorType = PhysicsActorType::Static;
@@ -79,7 +77,7 @@ namespace Isatronia::Physics
 		void onCollision(PhysicsActorInterface* _PAI);
 		void tick();
 
-		inline ObserverPtr<Physics::IFAABB2D> getAABB() const { return AABBManager::get(mAABB); };
+		inline Framework::ObserverPtr<Physics::IFAABB2D> getAABB() const { return AABBManager::get(mAABB); };
 		inline float getHitBoxSize() { return getAABB()->getAreaSize(); };
 		inline RECT getHitBoxRECT() const { return getAABB()->getRenderingRECT(); };
 		inline float getRigidMass() const { return mRigid._mass; };
@@ -88,10 +86,10 @@ namespace Isatronia::Physics
 		inline void setCollisionRecallFunction(CollisionRecallFunction2D _F) { mOnCollision = std::move(_F); };
 		inline void setMass(float _M) { mRigid._mass = _M; return; };
 
-		inline void applyForce(float x, float y, long long dT) { applyForce(DirectX::XMFLOAT2(x, y), dT); return; };
-		inline void applyForce(DirectX::XMFLOAT2 _F, long long dT) { mRigid.applyForce(_F, dT); return; };
-		inline void setVielocity(DirectX::XMFLOAT2 _v) { mRigid._vielocity = _v; return; };
-		inline void addVielocity(DirectX::XMFLOAT2 _v) { mRigid._vielocity.x += _v.x;  mRigid._vielocity.y += _v.y; return; };
+		inline void applyForce(float x, float y, __int64 dT) { applyForce(DirectX::XMFLOAT2(x, y), dT); return; };
+		inline void applyForce(DirectX::XMFLOAT2 _F, __int64 dT) { mRigid.applyForce(_F, dT); return; };
+		inline void setVielocity(DirectX::XMFLOAT2 _V) { mRigid._vielocity = _V; return; };
+		inline void addVielocity(DirectX::XMFLOAT2 _V) { mRigid._vielocity.x += _V.x;  mRigid._vielocity.y += _V.y; return; };
 		inline DirectX::XMFLOAT2& getVielocity() { return mRigid._vielocity; };
 
 		bool operator==(PhysicsActor2D&);

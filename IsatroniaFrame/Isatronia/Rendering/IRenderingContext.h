@@ -48,7 +48,7 @@ namespace Isatronia::Rendering {
 		virtual void endFrame() {}
 
 		/// Queue a debug text overlay for the current frame.
-		virtual void drawDebugText(int x, int y, const std::wstring& text) {}
+		virtual void drawDebugText(__int32 x, __int32 y, const std::wstring& text) {}
 
 		/// Return the native window handle for the current platform.
 		virtual void* nativeWindowHandle() const = 0;

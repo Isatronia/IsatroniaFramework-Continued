@@ -4,7 +4,7 @@ namespace Isatronia::Physics
 {
 	void IFPhysicWorld2D::setBroadPhaseDetector(PhysicsActorType _Type, std::unique_ptr<Detectors::BroadPhaseDetectorInterface2D> _Dector)
 	{
-		mBroadPhaseDetector[static_cast<int>( _Type )] = std::move(_Dector);
+		mBroadPhaseDetector[static_cast<__int32>( _Type )] = std::move(_Dector);
 		return;
 	}
 
@@ -24,11 +24,11 @@ namespace Isatronia::Physics
 		{
 			_d = nullptr;
 		}
-		for ( auto v : mRegistedPhysicsActors )
+		for ( auto _V : mRegistedPhysicsActors )
 		{
-			for ( auto _pa : v )
+			for ( auto _PA : _V )
 			{
-				PA2DManager::release(_pa);
+				PA2DManager::release(_PA);
 			}
 		}
 	}
@@ -43,13 +43,13 @@ namespace Isatronia::Physics
 
 	IFPhysicWorld2D::IFPhysicWorld2D()
 	{
-		for ( auto v : mRegistedPhysicsActors )
+		for ( auto _V : mRegistedPhysicsActors )
 		{
-			v.reserve(32);
+			_V.reserve(32);
 		}
-		for ( auto& d : mBroadPhaseDetector )
+		for ( auto& _D : mBroadPhaseDetector )
 		{
-			d = std::make_unique<Detectors::QuadTreeDetector>();
+			_D = std::make_unique<Detectors::QuadTreeDetector>();
 		}
 		mGravity = { 0.0f, 9.8f };
 	}
@@ -59,29 +59,29 @@ namespace Isatronia::Physics
 
 	void IFPhysicWorld2D::initializeDetectors()
 	{
-		for ( auto& Det : mBroadPhaseDetector )
+		for ( auto& _DET : mBroadPhaseDetector )
 		{
-			if ( !Det )
+			if ( !_DET )
 			{
-				Det = std::make_unique<Detectors::QuadTreeDetector>(Detectors::QuadTreeDesc(mWorldSize, 4, 4));
+				_DET = std::make_unique<Detectors::QuadTreeDetector>(Detectors::QuadTreeDesc(mWorldSize, 4, 4));
 			}
 			else
 			{
-				Det->setBounds(mWorldSize);
+				_DET->setBounds(mWorldSize);
 			}
-			Det->initialize();
+			_DET->initialize();
 		}
 
-		for ( auto& _PA2D : mRegistedPhysicsActors[static_cast<int>( PhysicsActorType::Static )] )
+		for ( auto& _PA2D : mRegistedPhysicsActors[static_cast<__int32>( PhysicsActorType::Static )] )
 		{
-			mBroadPhaseDetector[static_cast<int>( PhysicsActorType::Static )]->insert(*getActorObsp(_PA2D));
+			mBroadPhaseDetector[static_cast<__int32>( PhysicsActorType::Static )]->insert(*getActorObsp(_PA2D));
 		}
 	}
 
 	void IFPhysicWorld2D::initialize()
 	{
-		Isatronia::Physics::AABBManager::Initialize();
-		Isatronia::Physics::PhysicsActor2DManager::Initialize();
+		Isatronia::Physics::AABBManager::initialize();
+		Isatronia::Physics::PhysicsActor2DManager::initialize();
 	}
 
 	//------------------------------------------------------------------------------
@@ -89,8 +89,8 @@ namespace Isatronia::Physics
 	//------------------------------------------------------------------------------
 	void IFPhysicWorld2D::PhysicsTick()
 	{
-		auto dT = mTimer.DeltaTime();
-		mTimer.Sign();
+		__int64 dT = mTimer.deltaTime();
+		mTimer.sign();
 		//------------------------------------------------------------------------------
 		// Collision Detection -- only for Dynamic Actors
 		//------------------------------------------------------------------------------
@@ -98,45 +98,44 @@ namespace Isatronia::Physics
 		//------------------------------------------------------------------------------
 		// Help functions
 		//------------------------------------------------------------------------------
-		auto detector = [&] (PhysicsActorType _Step, Framework::ObserverPtr<PhysicsActor2D>& _Actor)
+		auto detector = [&] (PhysicsActorType _Step, Framework::ObserverPtr<PhysicsActor2D>& _ACTOR)
 		{
-			for ( size_t _Id : mBroadPhaseDetector[static_cast<int>( _Step )]->collisionDetect(_Actor) )
+			for ( size_t _Id : mBroadPhaseDetector[static_cast<__int32>( _Step )]->collisionDetect(_ACTOR) )
 			{
 				obs_ptr<PhysicsActor2D> t = PhysicsActor2DManager::get(_Id);
-				obs_ptr<PhysicsActor2D>& bigger = _Actor->getHitBoxSize() > t->getHitBoxSize() ? _Actor : t;
-				obs_ptr<PhysicsActor2D>& smaller = _Actor->getHitBoxSize() <= t->getHitBoxSize() ? _Actor : t;
+				obs_ptr<PhysicsActor2D>& bigger = _ACTOR->getHitBoxSize() > t->getHitBoxSize() ? _ACTOR : t;
+				obs_ptr<PhysicsActor2D>& smaller = _ACTOR->getHitBoxSize() <= t->getHitBoxSize() ? _ACTOR : t;
 				//------------------------------------------------------------------------------
 				// Narrow Phase Detector not finished, just loop here.
 				//------------------------------------------------------------------------------
 				if ( bigger->isCollision(smaller) || bigger->isInside(smaller) )
 				{
-					_Actor->onCollision(t.get());
+					_ACTOR->onCollision(t.get());
 				}
 			}
 			return;
 		};
 
 		auto applyDumpling = [] (DirectX::XMFLOAT2 input) {
-			using namespace DirectX;
 			// Get Absolute for each component
-			XMVECTOR value = XMLoadFloat2(&input);
-			XMVECTOR absVal = XMVectorAbs(value);
-			XMVECTOR logAbs = XMVectorLogE(absVal);
+			DirectX::XMVECTOR value = DirectX::XMLoadFloat2(&input);
+			DirectX::XMVECTOR absVal = DirectX::XMVectorAbs(value);
+			DirectX::XMVECTOR logAbs = DirectX::XMVectorLogE(absVal);
 
 			// Replace log(0) with 0
-			XMVECTOR zero = XMVectorZero();
-			XMVECTOR zeroMask = XMVectorEqual(value, zero);
-			logAbs = XMVectorSelect(logAbs, zero, zeroMask);
+			DirectX::XMVECTOR zero = DirectX::XMVectorZero();
+			DirectX::XMVECTOR zeroMask = DirectX::XMVectorEqual(value, zero);
+			logAbs = DirectX::XMVectorSelect(logAbs, zero, zeroMask);
 
 			// create a mask for negative
-			XMVECTOR negativeMask = XMVectorLess(value, zero);
-			XMVECTOR negatedLog = XMVectorMultiply(logAbs, XMVectorReplicate(-1.0f));
+			DirectX::XMVECTOR negativeMask = DirectX::XMVectorLess(value, zero);
+			DirectX::XMVECTOR negatedLog = DirectX::XMVectorMultiply(logAbs, DirectX::XMVectorReplicate(-1.0f));
 
-			XMStoreFloat2(&input, XMVectorSelect(logAbs, negatedLog, negativeMask));
+			DirectX::XMStoreFloat2(&input, DirectX::XMVectorSelect(logAbs, negatedLog, negativeMask));
 			return input;
 		};
 
-		auto limitToWorld = [&] (obs_ptr<PhysicsActor2D>& _Actor, IFAABB2D& mWorldSize, IFAABB2D& ahb) {
+		auto limitToWorld = [&] (obs_ptr<PhysicsActor2D>& _ACTOR, IFAABB2D& mWorldSize, IFAABB2D& ahb) {
 			float xdif = mWorldSize.getMidPoint().x - ahb.getMidPoint().x;
 			float ydif = mWorldSize.getMidPoint().y - ahb.getMidPoint().y;
 			// set Hitbox X axis.
@@ -156,53 +155,53 @@ namespace Isatronia::Physics
 			{
 				if ( ahb.mUpperBound < mWorldSize.mUpperBound ) { ahb.mLowerBound = mWorldSize.mUpperBound + ( ahb.mLowerBound - ahb.mUpperBound ); ahb.mUpperBound = mWorldSize.mUpperBound; }
 			}
-			_Actor->setHitBox(ahb);
+			_ACTOR->setHitBox(ahb);
 		};
 		//------------------------------------------------------------------------------
 		// Core logic
 		//------------------------------------------------------------------------------
-		for ( size_t _Aid : mRegistedPhysicsActors[static_cast<int>( PhysicsActorType::Kinematic )] )
+		for ( size_t _Aid : mRegistedPhysicsActors[static_cast<__int32>( PhysicsActorType::Kinematic )] )
 		{
 			//------------------------------------------------------------------------------
 			// Static Detect Phase
 			//------------------------------------------------------------------------------
-			obs_ptr<PhysicsActor2D> _Actor = getActorObsp(_Aid);
-			_Actor->applyForce({ mGravity.x * _Actor->getRigidMass(), mGravity.y * _Actor->getRigidMass() }, dT);
-			_Actor->tick();
-			detector(PhysicsActorType::Kinematic, _Actor);
-			detector(PhysicsActorType::Trigger, _Actor);
-			detector(PhysicsActorType::Static, _Actor);
-			detector(PhysicsActorType::Dynamic, _Actor);
-			IFAABB2D ahb = _Actor->getHitBox();
+			obs_ptr<PhysicsActor2D> _ACTOR = getActorObsp(_Aid);
+			_ACTOR->applyForce({ mGravity.x * _ACTOR->getRigidMass(), mGravity.y * _ACTOR->getRigidMass() }, dT);
+			_ACTOR->tick();
+			detector(PhysicsActorType::Kinematic, _ACTOR);
+			detector(PhysicsActorType::Trigger, _ACTOR);
+			detector(PhysicsActorType::Static, _ACTOR);
+			detector(PhysicsActorType::Dynamic, _ACTOR);
+			IFAABB2D ahb = _ACTOR->getHitBox();
 			if ( !mWorldSize.isAABBInside(ahb) )
 			{
-				limitToWorld(_Actor, mWorldSize, ahb);
+				limitToWorld(_ACTOR, mWorldSize, ahb);
 			}
-			mBroadPhaseDetector[static_cast<int>( PhysicsActorType::Kinematic )]->insert(*_Actor);
+			mBroadPhaseDetector[static_cast<__int32>( PhysicsActorType::Kinematic )]->insert(*_ACTOR);
 		}
-		for ( size_t _Aid : mRegistedPhysicsActors[static_cast<int>( PhysicsActorType::Dynamic )] )
+		for ( size_t _Aid : mRegistedPhysicsActors[static_cast<__int32>( PhysicsActorType::Dynamic )] )
 		{
 			//------------------------------------------------------------------------------
 			// Static Detect Phase
 			//------------------------------------------------------------------------------
-			obs_ptr<PhysicsActor2D> _Actor = getActorObsp(_Aid);
-			_Actor->applyForce({mGravity.x * _Actor->getRigidMass(), mGravity.y * _Actor->getRigidMass()}, dT);
-			//_Actor->setVielocity(applySqrt(_Actor->getVielocity()));
-			//_Actor->setVielocity(applyDumpling(_Actor->getVielocity()));
-			_Actor->tick();
-			detector(PhysicsActorType::Kinematic, _Actor);
-			detector(PhysicsActorType::Trigger, _Actor);
-			detector(PhysicsActorType::Static, _Actor);
-			detector(PhysicsActorType::Dynamic, _Actor);
-			IFAABB2D ahb = _Actor->getHitBox();
+			obs_ptr<PhysicsActor2D> _ACTOR = getActorObsp(_Aid);
+			_ACTOR->applyForce({mGravity.x * _ACTOR->getRigidMass(), mGravity.y * _ACTOR->getRigidMass()}, dT);
+			//_ACTOR->setVielocity(applySqrt(_ACTOR->getVielocity()));
+			//_ACTOR->setVielocity(applyDumpling(_ACTOR->getVielocity()));
+			_ACTOR->tick();
+			detector(PhysicsActorType::Kinematic, _ACTOR);
+			detector(PhysicsActorType::Trigger, _ACTOR);
+			detector(PhysicsActorType::Static, _ACTOR);
+			detector(PhysicsActorType::Dynamic, _ACTOR);
+			IFAABB2D ahb = _ACTOR->getHitBox();
 			if ( !mWorldSize.isAABBInside(ahb) )
 			{
-				limitToWorld(_Actor, mWorldSize, ahb);
+				limitToWorld(_ACTOR, mWorldSize, ahb);
 			}
-			mBroadPhaseDetector[static_cast<int>( PhysicsActorType::Dynamic )]->insert(*_Actor);
+			mBroadPhaseDetector[static_cast<__int32>( PhysicsActorType::Dynamic )]->insert(*_ACTOR);
 		}
-		mBroadPhaseDetector[static_cast<int>( PhysicsActorType::Kinematic )]->clear();
-		mBroadPhaseDetector[static_cast<int>( PhysicsActorType::Dynamic )]->clear();
+		mBroadPhaseDetector[static_cast<__int32>( PhysicsActorType::Kinematic )]->clear();
+		mBroadPhaseDetector[static_cast<__int32>( PhysicsActorType::Dynamic )]->clear();
 		return;
 	}
 }

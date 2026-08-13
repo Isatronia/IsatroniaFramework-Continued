@@ -57,7 +57,7 @@ namespace Isatronia::Physics::Detectors
 	void QuadTreeNode::remove(Framework::ObserverPtr<PhysicsActor2D> _AP)
 	{
 		auto it = std::find(mRegistedActors.begin(), mRegistedActors.end(), _AP->getId());
-		if ( it != mRegistedActors.end() )
+		if ( mRegistedActors.end() != it )
 		{
 			// 找到了，直接删除
 			mRegistedActors.erase(it);
@@ -89,7 +89,7 @@ namespace Isatronia::Physics::Detectors
 	void QuadTreeNode::createSubNodes()
 	{
 		auto bounds = mBounds.splitIntoQuadrants();
-		for ( int i = 0; i < 4; ++i )
+		for ( __int32 i = 0; i < 4; ++i )
 		{
 			mNextNodes[i] = std::make_unique<QuadTreeNode>(QuadTreeDesc(*bounds[i], mCapacity, mDepth));
 		}
@@ -97,7 +97,7 @@ namespace Isatronia::Physics::Detectors
 
 	void QuadTreeNode::clear()
 	{
-		for ( auto& p : mNextNodes )
+		for ( auto& _P : mNextNodes )
 		{
 			createSubNodes();
 		}

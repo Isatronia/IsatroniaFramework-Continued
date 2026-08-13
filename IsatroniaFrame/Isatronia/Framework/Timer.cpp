@@ -15,22 +15,22 @@ namespace Isatronia::Framework
 	}
 
 	//return total time sence the Timer been setted up
-	__int64 Timer::TotalTIme()
+	__int64 Timer::totalTime()
 	{
 		return GetTickCount64() - mBaseTime;
 	}
 
-	__int64 Timer::DeltaTime()
+	__int64 Timer::deltaTime()
 	{
 		return GetTickCount64() - mPrevTime;
 	}
 
-	void Timer::Reset()
+	void Timer::reset()
 	{
 		mBaseTime = GetTickCount64();
 	}
 
-	void Timer::Start()
+	void Timer::start()
 	{
 		if ( mStopped )
 		{
@@ -38,7 +38,7 @@ namespace Isatronia::Framework
 		}
 	}
 
-	void Timer::Stop()
+	void Timer::stop()
 	{
 		if ( !mStopped )
 		{
@@ -46,12 +46,12 @@ namespace Isatronia::Framework
 		}
 	}
 
-	void Timer::Sign()
+	void Timer::sign()
 	{
 		mPrevTime = GetTickCount64();
 	}
 
-	void Timer::FrameBegin()
+	void Timer::frameBegin()
 	{
 		mTimeOfThisFrime = GetTickCount64();
 		return;

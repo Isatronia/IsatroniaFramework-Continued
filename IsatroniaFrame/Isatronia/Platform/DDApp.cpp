@@ -1,4 +1,4 @@
-﻿//--------------------------------------------------------------------------------------
+//--------------------------------------------------------------------------------------
 // File: DDApp.cpp
 //
 // Copyright (c) Ishgrina. All rights reserved.
@@ -17,7 +17,6 @@ namespace Isatronia::Windows
 {
 	using Isatronia::Resource::RGBInfo;
 	using Isatronia::Resource::RGBAInfo;
-	using namespace Isatronia::Exception;
 	namespace Rendering = Isatronia::Rendering;
 
 	template<typename T>
@@ -32,7 +31,7 @@ namespace Isatronia::Windows
 	{
 		// Forward hwnd on because we can get messages (e.g., WM_CREATE)
 		// before CreateWindow returns, and thus before mhMainWnd is valid.
-		return DDApp::GetApp()->MsgProc(hwnd, mMessage, wParam, lParam);
+		return DDApp::getApp()->msgProc(hwnd, mMessage, wParam, lParam);
 	}
 
 	DDApp::DDApp(HINSTANCE hInstance) : App(hInstance)
@@ -65,10 +64,10 @@ namespace Isatronia::Windows
 		return;
 	}
 
-	void DDApp::Update(const Timer& Timer)
+	void DDApp::update(const Framework::Timer& Timer)
 	{
 		beginFrame();
-		Draw(Timer);
+		draw(Timer);
 		present();
 		endFrame();
 	}
@@ -76,7 +75,7 @@ namespace Isatronia::Windows
 	void DDApp::beginFrame()
 	{
 		mFrameLocked = false;
-		if ( mlpDDSurefacePrimary == nullptr )
+		if ( nullptr == mlpDDSurefacePrimary )
 		{
 			return;
 		}
@@ -135,10 +134,10 @@ namespace Isatronia::Windows
 			{
 				const COLORREF oldFcol = SetTextColor(hdc, RGB(255, 255, 255));
 				const COLORREF oldBcol = SetBkColor(hdc, RGB(0, 0, 0));
-				const int oldTmode = SetBkMode(hdc, TRANSPARENT);
+				const __int32 oldTmode = SetBkMode(hdc, TRANSPARENT);
 				for ( const auto& entry : mDebugTexts )
 				{
-					TextOutW(hdc, entry.x, entry.y, entry.text.c_str(), static_cast<int>( entry.text.size() ));
+					TextOutW(hdc, entry.x, entry.y, entry.text.c_str(), static_cast<__int32>( entry.text.size() ));
 				}
 				SetTextColor(hdc, oldFcol);
 				SetBkColor(hdc, oldBcol);
@@ -149,12 +148,12 @@ namespace Isatronia::Windows
 		mDebugTexts.clear();
 	}
 
-	void DDApp::drawDebugText(int x, int y, const std::wstring& text)
+	void DDApp::drawDebugText(__int32 x, __int32 y, const std::wstring& text)
 	{
 		mDebugTexts.push_back({ x, y, text });
 	}
 
-	LPDIRECTDRAWCLIPPER DDApp::DDrawAttachClipper()
+	LPDIRECTDRAWCLIPPER DDApp::ddrawAttachClipper()
 	{
 		// init index and Clipper
 		size_t index = 0;
@@ -162,7 +161,7 @@ namespace Isatronia::Windows
 		LPDIRECTDRAWCLIPPER lpddClipper = nullptr;
 		LPRGNDATA region_data = nullptr;
 
-		if ( mClipperRECTQue.size() == 0 )
+		if ( 0 == mClipperRECTQue.size() )
 		{
 			mClipperRECTQue.push({ 0 ,0, mClientWidth, mClientHeight });
 		}
@@ -240,7 +239,7 @@ namespace Isatronia::Windows
 		return lpddClipper;
 	}
 
-	bool DDApp::InitDDraw()
+	bool DDApp::initDDraw()
 	{
 		// TODO: 在此处添加实现代码
 
@@ -250,7 +249,7 @@ namespace Isatronia::Windows
 			return false;
 		}
 
-		if ( mFullScreenState == true )
+		if ( true == mFullScreenState )
 		{
 			if ( FAILED(mDD7->SetCooperativeLevel(
 				mhMainWnd,
@@ -272,21 +271,21 @@ namespace Isatronia::Windows
 			"SetDisplayMode Error"
 		);
 
-		if ( !( CreatSwapChain() ) )
+		if ( !( createSwapChain() ) )
 		{
 			return false;
 		}
 
-		if ( !( DDrawAttachClipper() ) )
+		if ( !( ddrawAttachClipper() ) )
 		{
 			__POSTERR("Attach Clipper Failed");
 			return false;
 		}
-		InitializeDrawStrategies();
+		initializeDrawStrategies();
 		return true;
 	}
 
-	void DDApp::InitializeDrawStrategies()
+	void DDApp::initializeDrawStrategies()
 	{
 		m_drawStrategies = {
 		{Rendering::ScaleMode::Fixed,   FixedModeCalculator},
@@ -295,7 +294,7 @@ namespace Isatronia::Windows
 		};
 	}
 
-	bool DDApp::CreatSwapChain()
+	bool DDApp::createSwapChain()
 	{
 		if ( !mFullScreenState )
 		{
@@ -347,11 +346,11 @@ namespace Isatronia::Windows
 		return true;
 	}
 
-	// PlotPixel -- plot pixel on a Surface
+	// plotPixel -- plot pixel on a Surface
 	// if is 8-bit deepth, only write in r.
-	void DDApp::PlotPixel(DDSURFACEDESC2& ddsd, int x, int y, int r, int g, int b, int a)
+	void DDApp::plotPixel(DDSURFACEDESC2& ddsd, __int32 x, __int32 y, __int32 r, __int32 g, __int32 b, __int32 a)
 	{
-		if ( ddsd.lpSurface == nullptr )	return;
+		if ( nullptr == ddsd.lpSurface )	return;
 		if ( y <= 0 )						return;
 		if ( x <= 0 )						return;
 		if ( (DWORD) y > ddsd.dwHeight )	return;
@@ -359,7 +358,7 @@ namespace Isatronia::Windows
 		if ( r < 0 )						return;
 
 		// No Green ploted, lmao
-		if ( r == 0 && g == 255 && b == 0 ) return;
+		if ( 0 == r && 255 == g && 0 == b ) return;
 
 		UCHAR	pixelFor16BIT = 0;
 		UINT	pixelFor32Bit = 0;
@@ -374,28 +373,28 @@ namespace Isatronia::Windows
 		case 15:
 		{
 			pixelFor16BIT = __RGB16BIT555(r, g, b);
-			bufferFor16bit[x + ( y * (int) ( ddsd.lPitch >> 1 ) )] = pixelFor16BIT;
+			bufferFor16bit[x + ( y * (__int32) ( ddsd.lPitch >> 1 ) )] = pixelFor16BIT;
 		}
 		break;
 		// __RGB16BIT565 mode
 		case 16:
 		{
 			pixelFor16BIT = __RGB16BIT565(r, g, b);
-			bufferFor16bit[x + ( y * (int) ( ddsd.lPitch >> 1 ) )] = pixelFor16BIT;
+			bufferFor16bit[x + ( y * (__int32) ( ddsd.lPitch >> 1 ) )] = pixelFor16BIT;
 		}
 		break;
 		// __RGB24BIT mode
 		case 24:
 		{
 			pixelFor32Bit = __RGB32BIT(0, r, g, b);
-			bufferFor32bit[x + ( y * (int) ( ddsd.lPitch >> 2 ) )] = pixelFor32Bit;
+			bufferFor32bit[x + ( y * (__int32) ( ddsd.lPitch >> 2 ) )] = pixelFor32Bit;
 		}
 		break;
 		// __RGB32BIT mode
 		case 32:
 		{
 			pixelFor32Bit = __RGB32BIT(a, r, g, b);
-			bufferFor32bit[x + ( y * (int) ( ddsd.lPitch >> 2 ) )] = pixelFor32Bit;
+			bufferFor32bit[x + ( y * (__int32) ( ddsd.lPitch >> 2 ) )] = pixelFor32Bit;
 		}
 		break;
 		default:
@@ -411,13 +410,13 @@ namespace Isatronia::Windows
 
 	void DDApp::renderTargetWithTiling(const Rendering::RenderCommand2D& target)
 	{
-		const auto& destRect = (target.scaleMode == Rendering::ScaleMode::Fixed) ? target.image->getTargetRect(target.destination.left, target.destination.top) : target.destination;
-		const auto srcRect = target.image->getImageRect();
+		const RECT& destRect = (target.scaleMode == Rendering::ScaleMode::Fixed) ? target.image->getTargetRect(target.destination.left, target.destination.top) : target.destination;
+		const RECT srcRect = target.image->getImageRect();
 
 		// 计算分块参数
-		constexpr int TileHeight = 64;  // 根据CPU缓存行调整（64-256px）
-		const int totalHeight = destRect.bottom - destRect.top;
-		const int numTiles = ( totalHeight + TileHeight - 1 ) / TileHeight;
+		constexpr __int32 TileHeight = 64;  // 根据CPU缓存行调整（64-256px）
+		const __int32 totalHeight = destRect.bottom - destRect.top;
+		const __int32 numTiles = ( totalHeight + TileHeight - 1 ) / TileHeight;
 
 		std::vector<std::jthread> workers;
 		workers.reserve(numTiles);
@@ -425,11 +424,11 @@ namespace Isatronia::Windows
 		// 比例系数计算（浮点运算前置）
 		const float scaleY = static_cast<float>( srcRect.bottom ) / totalHeight;
 
-		for ( int i = 0; i < numTiles; ++i )
+		for ( __int32 i = 0; i < numTiles; ++i )
 		{
 			// 目标区域分块
-			const int tileTop = destRect.top + i * TileHeight;
-			const int tileBottom = std::min(tileTop + TileHeight, static_cast<int>( destRect.bottom ));
+			const __int32 tileTop = destRect.top + i * TileHeight;
+			const __int32 tileBottom = std::min(tileTop + TileHeight, static_cast<__int32>( destRect.bottom ));
 			const RECT tileDest = {
 				destRect.left,
 				tileTop,
@@ -438,10 +437,10 @@ namespace Isatronia::Windows
 			};
 
 			// 对应源区域计算
-			const int srcTop = srcRect.top + static_cast<int>( i * TileHeight * scaleY );
-			const int srcBottom = std::min(
-				srcTop + static_cast<int>( ( tileBottom - tileTop ) * scaleY ),
-				static_cast<int>( srcRect.bottom )
+			const __int32 srcTop = srcRect.top + static_cast<__int32>( i * TileHeight * scaleY );
+			const __int32 srcBottom = std::min(
+				srcTop + static_cast<__int32>( ( tileBottom - tileTop ) * scaleY ),
+				static_cast<__int32>( srcRect.bottom )
 			);
 			const RECT tileSrc = {
 				srcRect.left,
@@ -452,8 +451,8 @@ namespace Isatronia::Windows
 
 			workers.emplace_back([this, &target, tileSrc, tileDest]
 			{
-				// 需要确认DrawImageToDDSurface线程安全
-				DrawImageToDDSurface(
+				// 需要确认drawImageToDDSurface线程安全
+				drawImageToDDSurface(
 					*target.image,
 					mDDSD,  // 假设ddsd是类成员
 					tileSrc,
@@ -475,7 +474,7 @@ namespace Isatronia::Windows
 
 	void DDApp::startRendering()
 	{
-		if ( mDDSD.lpSurface == nullptr )
+		if ( nullptr == mDDSD.lpSurface )
 		{
 			return;
 		}
@@ -504,26 +503,26 @@ namespace Isatronia::Windows
 		mStopFlag.store(true);
 	}
 
-	int DDApp::DrawImageToDDSurface(Image& ubmp, DDSURFACEDESC2 ddsd, const RECT SrcRect, const RECT DestRect, Rendering::ScaleMode drawMode)
+	__int32 DDApp::drawImageToDDSurface(Image& ubmp, DDSURFACEDESC2 ddsd, const RECT SrcRect, const RECT DestRect, Rendering::ScaleMode drawMode)
 	{
 		using Isatronia::Resource::RGBAInfo;
 
 		if ( m_drawStrategies.empty() )
 		{
-			InitializeDrawStrategies();
+			initializeDrawStrategies();
 		}
 
 		auto it = m_drawStrategies.find(drawMode);
-		if ( it == m_drawStrategies.end() )
+		if ( m_drawStrategies.end() == it )
 		{
 			drawMode = Rendering::ScaleMode::Fixed;
 			it = m_drawStrategies.find(drawMode);
 		}
 		const auto& calculator = it->second;
 
-		for ( int y = DestRect.top; y < DestRect.bottom; y++ )
+		for ( __int32 y = DestRect.top; y < DestRect.bottom; y++ )
 		{
-			for ( int x = DestRect.left; x < DestRect.right; x++ )
+			for ( __int32 x = DestRect.left; x < DestRect.right; x++ )
 			{
 				auto [srcX, srcY] = calculator(x, y, SrcRect, DestRect);
 				if ( srcX < SrcRect.left || srcX >= SrcRect.right ||
@@ -531,15 +530,15 @@ namespace Isatronia::Windows
 				{
 					continue;  // 跳过越界像素
 				}
-				auto col = ubmp.getPixelRGBA(srcX, srcY);
-				PlotPixel(ddsd, x, y, col.r, col.g, col.b, col.a);
+				RGBAInfo col = ubmp.getPixelRGBA(srcX, srcY);
+				plotPixel(ddsd, x, y, col.r, col.g, col.b, col.a);
 			}
 		}
 
 		return 1;
 	}
 
-	RGBInfo DDApp::GetPixelRGB(int x, int y) const
+	RGBInfo DDApp::getPixelRGB(__int32 x, __int32 y) const
 	{
 		RGBInfo col = RGBInfo();
 		UCHAR* buffer = (UCHAR*) mDDSD.lpSurface;
@@ -566,13 +565,13 @@ namespace Isatronia::Windows
 		return col;
 	}
 
-	void DDApp::OnResize()
+	void DDApp::onResize()
 	{
-		if ( mhMainWnd != nullptr )
+		if ( nullptr != mhMainWnd )
 		{
 			GetWindowRect(mhMainWnd, &mClientRect);
 		}
-		if ( mlpDDSurefacePrimary != nullptr )
+		if ( nullptr != mlpDDSurefacePrimary )
 		{
 			memset(&mDDPF, 0, sizeof(mDDPF));
 			mDDPF.dwSize = sizeof(mDDPF);
@@ -581,32 +580,32 @@ namespace Isatronia::Windows
 		return;
 	}
 
-	void DDApp::Initialize()
+	void DDApp::initialize()
 	{
 		// TODO:
-		if ( !InitMainWindow() )
+		if ( !initMainWindow() )
 		{
 			MessageBoxA(0, "InitWindow Failed.", "", MB_OK);
 			throw( std::runtime_error("InitWindow Failed.") );
 			return;
 		}
 
-		if ( !InitDDraw() )
+		if ( !initDDraw() )
 		{
 			MessageBoxA(0, "InitDD Failed.", "", MB_OK);
 			return;
 		}
 
-		OnResize();
+		onResize();
 
 		return;
 	}
 
-	bool DDApp::InitMainWindow()
+	bool DDApp::initMainWindow()
 	{
 		// TODO: 在此处添加实现代码
 		WNDCLASSEX wc;
-		if ( mhAppInst == nullptr )
+		if ( nullptr == mhAppInst )
 		{
 			MessageBoxW(0, L"Null instance.", 0, MB_OK);
 			return false;
@@ -636,8 +635,8 @@ namespace Isatronia::Windows
 
 		RECT r = { 0,0,mClientWidth, mClientHeight };
 		AdjustWindowRect(&r, WS_OVERLAPPEDWINDOW, false);
-		int width = r.right - r.left;
-		int height = r.bottom - r.top;
+		__int32 width = r.right - r.left;
+		__int32 height = r.bottom - r.top;
 
 		if ( !( mhMainWnd = CreateWindowEx(
 
@@ -666,17 +665,17 @@ namespace Isatronia::Windows
 	}
 
 	// 固定绘图策略
-	std::pair<int, int> FixedModeCalculator(int dstX, int dstY,
+	std::pair<__int32, __int32> FixedModeCalculator(__int32 dstX, __int32 dstY,
 		const RECT& srcRect, const RECT& dstRect)
 	{
 		// 直接使用源图坐标（需边界检查）
-		int srcX = srcRect.left + ( dstX - dstRect.left );
-		int srcY = srcRect.top + ( dstY - dstRect.top );
+		__int32 srcX = srcRect.left + ( dstX - dstRect.left );
+		__int32 srcY = srcRect.top + ( dstY - dstRect.top );
 		return { srcX, srcY };
 	}
 
 	// 拉伸绘图策略
-	std::pair<int, int> StretchModeCalculator(int dstX, int dstY,
+	std::pair<__int32, __int32> StretchModeCalculator(__int32 dstX, __int32 dstY,
 		const RECT& srcRect, const RECT& dstRect)
 	{
 		// 计算缩放比例
@@ -685,21 +684,21 @@ namespace Isatronia::Windows
 		float scaleY = static_cast<float>( srcRect.bottom - srcRect.top ) /
 			( dstRect.bottom - dstRect.top );
 
-		int srcX = srcRect.left + static_cast<int>( ( dstX - dstRect.left ) * scaleX );
-		int srcY = srcRect.top + static_cast<int>( ( dstY - dstRect.top ) * scaleY );
+		__int32 srcX = srcRect.left + static_cast<__int32>( ( dstX - dstRect.left ) * scaleX );
+		__int32 srcY = srcRect.top + static_cast<__int32>( ( dstY - dstRect.top ) * scaleY );
 		return { srcX, srcY };
 	}
 
 	// 重复绘图策略
-	std::pair<int, int> RepeatModeCalculator(int dstX, int dstY,
+	std::pair<__int32, __int32> RepeatModeCalculator(__int32 dstX, __int32 dstY,
 		const RECT& srcRect, const RECT& dstRect)
 	{
 		// 取模实现重复
-		int srcWidth = srcRect.right - srcRect.left;
-		int srcHeight = srcRect.bottom - srcRect.top;
+		__int32 srcWidth = srcRect.right - srcRect.left;
+		__int32 srcHeight = srcRect.bottom - srcRect.top;
 		
-		int srcX = srcWidth ? srcRect.left + ( ( dstX - dstRect.left ) % srcWidth ) : srcRect.left;
-		int srcY = srcHeight ? srcRect.top + ( ( dstY - dstRect.top ) % srcHeight ) : srcRect.top;
+		__int32 srcX = srcWidth ? srcRect.left + ( ( dstX - dstRect.left ) % srcWidth ) : srcRect.left;
+		__int32 srcY = srcHeight ? srcRect.top + ( ( dstY - dstRect.top ) % srcHeight ) : srcRect.top;
 		return { srcX, srcY };
 	}
 }// end namespace

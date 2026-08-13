@@ -112,9 +112,9 @@ namespace Isatronia::Framework
 		ObserverPtr<T> operator[](size_t index);
 	private:
 		std::vector<T> mMemoryBlock;
-		std::unordered_map<size_t, int> mIndexMapper;
+		std::unordered_map<size_t, __int32> mIndexMapper;
 		std::vector<size_t> mFreeIds;
-		std::vector<int> mFreeIndexs;
+		std::vector<__int32> mFreeIndexs;
 		size_t mNextId;
 		size_t mCapacity;
 
@@ -197,14 +197,14 @@ namespace Isatronia::Framework
 	class IFResourceManager
 	{
 	public:
-		static void Initialize(std::unique_ptr<ResourceLoader<T>> loader = nullptr,
+		static void initialize(std::unique_ptr<ResourceLoader<T>> loader = nullptr,
 			size_t initSize = 128)
 		{
 			IFMemoryCore::getInstance().registerFactory<T>(
 				std::move(loader), initSize);
 		}
 
-		static void Finalize()
+		static void finalize()
 		{
 			getFactory().clear();
 			return;
@@ -268,7 +268,7 @@ namespace Isatronia::Framework
 	inline ObserverPtr<T>::ObserverPtr(T* p)
 	{
 		ptr = p;
-		if ( ptr != nullptr )
+		if ( nullptr != ptr )
 		{
 			mIsValid = true;
 			return;
@@ -280,7 +280,7 @@ namespace Isatronia::Framework
 	inline ObserverPtr<T>::ObserverPtr(T* p)
 	{
 		ptr = p;
-		if ( ptr != nullptr )
+		if ( nullptr != ptr )
 		{
 			mIsValid = true;
 			return;
@@ -400,13 +400,13 @@ namespace Isatronia::Framework
 	inline MemoryBlock<T>::MemoryBlock(size_t initNum)
 	{
 		mMemoryBlock = std::vector<T>(initNum);
-		mIndexMapper = std::unordered_map<size_t, int>();
-		mFreeIndexs = std::vector<int>();
+		mIndexMapper = std::unordered_map<size_t, __int32>();
+		mFreeIndexs = std::vector<__int32>();
 		mFreeIds = std::vector<size_t>();
 		mCapacity = initNum;
 		mNextId = 1;
 
-		std::ranges::copy(std::ranges::views::iota(1, static_cast<int>( initNum + 1 ))
+		std::ranges::copy(std::ranges::views::iota(1, static_cast<__int32>( initNum + 1 ))
 			| std::ranges::views::reverse, std::back_inserter(mFreeIndexs));
 		return;
 	}
@@ -467,7 +467,7 @@ namespace Isatronia::Framework
 	{
 		std::unique_lock<std::shared_mutex> lock(mAccessMutex);
 		auto it = mIndexMapper.find(id);
-		if ( it == mIndexMapper.end() )return;
+		if ( mIndexMapper.end() == it )return;
 		mMemoryBlock[it->second].finalize();
 		mFreeIds.push_back(it->first);
 		mFreeIndexs.push_back(it->second);
@@ -490,7 +490,7 @@ namespace Isatronia::Framework
 			mMemoryBlock.reserve(size);
 			for ( size_t i = mCapacity; i < size; ++i )
 			{
-				mFreeIndexs.push_back(static_cast<int>( i ));
+				mFreeIndexs.push_back(static_cast<__int32>( i ));
 			}
 		}
 		else
@@ -508,7 +508,7 @@ namespace Isatronia::Framework
 				}
 				mFreeIndexs.erase(
 					std::remove_if(mFreeIndexs.begin(), mFreeIndexs.end(),
-						[size] (int idx) { return idx >= size; }),
+						[size] (__int32 idx) { return idx >= size; }),
 					mFreeIndexs.end()
 				);
 				mCapacity = size;
@@ -522,18 +522,18 @@ namespace Isatronia::Framework
 	{
 		std::unique_lock<std::shared_mutex> lock(mAccessMutex);
 		std::vector<T> newMemoryBlock;
-		std::unordered_map<size_t, int> newIndexMapper;
+		std::unordered_map<size_t, __int32> newIndexMapper;
 
 		newMemoryBlock.reserve(mCapacity);
 		for ( const auto& [id, old_idx] : mIndexMapper )
 		{
-			newIndexMapper[id] = static_cast<int>( newMemoryBlock.size() );
+			newIndexMapper[id] = static_cast<__int32>( newMemoryBlock.size() );
 			newMemoryBlock.emplace_back(std::move(mMemoryBlock[old_idx]));
 		}
 
 		mMemoryBlock = std::move(newMemoryBlock);
 		mIndexMapper = std::move(newIndexMapper);
-		std::vector<int>().swap(mFreeIndexs);
+		std::vector<__int32>().swap(mFreeIndexs);
 		return;
 	}
 
@@ -542,7 +542,7 @@ namespace Isatronia::Framework
 	{
 		std::shared_lock<std::shared_mutex> lock(mAccessMutex);
 		auto it = mIndexMapper.find(id);
-		if ( it == mIndexMapper.end() )return ObserverPtr<T>(nullptr);
+		if ( mIndexMapper.end() == it )return ObserverPtr<T>(nullptr);
 		return ObserverPtr<T>(&mMemoryBlock[it->second]);
 	}
 
@@ -556,11 +556,11 @@ namespace Isatronia::Framework
 		}
 
 		std::vector<T>(mCapacity).swap(mMemoryBlock);
-		std::unordered_map<size_t, int>().swap(mIndexMapper);
-		std::vector<int>().swap(mFreeIndexs);
+		std::unordered_map<size_t, __int32>().swap(mIndexMapper);
+		std::vector<__int32>().swap(mFreeIndexs);
 		std::vector<size_t>().swap(mFreeIds);
 		mNextId = 1;
-		std::ranges::copy(std::ranges::views::iota(0, static_cast<int>( mCapacity ))
+		std::ranges::copy(std::ranges::views::iota(0, static_cast<__int32>( mCapacity ))
 			| std::ranges::views::reverse, std::back_inserter(mFreeIndexs));
 		return;
 	}
@@ -591,7 +591,7 @@ namespace Isatronia::Framework
 	inline void IFMemoryCore::registerFactory(std::unique_ptr<ResourceLoader<T>> loader, size_t initSize)
 	{
 		std::unique_lock<std::shared_mutex> lock(mAccessMutex);
-		auto type = std::type_index(typeid( T ));
+		std::type_index type = std::type_index(typeid( T ));
 		if ( !mFactories.contains(type) )
 			mFactories[type] = std::make_unique<FactoryWrapper<T>>(std::move(loader), initSize);
 	}
@@ -601,9 +601,9 @@ namespace Isatronia::Framework
 	{
 		// TODO: insert return statement here
 		std::shared_lock<std::shared_mutex> lock(mAccessMutex);
-		auto type = std::type_index(typeid( T ));
+		std::type_index type = std::type_index(typeid( T ));
 		auto it = mFactories.find(type);
-		if ( it == mFactories.end() )
+		if ( mFactories.end() == it )
 		{
 			throw std::runtime_error("Factory not registered");
 		}

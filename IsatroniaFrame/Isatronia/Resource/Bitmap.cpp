@@ -9,14 +9,13 @@
 
 namespace Isatronia::Resource
 {
-	using namespace Isatronia::Framework;
 	std::pair<size_t, Image&> BitmapLoader::load(std::filesystem::path path)
 	{
 		using ImageManager = Isatronia::Framework::IFResourceManager<Image>;
 
 
-		int fileHandle;	// the file handle
-		int index;		// looping index
+		__int32 fileHandle;	// the file handle
+		__int32 index;		// looping index
 		BITMAPFILEHEADER BitmapFileHeader;
 		BITMAPINFOHEADER BitmapInfoHeader;
 		std::vector<PALETTEENTRY> palette;
@@ -27,7 +26,7 @@ namespace Isatronia::Resource
 
 
 		//if (-1 == (fileHandle = OpenFile(fileName, &fileData, OF_READ)))
-		std::string FilePath = WStringToString(path.wstring());
+		std::string FilePath = Isatronia::Framework::WStringToString(path.wstring());
 		if ( HFILE_ERROR == ( fileHandle = OpenFile(FilePath.c_str(), &fileData, OF_READ) ) )
 		{
 			throw std::runtime_error("Image File not exiests, please check path: " + path.string());
@@ -81,7 +80,7 @@ namespace Isatronia::Resource
 		}// end if
 
 		// in case of 16 bits
-		_llseek(fileHandle, -(int) ( BitmapInfoHeader.biSizeImage ), SEEK_END);
+		_llseek(fileHandle, -(__int32) ( BitmapInfoHeader.biSizeImage ), SEEK_END);
 
 		// now read in the Image
 		if ( BitmapInfoHeader.biBitCount == 8 ||
@@ -108,13 +107,13 @@ namespace Isatronia::Resource
 			_lread(fileHandle, static_cast<LPVOID>( imageBuffer.get() ), BitmapInfoHeader.biSizeImage);
 			try
 			{
-				for ( int y = 0; y < abs(BitmapInfoHeader.biHeight); ++y )
+				for ( __int32 y = 0; y < abs(BitmapInfoHeader.biHeight); ++y )
 				{
-					int src_y = BitmapInfoHeader.biHeight - y - 1;
-					for ( int x = 0; x < BitmapInfoHeader.biWidth; ++x )
+					__int32 src_y = BitmapInfoHeader.biHeight - y - 1;
+					for ( __int32 x = 0; x < BitmapInfoHeader.biWidth; ++x )
 					{
 						image[y * BitmapInfoHeader.biWidth + x] =
-							getRGBAInfoInImageBuffer(imageBuffer.get(), BitmapInfoHeader, x, src_y);
+							GetRGBAInfoInImageBuffer(imageBuffer.get(), BitmapInfoHeader, x, src_y);
 					}
 				}
 
@@ -191,7 +190,7 @@ namespace Isatronia::Resource
 		{
 			palette.resize(256);
 			file.read(reinterpret_cast<char*>( palette.data() ), 256 * sizeof(PALETTEENTRY));
-			for ( auto& entry : palette )
+			for ( auto& _ENTRY : palette )
 			{
 				std::swap(entry.peRed, entry.peBlue);
 				entry.peFlags = PC_NOCOLLAPSE;
@@ -207,15 +206,15 @@ namespace Isatronia::Resource
 			imageBuffer = std::make_unique<UCHAR[]>(BitmapInfoHeader.biSizeImage);
 			file.read(reinterpret_cast<char*>( imageBuffer.get() ), BitmapInfoHeader.biSizeImage);
 			// 处理像素...
-			const int height = std::abs(BitmapInfoHeader.biHeight);
-			const int width = std::abs(BitmapInfoHeader.biWidth);
-			for ( int y = 0; y < height; ++y )
+			const __int32 height = std::abs(BitmapInfoHeader.biHeight);
+			const __int32 width = std::abs(BitmapInfoHeader.biWidth);
+			for ( __int32 y = 0; y < height; ++y )
 			{
-				register int src_y = height - y - 1;
-				for ( int x = 0; x < width; ++x )
+				register __int32 src_y = height - y - 1;
+				for ( __int32 x = 0; x < width; ++x )
 				{
 					image[y * width + x] =
-						getRGBAInfoInImageBuffer(imageBuffer.get(), BitmapInfoHeader, x, src_y);
+						GetRGBAInfoInImageBuffer(imageBuffer.get(), BitmapInfoHeader, x, src_y);
 				}
 			}
 		}
@@ -232,8 +231,8 @@ namespace Isatronia::Resource
 using ImageManager = Isatronia::Framework::IFResourceManager<Image>;
 
 
-		int fileHandle;	// the file handle
-		int index;		// looping index
+		__int32 fileHandle;	// the file handle
+		__int32 index;		// looping index
 		BITMAPFILEHEADER BitmapFileHeader;
 		BITMAPINFOHEADER BitmapInfoHeader;
 		std::vector<PALETTEENTRY> palette;
@@ -244,7 +243,7 @@ using ImageManager = Isatronia::Framework::IFResourceManager<Image>;
 
 
 		//if (-1 == (fileHandle = OpenFile(fileName, &fileData, OF_READ)))
-		std::string FilePath = WStringToString(path.wstring());
+		std::string FilePath = Isatronia::Framework::WStringToString(path.wstring());
 		if ( HFILE_ERROR == ( fileHandle = OpenFile(FilePath.c_str(), &fileData, OF_READ) ) )
 		{
 			throw std::runtime_error("Image File not exiests, please check path: " + path.string());
@@ -298,7 +297,7 @@ using ImageManager = Isatronia::Framework::IFResourceManager<Image>;
 		}// end if
 
 		// in case of 16 bits
-		_llseek(fileHandle, -(int) ( BitmapInfoHeader.biSizeImage ), SEEK_END);
+		_llseek(fileHandle, -(__int32) ( BitmapInfoHeader.biSizeImage ), SEEK_END);
 
 		// now read in the Image
 		if ( BitmapInfoHeader.biBitCount == 8 ||
@@ -325,13 +324,13 @@ using ImageManager = Isatronia::Framework::IFResourceManager<Image>;
 			_lread(fileHandle, static_cast<LPVOID>( imageBuffer.get() ), BitmapInfoHeader.biSizeImage);
 			try
 			{
-				for ( int y = 0; y < abs(BitmapInfoHeader.biHeight); ++y )
+				for ( __int32 y = 0; y < abs(BitmapInfoHeader.biHeight); ++y )
 				{
-					int src_y = BitmapInfoHeader.biHeight - y - 1;
-					for ( int x = 0; x < BitmapInfoHeader.biWidth; ++x )
+					__int32 src_y = BitmapInfoHeader.biHeight - y - 1;
+					for ( __int32 x = 0; x < BitmapInfoHeader.biWidth; ++x )
 					{
 						image[y * BitmapInfoHeader.biWidth + x] =
-							getRGBAInfoInImageBuffer(imageBuffer.get(), BitmapInfoHeader, x, src_y);
+							GetRGBAInfoInImageBuffer(imageBuffer.get(), BitmapInfoHeader, x, src_y);
 					}
 				}
 
@@ -394,8 +393,8 @@ using ImageManager = Isatronia::Framework::IFResourceManager<Image>;
 
 //void Bitmap::loadImage(const char* fileName)
 //{
-//	int fileHandle;	// the file handle
-//	int index;		// looping index
+//	__int32 fileHandle;	// the file handle
+//	__int32 index;		// looping index
 
 //	std::unique_ptr<UCHAR[]> imageBuffer(nullptr);
 //	OFSTRUCT fileData;
@@ -451,7 +450,7 @@ using ImageManager = Isatronia::Framework::IFResourceManager<Image>;
 //	}// end if
 
 //	// in case of 16 bits
-//	_llseek(fileHandle, -(int) ( mBitMapInfoHeader.biSizeImage ), SEEK_END);
+//	_llseek(fileHandle, -(__int32) ( mBitMapInfoHeader.biSizeImage ), SEEK_END);
 
 //	// now read in the Image
 //	if ( mBitMapInfoHeader.biBitCount == 8 ||
@@ -475,13 +474,13 @@ using ImageManager = Isatronia::Framework::IFResourceManager<Image>;
 
 //		// now read.
 //		_lread(fileHandle, static_cast<LPVOID>( imageBuffer.get() ), mBitMapInfoHeader.biSizeImage);
-//		for ( int y = 0; y < abs(mBitMapInfoHeader.biHeight); ++y )
+//		for ( __int32 y = 0; y < abs(mBitMapInfoHeader.biHeight); ++y )
 //		{
-//			int src_y = mBitMapInfoHeader.biHeight - y - 1;
-//			for ( int x = 0; x < mBitMapInfoHeader.biWidth; ++x )
+//			__int32 src_y = mBitMapInfoHeader.biHeight - y - 1;
+//			for ( __int32 x = 0; x < mBitMapInfoHeader.biWidth; ++x )
 //			{
 //				mImage[y * mBitMapInfoHeader.biWidth + x] =
-//					getRGBAInfoInImageBuffer(imageBuffer.get(), mBitMapInfoHeader, x, src_y);
+//					GetRGBAInfoInImageBuffer(imageBuffer.get(), mBitMapInfoHeader, x, src_y);
 //			}
 //		}
 //	}// end if
@@ -522,15 +521,15 @@ using ImageManager = Isatronia::Framework::IFResourceManager<Image>;
 //	//setImageSize(mBitMapInfoHeader.biBitCount / 8);
 
 //	// Flip the bitmap
-//	int _ylim = mBitMapInfoHeader.biHeight >> 1;
-//	int _width = info().getWidth();
-//	for ( int y = 0; y < _ylim; ++y )
+//	__int32 _ylim = mBitMapInfoHeader.biHeight >> 1;
+//	__int32 _width = info().getWidth();
+//	for ( __int32 y = 0; y < _ylim; ++y )
 //	{
-//		int _yOppo = info().getHeight() - y - 1;
-//		/*memcpy(buffer + y * (int) mBitMapInfoHeader.biHeight,
-//			getImage() + ( (int) mBitMapInfoHeader.biHeight - y ) * mBitMapInfoHeader.biHeight,
+//		__int32 _yOppo = info().getHeight() - y - 1;
+//		/*memcpy(buffer + y * (__int32) mBitMapInfoHeader.biHeight,
+//			getImage() + ( (__int32) mBitMapInfoHeader.biHeight - y ) * mBitMapInfoHeader.biHeight,
 //			mBitMapInfoHeader.biWidth);*/
-//		for ( int x = 0; x < mBitMapInfoHeader.biWidth; ++x )
+//		for ( __int32 x = 0; x < mBitMapInfoHeader.biWidth; ++x )
 //		{
 //			std::swap(mImage[y * _width + x], mImage[_yOppo * _width + x]);
 //			//buffer[getPixelIndex(x, y)] = mBuffer[getPixelIndex(x, abs(getInfo().getHeight() - y - 1))];

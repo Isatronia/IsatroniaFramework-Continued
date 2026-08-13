@@ -18,9 +18,9 @@ class DemoApp : public Backend
 public:
 	explicit DemoApp(HINSTANCE hInstance) : Backend(hInstance) {}
 
-	void Initialize() override;
-	void Update(const Isatronia::Framework::Timer& timer) override;
-	void Draw(const Isatronia::Framework::Timer& timer) override;
+	void initialize() override;
+	void update(const Isatronia::Framework::Timer& timer) override;
+	void draw(const Isatronia::Framework::Timer& timer) override;
 
 private:
 	size_t mCheckerboardId = 0;

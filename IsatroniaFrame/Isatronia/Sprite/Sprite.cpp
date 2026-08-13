@@ -1,4 +1,4 @@
-﻿#include "Sprite.h"
+#include "Sprite.h"
 #include "Utils.h"
 #include "Macro.h"
 #include "../Exceptions/Exception.h"
@@ -9,7 +9,6 @@
 
 namespace Isatronia::Sprite
 {
-	using namespace Isatronia::Exception;
 	using Resource::AnimationManager;
 
 	template<typename T>
@@ -116,7 +115,6 @@ namespace Isatronia::Sprite
 	void Sprite::loadSpriteFromFile(const std::filesystem::path path)
 	{
 		namespace fs = std::filesystem;
-		using namespace Framework;
 		using Isatronia::Rendering::ScaleMode;
 		if ( !fs::exists(path) )
 		{
@@ -134,9 +132,9 @@ namespace Isatronia::Sprite
 			while ( std::getline(file, line) )
 			{
 				// 处理每一行内容
-				auto [key, v] = Isatronia::Framework::splitKeyValue(line);
-				auto keys = Isatronia::Framework::splitString(key, ' ');
-				std::string val = make_string(strip(v));
+				auto [key, v] = Isatronia::Framework::SplitKeyValue(line);
+				auto keys = Isatronia::Framework::SplitString(key, ' ');
+				std::string val = Isatronia::Framework::MakeString(Isatronia::Framework::Strip(v));
 				if ( 1 == keys.size() )
 				{
 					if ( "mode" == key )

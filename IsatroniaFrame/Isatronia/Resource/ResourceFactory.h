@@ -11,10 +11,8 @@ namespace Isatronia::Resource {
 
 
 	// Factory to Create Resource
-	class ResourceFactory {
-	private:
+	struct ResourceFactory {
 		static ResourceFactory* mFactory;
-
 	};
 
 	ResourceFactory* ResourceFactory::mFactory = nullptr;

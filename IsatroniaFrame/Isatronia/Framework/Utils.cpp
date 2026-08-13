@@ -75,11 +75,11 @@ namespace Isatronia::Framework
 		return *this;
 	}
 
-	Isatronia::Resource::RGBAInfo getRGBAInfoInImageBuffer(
+	Isatronia::Resource::RGBAInfo GetRGBAInfoInImageBuffer(
 		const UCHAR* mBuffer,
 		const BITMAPINFOHEADER& mBitMapInfoHeader,
-		int x,
-		int y)
+		__int32 x,
+		__int32 y)
 	{
 		__int32 width = abs(mBitMapInfoHeader.biWidth); // 处理负的biWidth
 		__int32 bytesPerPixel = mBitMapInfoHeader.biBitCount / 8;
@@ -115,16 +115,16 @@ namespace Isatronia::Framework
 		return col;
 	}
 
-	std::pair<std::string_view, std::string_view> splitKeyValue(std::string_view s, const char delimiter)
+	std::pair<std::string_view, std::string_view> SplitKeyValue(std::string_view s, const char delimiter)
 	{
 		const size_t pos = s.find(delimiter);
-		if ( pos != std::string_view::npos )
+		if ( std::string_view::npos != pos )
 		{
 			return { s.substr(0, pos), s.substr(pos + 1) };
 		}
 		return { s, "" };
 	}
-	std::vector<std::string> splitString(std::string_view s, char delimiter)
+	std::vector<std::string> SplitString(std::string_view s, char delimiter)
 	{
 		std::vector<std::string> tokens;
 		size_t start = 0;
@@ -141,7 +141,7 @@ namespace Isatronia::Framework
 		if ( start < s.size() ) tokens.emplace_back(s.substr(start));
 		return tokens;
 	}
-	std::string toLower(const std::string& s)
+	std::string ToLower(const std::string& s)
 	{
 		std::string result;
 		result.reserve(s.size()); // 预分配内存优化
@@ -151,11 +151,11 @@ namespace Isatronia::Framework
 		);
 		return result;
 	}
-	std::string_view strip(std::string_view s, std::string_view delimiters)
+	std::string_view Strip(std::string_view s, std::string_view delimiters)
 	{
 		// Find the first character not in the delimiters set
 		size_t start = s.find_first_not_of(delimiters);
-		if ( start == std::string_view::npos )
+		if ( std::string_view::npos == start )
 			return {}; // String is all delimiters
 
 		// Find the last character not in the delimiters set
@@ -171,8 +171,8 @@ namespace Isatronia::Framework
 			return std::string();
 		}
 
-		int requiredSize = WideCharToMultiByte(codePage, 0, wstr.c_str(), -1, nullptr, 0, nullptr, nullptr);
-		if ( requiredSize == 0 )
+		__int32 requiredSize = WideCharToMultiByte(codePage, 0, wstr.c_str(), -1, nullptr, 0, nullptr, nullptr);
+		if ( 0 == requiredSize )
 		{
 			// Handle error
 			return std::string();

@@ -1,4 +1,4 @@
-﻿#define WIN32_LEAN_AND_MEAN_
+#define WIN32_LEAN_AND_MEAN_
 #include <iostream>
 #include <conio.h>
 #include <Windows.h>
@@ -29,14 +29,14 @@ class TestApp : public Backend
 public:
 
 	explicit TestApp(HINSTANCE hInstance, int Width = 1920, int Height = 1080) :Backend(hInstance) { this->mClientWidth = Width; this->mClientHeight = Height; };
-	virtual LRESULT MsgProc(HWND hwnd, UINT mMessage, WPARAM wParam, LPARAM lParam);
-	virtual void Initialize();
+	virtual LRESULT msgProc(HWND hwnd, UINT mMessage, WPARAM wParam, LPARAM lParam);
+	virtual void initialize();
 	virtual void GlobalInitialization();
-	virtual void Finalize();
+	virtual void finalize();
 private:
-	virtual void LogicTick(const Timer& Timer);
-	virtual void Draw(const Timer& Timer)override;
-	virtual void Update(const Timer& Timer)override;
+	virtual void LogicTick(const Isatronia::Framework::Timer& Timer);
+	virtual void draw(const Isatronia::Framework::Timer& Timer)override;
+	virtual void update(const Isatronia::Framework::Timer& Timer)override;
 
 	inline void logDebugString(std::string&& s) { mDebugStrings.emplace_back(std::move(s)); };
 protected:
@@ -73,18 +73,18 @@ int APIENTRY WinMain(
 	try
 	{
 		// Runtime backend selection (Auto currently resolves to DDraw).
-		const auto backend = RenderingBackend::resolveBackend(
-			RenderingBackend::parseCommandLine(GetCommandLineW()));
+		const auto backend = RenderingBackend::ResolveBackend(
+			RenderingBackend::ParseCommandLine(GetCommandLineW()));
 		if ( backend == Isatronia::Rendering::BackendType::D2D )
 		{
 			TestApp<D2DApp> app(hInstance);
-			app.Initialize();
-			return app.Run();
+			app.initialize();
+			return app.run();
 		}
 
 		TestApp<DDApp> app(hInstance);
-		app.Initialize();
-		return app.Run();
+		app.initialize();
+		return app.run();
 	}
 	catch ( Isatronia::Exception::Exception* e )
 	{
@@ -100,13 +100,13 @@ int APIENTRY WinMain(
 }
 
 template<typename Backend>
-void TestApp<Backend>::LogicTick(const Timer& Timer)
+void TestApp<Backend>::LogicTick(const Isatronia::Framework::Timer& Timer)
 {
 	Stage::getInstance().onPhysics();
 }
 
 template<typename Backend>
-void TestApp<Backend>::Draw(const Timer& Timer)
+void TestApp<Backend>::draw(const Isatronia::Framework::Timer& Timer)
 {
 	using Isatronia::Resource::ImageManager;
 	auto bkg_ptr = ImageManager::get(bkg_id);
@@ -115,19 +115,19 @@ void TestApp<Backend>::Draw(const Timer& Timer)
 }
 
 template<typename Backend>
-void TestApp<Backend>::Update(const Timer& Timer)
+void TestApp<Backend>::update(const Isatronia::Framework::Timer& Timer)
 {
 	// Logic Tick
 	__int64 bgnTime = GetTickCount64();
 	LogicTick(Timer);
 	logDebugString(std::format("Logic Time Used: {}", GetTickCount64() - bgnTime));
 	bgnTime = GetTickCount64();
-	this->mTimer.Sign();
+	this->mTimer.sign();
 
 	// Rendering Tick
 	this->mRenderingContext->beginFrame();
-	Draw(Timer);
-	logDebugString(std::format("FPS:{}", 1000.0f / static_cast<float>( this->mTimer.DeltaTime() )));
+	draw(Timer);
+	logDebugString(std::format("FPS:{}", 1000.0f / static_cast<float>( this->mTimer.deltaTime() )));
 
 	for ( int i = 0; i < mDebugStrings.size(); ++i )
 	{
@@ -151,10 +151,10 @@ template<typename Backend>
 void TestApp<Backend>::GlobalInitialization()
 {
 	this->setFrameRate(1000);
-	Isatronia::Resource::ImageManager::Initialize();
-	Isatronia::Resource::AnimationManager::Initialize();
-	Isatronia::Physics::AABBManager::Initialize();
-	Isatronia::Physics::PA2DManager::Initialize();
+	Isatronia::Resource::ImageManager::initialize();
+	Isatronia::Resource::AnimationManager::initialize();
+	Isatronia::Physics::AABBManager::initialize();
+	Isatronia::Physics::PA2DManager::initialize();
 
 	Isatronia::Resource::ImageManager::setLoader(std::make_unique<Isatronia::Resource::BitmapLoader>());
 	Isatronia::Resource::AnimationManager::setLoader(std::make_unique<Isatronia::Resource::AnimationLoader>());
@@ -172,15 +172,15 @@ void TestApp<Backend>::GlobalInitialization()
 }
 
 template<typename Backend>
-void TestApp<Backend>::Initialize()
+void TestApp<Backend>::initialize()
 {
-	Backend::Initialize();
+	Backend::initialize();
 	GlobalInitialization();
 	return;
 }
 
 template<typename Backend>
-LRESULT TestApp<Backend>::MsgProc(HWND hwnd, UINT mMessage, WPARAM wParam, LPARAM lParam)
+LRESULT TestApp<Backend>::msgProc(HWND hwnd, UINT mMessage, WPARAM wParam, LPARAM lParam)
 {
 	// TODO: 在此处添加实现代码.
 	switch ( mMessage )
@@ -190,12 +190,12 @@ LRESULT TestApp<Backend>::MsgProc(HWND hwnd, UINT mMessage, WPARAM wParam, LPARA
 		{
 			// when the Window is inactive, pause the game.
 			this->mAppPaused = true;
-			this->mTimer.Stop();
+			this->mTimer.stop();
 		}
 		else
 		{
 			this->mAppPaused = false;
-			this->mTimer.Start();
+			this->mTimer.start();
 		}
 		return 0;
 		break;
@@ -223,12 +223,12 @@ LRESULT TestApp<Backend>::MsgProc(HWND hwnd, UINT mMessage, WPARAM wParam, LPARA
 	break;
 	case WM_MOVE:
 	{
-		this->OnResize();
+		this->onResize();
 	}
 	break;
 	case WM_DESTROY:
 		this->stopRendering();
-		Finalize();
+		finalize();
 		PostQuitMessage(0);
 		break;
 	default:
@@ -238,14 +238,14 @@ LRESULT TestApp<Backend>::MsgProc(HWND hwnd, UINT mMessage, WPARAM wParam, LPARA
 }
 
 template<typename Backend>
-void TestApp<Backend>::Finalize()
+void TestApp<Backend>::finalize()
 {
 	Stage::getInstance().finalize();
-	Isatronia::Resource::AnimationManager::Finalize();
-	Isatronia::Resource::ImageManager::Finalize();
+	Isatronia::Resource::AnimationManager::finalize();
+	Isatronia::Resource::ImageManager::finalize();
 
-	Isatronia::Physics::PhysicsActor2DManager::Finalize();
-	Isatronia::Physics::AABBManager::Finalize();
+	Isatronia::Physics::PhysicsActor2DManager::finalize();
+	Isatronia::Physics::AABBManager::finalize();
 	return;
 }
 

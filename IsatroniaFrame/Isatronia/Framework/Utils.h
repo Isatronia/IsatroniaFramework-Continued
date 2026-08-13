@@ -46,21 +46,21 @@ namespace Isatronia::Framework
 		UINT mMessage;
 	};
 
-	Isatronia::Resource::RGBAInfo getRGBAInfoInImageBuffer(
+	Isatronia::Resource::RGBAInfo GetRGBAInfoInImageBuffer(
 		const UCHAR* mBuffer,
 		const BITMAPINFOHEADER& mBitMapInfoHeader,
-		int x,
-		int y);
+		__int32 x,
+		__int32 y);
 
-	std::pair<std::string_view, std::string_view> splitKeyValue(std::string_view s, const char delimiter = '=');
+	std::pair<std::string_view, std::string_view> SplitKeyValue(std::string_view s, const char delimiter = '=');
 
-	std::vector<std::string> splitString(std::string_view s, char delimiter = ',');
+	std::vector<std::string> SplitString(std::string_view s, char delimiter = ',');
 
-	std::string toLower(const std::string& s);
+	std::string ToLower(const std::string& s);
 
-	std::string_view strip(std::string_view s, std::string_view delimiters = " ");
+	std::string_view Strip(std::string_view s, std::string_view delimiters = " ");
 
-	inline std::string make_string(const std::string_view _SV) { return std::string(_SV); };
+	inline std::string MakeString(const std::string_view _SV) { return std::string(_SV); };
 
 #if defined(_WIN32)
 

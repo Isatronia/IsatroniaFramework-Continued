@@ -148,26 +148,26 @@ namespace Isatronia::Physics
 	{
 		auto res = std::array<Framework::obs_ptr<IFAABB2D>, 4>();
 		size_t rid[4];
-		for ( int i = 0; i < 4; ++i )
+		for ( __int32 i = 0; i < 4; ++i )
 		{
 			rid[i] = AABBManager::alloc();
 		}
-		for ( int i = 0; i < 4; ++i )
+		for ( __int32 i = 0; i < 4; ++i )
 		{
 			res[i] = AABBManager::get(rid[i]);
-			if ( i == 0 )
+			if ( 0 == i )
 			{
 				*res[i] = IFAABB2D(mLeftBound, mUpperBound, mMidPoint.x, mMidPoint.y);
 			}
-			if ( i == 1 )
+			if ( 1 == i )
 			{
 				*res[i] = IFAABB2D(mMidPoint.x, mUpperBound, mRightBound, mMidPoint.y);
 			}
-			if ( i == 2 )
+			if ( 2 == i )
 			{
 				*res[i] = IFAABB2D(mLeftBound, mMidPoint.y, mMidPoint.x, mLowerBound);
 			}
-			if ( i == 3 )
+			if ( 3 == i )
 			{
 				*res[i] = IFAABB2D(mMidPoint.x, mMidPoint.y, mRightBound, mLowerBound);
 			}

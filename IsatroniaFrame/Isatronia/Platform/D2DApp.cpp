@@ -18,7 +18,6 @@
 namespace Isatronia::Windows
 {
 	using Isatronia::Resource::RGBAInfo;
-	using namespace Isatronia::Exception;
 	namespace Rendering = Isatronia::Rendering;
 
 	//------------------------------------------------------------------------------
@@ -27,7 +26,7 @@ namespace Isatronia::Windows
 	LRESULT CALLBACK
 		D2DAppMainWndProc(HWND hwnd, UINT mMessage, WPARAM wParam, LPARAM lParam)
 	{
-		return D2DApp::GetApp()->MsgProc(hwnd, mMessage, wParam, lParam);
+		return D2DApp::getApp()->msgProc(hwnd, mMessage, wParam, lParam);
 	}
 
 	//------------------------------------------------------------------------------
@@ -59,31 +58,31 @@ namespace Isatronia::Windows
 	}
 
 	//------------------------------------------------------------------------------
-	// Initialize - entry point called from WinMain
+	// initialize - entry point called from WinMain
 	//------------------------------------------------------------------------------
-	void D2DApp::Initialize()
+	void D2DApp::initialize()
 	{
-		if (!InitMainWindow())
+		if (!initMainWindow())
 		{
 			MessageBoxA(0, "InitWindow Failed.", "", MB_OK);
 			throw std::runtime_error("InitWindow Failed.");
 		}
 
-		if (!InitD2D())
+		if (!initD2D())
 		{
-			MessageBoxA(0, "InitD2D Failed.", "", MB_OK);
-			throw std::runtime_error("InitD2D Failed.");
+			MessageBoxA(0, "initD2D Failed.", "", MB_OK);
+			throw std::runtime_error("initD2D Failed.");
 		}
 
-		OnResize();
+		onResize();
 	}
 
 	//------------------------------------------------------------------------------
-	// InitMainWindow - register & create a window for D2D rendering
+	// initMainWindow - register & create a window for D2D rendering
 	//------------------------------------------------------------------------------
-	bool D2DApp::InitMainWindow()
+	bool D2DApp::initMainWindow()
 	{
-		if (mhAppInst == nullptr)
+		if (nullptr == mhAppInst)
 		{
 			MessageBoxW(0, L"Null instance.", 0, MB_OK);
 			return false;
@@ -113,8 +112,8 @@ namespace Isatronia::Windows
 
 		RECT r = { 0, 0, mClientWidth, mClientHeight };
 		AdjustWindowRect(&r, WS_OVERLAPPEDWINDOW, false);
-		int width  = r.right - r.left;
-		int height = r.bottom - r.top;
+		__int32 width  = r.right - r.left;
+		__int32 height = r.bottom - r.top;
 
 		mhMainWnd = CreateWindowEx(
 			NULL,
@@ -141,9 +140,9 @@ namespace Isatronia::Windows
 	}
 
 	//------------------------------------------------------------------------------
-	// InitD2D - create D2D factory, render target, DWrite factory, WIC factory
+	// initD2D - create D2D factory, render target, DWrite factory, WIC factory
 	//------------------------------------------------------------------------------
-	bool D2DApp::InitD2D()
+	bool D2DApp::initD2D()
 	{
 		HRESULT hr;
 
@@ -230,12 +229,12 @@ namespace Isatronia::Windows
 			return false;
 		}
 
-		return CreateD2DResources();
+		return createD2DResources();
 	}
 
-	bool D2DApp::CreateD2DResources()
+	bool D2DApp::createD2DResources()
 	{
-		if (mD2DFactory == nullptr || mDWriteFactory == nullptr || mRenderTarget == nullptr)
+		if (nullptr == mD2DFactory || nullptr == mDWriteFactory || nullptr == mRenderTarget)
 		{
 			return false;
 		}
@@ -270,9 +269,9 @@ namespace Isatronia::Windows
 	}
 
 	//------------------------------------------------------------------------------
-	// OnResize - resize the D2D render target when the window changes
+	// onResize - resize the D2D render target when the window changes
 	//------------------------------------------------------------------------------
-	void D2DApp::OnResize()
+	void D2DApp::onResize()
 	{
 		if (mRenderTarget)
 		{
@@ -289,7 +288,7 @@ namespace Isatronia::Windows
 	//------------------------------------------------------------------------------
 	// Update - base override, does nothing by default
 	//------------------------------------------------------------------------------
-	void D2DApp::Update(const Timer& Timer)
+	void D2DApp::update(const Framework::Timer& Timer)
 	{
 		// Subclasses override this for per-frame game logic.
 	}
@@ -329,28 +328,28 @@ namespace Isatronia::Windows
 			if (!target.image.isValid() || !target.image->isLoaded())
 				continue;
 
-			ID2D1Bitmap* bitmap = GetOrCreateBitmap(target.image);
+			ID2D1Bitmap* bitmap = getOrCreateBitmap(target.image);
 			if (!bitmap)
 				continue;
 
 			RECT srcRect = target.image->getImageRect();
-			DrawBitmapForMode(bitmap, srcRect, target.destination, target.scaleMode);
+			drawBitmapForMode(bitmap, srcRect, target.destination, target.scaleMode);
 		}
 
-		for (const auto& entry : mDebugTexts)
+		for (const auto& _ENTRY : mDebugTexts)
 		{
-			if (mTextBrush == nullptr || mTextFormat == nullptr)
+		if (nullptr == mTextBrush || nullptr == mTextFormat)
 				break;
 
 			const D2D1_RECT_F textRect = D2D1::RectF(
-				static_cast<float>(entry.x),
-				static_cast<float>(entry.y),
-				static_cast<float>(entry.x) + static_cast<float>(mClientWidth),
-				static_cast<float>(entry.y) + 64.0f
+				static_cast<float>(_ENTRY.x),
+				static_cast<float>(_ENTRY.y),
+				static_cast<float>(_ENTRY.x) + static_cast<float>(mClientWidth),
+				static_cast<float>(_ENTRY.y) + 64.0f
 			);
 			mRenderTarget->DrawText(
-				entry.text.c_str(),
-				static_cast<UINT32>(entry.text.size()),
+				_ENTRY.text.c_str(),
+				static_cast<UINT32>(_ENTRY.text.size()),
 				mTextFormat,
 				textRect,
 				mTextBrush,
@@ -363,7 +362,7 @@ namespace Isatronia::Windows
 		HRESULT hr = mRenderTarget->EndDraw();
 
 		// If the render target was lost (e.g. alt-tab, mode switch), recreate it
-		if (hr == D2DERR_RECREATE_TARGET)
+		if (D2DERR_RECREATE_TARGET == hr)
 		{
 			ReleaseCOM(mTextFormat);
 			ReleaseCOM(mTextBrush);
@@ -386,12 +385,12 @@ namespace Isatronia::Windows
 					)
 				);
 			mD2DFactory->CreateHwndRenderTarget(&rtProps, &hwndProps, &mRenderTarget);
-			CreateD2DResources();
+			createD2DResources();
 			mStopFlag.store(false);
 		}
 	}
 
-	void D2DApp::drawDebugText(int x, int y, const std::wstring& text)
+	void D2DApp::drawDebugText(__int32 x, __int32 y, const std::wstring& text)
 	{
 		mDebugTexts.push_back({ x, y, text });
 	}
@@ -426,11 +425,11 @@ namespace Isatronia::Windows
 	}
 
 	//------------------------------------------------------------------------------
-	// GetOrCreateBitmap - convert engine Image to a cached ID2D1Bitmap
+	// getOrCreateBitmap - convert engine Image to a cached ID2D1Bitmap
 	//------------------------------------------------------------------------------
-	ID2D1Bitmap* D2DApp::GetOrCreateBitmap(const Framework::ObserverPtr<Image>& image)
+	ID2D1Bitmap* D2DApp::getOrCreateBitmap(const Framework::ObserverPtr<Image>& image)
 	{
-		if (image.get() == nullptr || !image->isLoaded() || !mRenderTarget)
+		if (nullptr == image.get() || !image->isLoaded() || !mRenderTarget)
 			return nullptr;
 
 		size_t imageId = image->getId();
@@ -443,11 +442,11 @@ namespace Isatronia::Windows
 		}
 
 		// Gather image info
-		const auto& imgInfo = image->getImageInfo();
+		const Isatronia::Resource::ImageInfo& imgInfo = image->getImageInfo();
 		UINT32 width  = static_cast<UINT32>(imgInfo.getWidth());
 		UINT32 height = static_cast<UINT32>(imgInfo.getHeight());
 
-		if (width == 0 || height == 0)
+		if (0 == width || 0 == height)
 			return nullptr;
 
 		const auto& pixels = image->getImage();
@@ -486,9 +485,9 @@ namespace Isatronia::Windows
 	}
 
 	//------------------------------------------------------------------------------
-	// DrawBitmapForMode - render a bitmap with the specified plot mode
+	// drawBitmapForMode - render a bitmap with the specified plot mode
 	//------------------------------------------------------------------------------
-	void D2DApp::DrawBitmapForMode(
+	void D2DApp::drawBitmapForMode(
 		ID2D1Bitmap* bitmap,
 		const RECT& srcRect,
 		const RECT& dstRect,

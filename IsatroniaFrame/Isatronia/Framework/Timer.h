@@ -13,17 +13,17 @@ namespace Isatronia::Framework
 	public:
 		// ine seconds
 		Timer();
-		__int64	TotalTIme();
-		__int64 DeltaTime();
+		__int64	totalTime();
+		__int64 deltaTime();
 
-		void Reset();	//call before msg loop
-		void Start();	//call when unpaused
-		void Stop();	// call When paused
-		void Sign();	// set a Sign and use to calculate delta time.
-		void FrameBegin();	// call when a frame is begin calculate.
+		void reset();	//call before msg loop
+		void start();	//call when unpaused
+		void stop();	// call When paused
+		void sign();	// set a Sign and use to calculate delta time.
+		void frameBegin();	// call when a frame is begin calculate.
 	private:
 		__int64 mSecondPerCount = 0;
-		__int64 mDeltaTime = 0;
+		__int64 mdeltaTime = 0;
 
 		__int64 mBaseTime;			// the Time when the Timer been setted up
 		__int64 mPausedTime = 0;	// the Time while the Timer is paused

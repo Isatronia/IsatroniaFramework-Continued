@@ -46,8 +46,8 @@ namespace Isatronia::Rendering {
 	/// A platform-neutral debug text overlay entry.
 	struct DebugText2D
 	{
-		int x = 0;
-		int y = 0;
+		__int32 x = 0;
+		__int32 y = 0;
 		std::wstring text;
 	};
 

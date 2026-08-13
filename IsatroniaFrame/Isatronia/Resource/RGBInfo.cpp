@@ -77,14 +77,14 @@ namespace Isatronia::Resource {
 	}
 
 	bool RGBAInfo::operator==(const RGBAInfo& RGBA) {
-		if (r == RGBA.r && g == RGBA.g && b == RGBA.b && a == RGBA.a) {
+		if (RGBA.r == r && RGBA.g == g && RGBA.b == b && RGBA.a == a) {
 			return true;
 		}
 		return false;
 	}
 
 	bool RGBAInfo::operator==(const RGBInfo& RGB) {
-		if (r == RGB.r && g == RGB.g && b == RGB.b && a == 0xff) {
+		if (RGB.r == r && RGB.g == g && RGB.b == b && 0xff == a) {
 			return true;
 		}
 		return false;

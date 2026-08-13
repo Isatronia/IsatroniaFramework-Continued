@@ -21,6 +21,7 @@ namespace Isatronia::Physics::Detectors
 
 	class NarrowPhaseDetectorInterface2D
 	{
+	public:
 		virtual ~NarrowPhaseDetectorInterface2D() = 0;
 
 		virtual void collisionDetect(const Framework::ObserverPtr<PhysicsActor2D>, std::vector<Framework::ObserverPtr<PhysicsActor2D>>) = 0;

@@ -30,7 +30,6 @@
 
 namespace Isatronia::Windows
 {
-	using namespace Isatronia::Exception;
 	using Isatronia::Resource::Image;
 	using Isatronia::Resource::RGBInfo;
 	using Isatronia::Resource::RGBAInfo;
@@ -55,7 +54,7 @@ namespace Isatronia::Windows
 		}
 
 		void present() override { startRendering(); }
-		void drawDebugText(int x, int y, const std::wstring& text) override;
+		void drawDebugText(__int32 x, __int32 y, const std::wstring& text) override;
 
 		void* nativeWindowHandle() const override { return mhMainWnd; }
 
@@ -75,13 +74,13 @@ namespace Isatronia::Windows
 		//------------------------------------------------------------------------------
 		// Direct2D initialization
 		//------------------------------------------------------------------------------
-		bool InitD2D();
-		bool CreateD2DResources();
+		bool initD2D();
+		bool createD2DResources();
 
 		//------------------------------------------------------------------------------
 		// Rendering pipeline
 		//------------------------------------------------------------------------------
-		virtual void Update(const Timer& Timer) override;
+		virtual void update(const Framework::Timer& Timer) override;
 
 		/// Process the render queue: begin D2D draw, render all targets, end + present
 		void startRendering();
@@ -90,10 +89,10 @@ namespace Isatronia::Windows
 		void stopRendering();
 
 		/// Convert an engine Image to/from a cached D2D bitmap
-		ID2D1Bitmap* GetOrCreateBitmap(const Framework::ObserverPtr<Image>& image);
+		ID2D1Bitmap* getOrCreateBitmap(const Framework::ObserverPtr<Image>& image);
 
 		/// Draw a bitmap onto the render target according to the chosen plot mode
-		void DrawBitmapForMode(
+		void drawBitmapForMode(
 			ID2D1Bitmap* bitmap,
 			const RECT& srcRect,
 			const RECT& dstRect,
@@ -103,9 +102,9 @@ namespace Isatronia::Windows
 		//------------------------------------------------------------------------------
 		// App overrides
 		//------------------------------------------------------------------------------
-		virtual void OnResize() override;
-		virtual void Initialize() override;
-		virtual bool InitMainWindow() override;
+		virtual void onResize() override;
+		virtual void initialize() override;
+		virtual bool initMainWindow() override;
 
 	public:
 		/// Push a rendering target onto the draw queue (thread-safe)

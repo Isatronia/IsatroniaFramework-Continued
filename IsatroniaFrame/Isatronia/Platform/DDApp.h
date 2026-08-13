@@ -1,4 +1,4 @@
-﻿//--------------------------------------------------------------------------------------
+//--------------------------------------------------------------------------------------
 // File: DDApp.h
 //
 // Copyright (c) Ishgrina. All rights reserved.
@@ -24,7 +24,6 @@
 
 namespace Isatronia::Windows
 {
-	using namespace Isatronia::Exception;
 	using Isatronia::Resource::Image;
 	using Isatronia::Resource::RGBInfo;
 
@@ -50,7 +49,7 @@ namespace Isatronia::Windows
 		void beginFrame() override;
 		void present() override { startRendering(); }
 		void endFrame() override;
-		void drawDebugText(int x, int y, const std::wstring& text) override;
+		void drawDebugText(__int32 x, __int32 y, const std::wstring& text) override;
 
 		void* nativeWindowHandle() const override { return mhMainWnd; }
 
@@ -60,43 +59,43 @@ namespace Isatronia::Windows
 		}
 
 	protected:
-		bool InitDDraw();
-		void InitializeDrawStrategies();
+		bool initDDraw();
+		void initializeDrawStrategies();
 
-		virtual void Update(const Timer& Timer);
+		virtual void update(const Framework::Timer& Timer);
 		// Attach a Clipper to the BackBufferSurface, using mClipperRECTQue
-		virtual LPDIRECTDRAWCLIPPER DDrawAttachClipper();
+		virtual LPDIRECTDRAWCLIPPER ddrawAttachClipper();
 
-		void PlotPixel(DDSURFACEDESC2& ddsd, int x, int y, int r, int g = -1, int b = -1, int a = 0);
+		void plotPixel(DDSURFACEDESC2& ddsd, __int32 x, __int32 y, __int32 r, __int32 g = -1, __int32 b = -1, __int32 a = 0);
 
-		RGBInfo GetPixelRGB(int x, int y) const;
-		bool CreatSwapChain();
+		RGBInfo getPixelRGB(__int32 x, __int32 y) const;
+		bool createSwapChain();
 
-		DDSURFACEDESC2 GetDDSD() { return mDDSD; };
+		DDSURFACEDESC2 getDDSD() { return mDDSD; };
 
 		void renderTargetWithTiling(const Isatronia::Rendering::RenderCommand2D& target);
 		void startRendering();
 		void stopRendering();
 
 		//override:
-		virtual void OnResize()override;
-		virtual void Initialize()override;
-		virtual bool InitMainWindow()override;
+		virtual void onResize()override;
+		virtual void initialize()override;
+		virtual bool initMainWindow()override;
 	public:
 		void submitRenderTask(Isatronia::Rendering::RenderCommand2D&&);
 	private:
-		// WARNING - Must Run in Draw func!!!!
-		int DrawImageToDDSurface(Image& ubmp, DDSURFACEDESC2 ddsd, const RECT SrcRect, const RECT DestRect, Isatronia::Rendering::ScaleMode drawMode);
+		// WARNING - Must run in Draw func!!!!
+		__int32 drawImageToDDSurface(Image& ubmp, DDSURFACEDESC2 ddsd, const RECT SrcRect, const RECT DestRect, Isatronia::Rendering::ScaleMode drawMode);
 
 	protected:
-		using CoordCalculator = std::function<std::pair<int, int>(
-			int dstX, int dstY,
+		using CoordCalculator = std::function<std::pair<__int32, __int32>(
+			__int32 dstX, __int32 dstY,
 			const RECT& srcRect, const RECT& dstRect
 		)>;
 
 		bool mFullScreenState;
-		int mCurBackBuffer;
-		static const int SwapChainBufferCount = 2;
+		__int32 mCurBackBuffer;
+		static const __int32 SwapChainBufferCount = 2;
 		// Pointer to Direct Draw 7
 		LPDIRECTDRAW7 mDD7;
 		// Pointer to DD Surface, primary and backbuffer
@@ -110,7 +109,7 @@ namespace Isatronia::Windows
 		DDPIXELFORMAT	mDDPF;
 
 		// always save depth of Surface to make sure u r using the right fn. to paint.
-		int mSurfaceBPP;
+		__int32 mSurfaceBPP;
 		bool mFrameLocked;
 
 		std::queue<RECT> mClipperRECTQue;
@@ -125,10 +124,10 @@ namespace Isatronia::Windows
 		std::atomic<bool> mStopFlag{ false };
 	};
 
-	static std::pair<int, int> FixedModeCalculator(int dstX, int dstY,
+	static std::pair<__int32, __int32> FixedModeCalculator(__int32 dstX, __int32 dstY,
 		const RECT& srcRect, const RECT& dstRect);
-	static std::pair<int, int> StretchModeCalculator(int dstX, int dstY,
+	static std::pair<__int32, __int32> StretchModeCalculator(__int32 dstX, __int32 dstY,
 		const RECT& srcRect, const RECT& dstRect);
-	static std::pair<int, int> RepeatModeCalculator(int dstX, int dstY,
+	static std::pair<__int32, __int32> RepeatModeCalculator(__int32 dstX, __int32 dstY,
 		const RECT& srcRect, const RECT& dstRect);
 }

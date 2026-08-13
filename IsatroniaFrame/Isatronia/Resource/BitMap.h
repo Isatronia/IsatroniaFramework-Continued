@@ -68,7 +68,7 @@ namespace Isatronia::Resource
 		__int32 getPixelIndex(unsigned __int32 x, unsigned __int32 y);
 	};*/
 
-//LPDIRECTDRAWSURFACE7 Bitmap::CreatDDSurface(int Height, int Width, int mem_flags)
+//LPDIRECTDRAWSURFACE7 Bitmap::CreatDDSurface(__int32 Height, __int32 Width, __int32 mem_flags)
 //{
 //	DDSURFACEDESC2 ddsd;
 //	LPDIRECTDRAWSURFACE7 lpdds7;

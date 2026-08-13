@@ -15,14 +15,14 @@
 namespace Isatronia::Windows::RenderingBackend
 {
 	/// Parse a single backend name (case-insensitive).
-	Isatronia::Rendering::BackendType parseBackendType(const std::wstring& value);
+	Isatronia::Rendering::BackendType ParseBackendType(const std::wstring& value);
 
 	/// Find --backend=... or /backend=... on the command line.
-	Isatronia::Rendering::BackendType parseCommandLine(const wchar_t* cmdLine);
+	Isatronia::Rendering::BackendType ParseCommandLine(const wchar_t* cmdLine);
 
 	/// Resolve the effective backend; Auto currently falls back to DDraw.
-	Isatronia::Rendering::BackendType resolveBackend(Isatronia::Rendering::BackendType requested);
+	Isatronia::Rendering::BackendType ResolveBackend(Isatronia::Rendering::BackendType requested);
 
 	/// Human-readable backend name.
-	const wchar_t* backendName(Isatronia::Rendering::BackendType type);
+	const wchar_t* BackendName(Isatronia::Rendering::BackendType type);
 }

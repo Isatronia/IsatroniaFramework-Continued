@@ -1,4 +1,4 @@
-﻿//--------------------------------------------------------------------------------------
+//--------------------------------------------------------------------------------------
 // File: App.cpp
 //
 // Copyright (c) Ishgrina. All rights reserved.
@@ -10,14 +10,12 @@
 
 namespace Isatronia::Windows
 {
-	using namespace Exception;
-
 	LRESULT CALLBACK
 		AppMainWndProc(HWND hwnd, UINT mMessage, WPARAM wParam, LPARAM lParam)
 	{
 		// Forward hwnd on because we can get messages (e.g., WM_CREATE)
 		// before CreateWindow returns, and thus before mhMainWnd is valid.
-		return App::GetApp()->MsgProc(hwnd, mMessage, wParam, lParam);
+		return App::getApp()->msgProc(hwnd, mMessage, wParam, lParam);
 	}
 
 	App* App::mApp = nullptr;
@@ -37,10 +35,10 @@ namespace Isatronia::Windows
 		mClientWidth = CLIENT_WIDTH;
 		mClientHeight = CLIENT_HEIGHT;
 		mClientBPP = CLIENT_BPP;
-		mFrameGap = static_cast<int>( 1000 / CLIENT_FRAMERATE );
+		mFrameGap = static_cast<__int32>( 1000 / CLIENT_FRAMERATE );
 		mSmokeTest = false;
 		mRenderingContext = nullptr;
-		assert(mApp == nullptr);
+		assert(nullptr == mApp);
 		mApp = this;
 		return;
 	}
@@ -50,7 +48,7 @@ namespace Isatronia::Windows
 		return;
 	}
 
-	LRESULT App::MsgProc(HWND hwnd, UINT mMessage, WPARAM wParam, LPARAM lParam)
+	LRESULT App::msgProc(HWND hwnd, UINT mMessage, WPARAM wParam, LPARAM lParam)
 	{
 		// TODO: 在此处添加实现代码.
 		switch ( mMessage )
@@ -60,12 +58,12 @@ namespace Isatronia::Windows
 			{
 				// when the Window is inactive, pause the game.
 				mAppPaused = true;
-				mTimer.Stop();
+				mTimer.stop();
 			}
 			else
 			{
 				mAppPaused = false;
-				mTimer.Start();
+				mTimer.start();
 			}
 			return 0;
 			break;
@@ -96,7 +94,7 @@ namespace Isatronia::Windows
 		break;
 		case WM_MOVE:
 		{
-			OnResize();
+			onResize();
 		}
 		break;
 		case WM_DESTROY:
@@ -108,7 +106,7 @@ namespace Isatronia::Windows
 		return 0;
 	}
 
-	App* App::GetApp()
+	App* App::getApp()
 	{
 		// TODO: 在此处添加实现代码.
 		return mApp;
@@ -137,13 +135,13 @@ namespace Isatronia::Windows
 		mSmokeTest = enabled;
 	}
 
-	int App::Run()
+	__int32 App::run()
 	{
 		// TODO: 在此处添加实现代码.
 		MSG mMessage = { 0 };
 		bool frameRendered = false;
 
-		mTimer.Reset();
+		mTimer.reset();
 
 		ULONGLONG t1 = GetTickCount64(), t2 = GetTickCount64();
 
@@ -163,7 +161,7 @@ namespace Isatronia::Windows
 				{
 					if ( !mAppPaused )
 					{
-						Update(mTimer);
+						update(mTimer);
 						frameRendered = true;
 					}
 					else
@@ -184,55 +182,55 @@ namespace Isatronia::Windows
 		return 0;
 	}
 
-	void App::Initialize()
+	void App::initialize()
 	{
-		if ( !InitMainWindow() )
+		if ( !initMainWindow() )
 		{
 			MessageBoxA(0, "InitWindow Failed.", "", MB_OK);
 			throw( std::runtime_error("InitWindow Failed.") );
 			return;
 		}
-		OnResize();
+		onResize();
 
 		return;
 	}
 
-	void App::OnResize()
+	void App::onResize()
 	{
-		if ( mhMainWnd != nullptr )
+		if ( nullptr != mhMainWnd )
 		{
 			GetWindowRect(mhMainWnd, &mClientRect);
 		}
 		return;
 	}
 
-	void App::Update(const Timer& Timer)
+	void App::update(const Framework::Timer& Timer)
 	{
 
 	}
 
-	//void App::Draw(const UvcTimer& Timer)
+	//void App::draw(const UvcTimer& Timer)
 	//{
 	//	// TODO: 在此处添加实现代码.
 	//}
 
 
 
-	void App::setFrameRate(int framerate)
+	void App::setFrameRate(__int32 framerate)
 	{
-		mFrameGap = static_cast<int>( 1000 / framerate );
+		mFrameGap = static_cast<__int32>( 1000 / framerate );
 	}
 
-	int App::getFrameRate()
+	__int32 App::getFrameRate()
 	{
-		return static_cast<int>( 1000 / mFrameGap );
+		return static_cast<__int32>( 1000 / mFrameGap );
 	}
 
-	bool App::InitMainWindow()
+	bool App::initMainWindow()
 	{
 		// TODO: 在此处添加实现代码.
 		WNDCLASSEX wc;
-		if ( mhAppInst == nullptr )
+		if ( nullptr == mhAppInst )
 		{
 			MessageBoxW(0, L"Null instance.", 0, MB_OK);
 			return false;
@@ -262,8 +260,8 @@ namespace Isatronia::Windows
 
 		RECT r = { 0,0,mClientWidth, mClientHeight };
 		AdjustWindowRect(&r, WS_OVERLAPPEDWINDOW, false);
-		int width = r.right - r.left;
-		int height = r.bottom - r.top;
+		__int32 width = r.right - r.left;
+		__int32 height = r.bottom - r.top;
 
 		if ( !( mhMainWnd = CreateWindowEx(
 
@@ -291,13 +289,13 @@ namespace Isatronia::Windows
 		return true;
 	}
 
-	bool App::CreatCommandObjects()
+	bool App::createCommandObjects()
 	{
 		// TODO: 在此处添加实现代码.
 		return true;
 	}
 
-	void App::FlushCommandQueue()
+	void App::flushCommandQueue()
 	{
 		// TODO: 在此处添加实现代码.
 	}

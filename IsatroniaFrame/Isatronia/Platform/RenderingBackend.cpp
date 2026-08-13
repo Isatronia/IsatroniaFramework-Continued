@@ -15,27 +15,27 @@ namespace Isatronia::Windows::RenderingBackend
 	{
 		std::wstring Lowercase(std::wstring value)
 		{
-			for (auto& ch : value)
+			for (auto& _CH : value)
 			{
-				ch = static_cast<wchar_t>(std::towlower(ch));
+				_CH = static_cast<wchar_t>(std::towlower(_CH));
 			}
 			return value;
 		}
 	}
 
-	Isatronia::Rendering::BackendType parseBackendType(const std::wstring& value)
+	Isatronia::Rendering::BackendType ParseBackendType(const std::wstring& value)
 	{
 		const std::wstring name = Lowercase(value);
-		if (name == L"ddraw") return Isatronia::Rendering::BackendType::DDraw;
-		if (name == L"d2d") return Isatronia::Rendering::BackendType::D2D;
-		if (name == L"d3d12") return Isatronia::Rendering::BackendType::D3D12;
-		if (name == L"opengl" || name == L"gl") return Isatronia::Rendering::BackendType::OpenGL;
+		if (L"ddraw" == name) return Isatronia::Rendering::BackendType::DDraw;
+		if (L"d2d" == name) return Isatronia::Rendering::BackendType::D2D;
+		if (L"d3d12" == name) return Isatronia::Rendering::BackendType::D3D12;
+		if (L"opengl" == name || L"gl" == name) return Isatronia::Rendering::BackendType::OpenGL;
 		return Isatronia::Rendering::BackendType::Auto;
 	}
 
-	Isatronia::Rendering::BackendType parseCommandLine(const wchar_t* cmdLine)
+	Isatronia::Rendering::BackendType ParseCommandLine(const wchar_t* cmdLine)
 	{
-		if (cmdLine == nullptr)
+		if (nullptr == cmdLine)
 		{
 			return Isatronia::Rendering::BackendType::Auto;
 		}
@@ -45,11 +45,11 @@ namespace Isatronia::Windows::RenderingBackend
 		constexpr std::wstring_view ShortPrefix = L"/backend=";
 
 		size_t start = std::wstring_view::npos;
-		if (const auto pos = line.find(LongPrefix); pos != std::wstring_view::npos)
+		if (const size_t pos = line.find(LongPrefix); pos != std::wstring_view::npos)
 		{
 			start = pos + LongPrefix.size();
 		}
-		else if (const auto pos = line.find(ShortPrefix); pos != std::wstring_view::npos)
+		else if (const size_t pos = line.find(ShortPrefix); pos != std::wstring_view::npos)
 		{
 			start = pos + ShortPrefix.size();
 		}
@@ -61,10 +61,10 @@ namespace Isatronia::Windows::RenderingBackend
 
 		const size_t end = line.find(L' ', start);
 		const size_t length = (end == std::wstring_view::npos) ? line.size() - start : end - start;
-		return parseBackendType(std::wstring(line.substr(start, length)));
+		return ParseBackendType(std::wstring(line.substr(start, length)));
 	}
 
-	Isatronia::Rendering::BackendType resolveBackend(Isatronia::Rendering::BackendType requested)
+	Isatronia::Rendering::BackendType ResolveBackend(Isatronia::Rendering::BackendType requested)
 	{
 		switch (requested)
 		{
@@ -78,7 +78,7 @@ namespace Isatronia::Windows::RenderingBackend
 		}
 	}
 
-	const wchar_t* backendName(Isatronia::Rendering::BackendType type)
+	const wchar_t* BackendName(Isatronia::Rendering::BackendType type)
 	{
 		switch (type)
 		{

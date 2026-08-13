@@ -16,8 +16,8 @@ int APIENTRY WinMain(
 	using namespace Isatronia::Windows;
 	using Isatronia::Rendering::BackendType;
 
-	const BackendType backend = RenderingBackend::resolveBackend(
-		RenderingBackend::parseCommandLine(GetCommandLineW()));
+	const BackendType backend = RenderingBackend::ResolveBackend(
+		RenderingBackend::ParseCommandLine(GetCommandLineW()));
 	const bool smokeTest = wcsstr(GetCommandLineW(), L"--smoke-test") != nullptr;
 
 	try
@@ -26,14 +26,14 @@ int APIENTRY WinMain(
 		{
 			DemoApp<D2DApp> app(hInstance);
 			app.setSmokeTest(smokeTest);
-			app.Initialize();
-			return app.Run();
+			app.initialize();
+			return app.run();
 		}
 
 		DemoApp<DDApp> app(hInstance);
 		app.setSmokeTest(smokeTest);
-		app.Initialize();
-		return app.Run();
+		app.initialize();
+		return app.run();
 	}
 	catch ( ... )
 	{

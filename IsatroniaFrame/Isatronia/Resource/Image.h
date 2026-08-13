@@ -31,7 +31,7 @@ namespace Isatronia::Resource
 		virtual void [[deprecated("Image should load through ImageLoader")]] loadImage(const char* fileName);
 		// load image from file.
 		virtual void unloadImage();
-		virtual RGBAInfo& getPixelRGBA(int x, int y);
+		virtual RGBAInfo& getPixelRGBA(__int32 x, __int32 y);
 
 		// public getters
 	public:
@@ -41,7 +41,7 @@ namespace Isatronia::Resource
 		const std::vector<RGBAInfo>& getImage() const;
 		bool isLoaded();
 		const RECT getImageRect();
-		const RECT getTargetRect(int x, int y);
+		const RECT getTargetRect(__int32 x, __int32 y);
 
 		void [[deprecated("Set Image will broke down img pass in, use std::move.")]] setImage(ImageInfo* info, std::vector<RGBAInfo>& img);
 		void setImage(ImageInfo* info, std::vector<RGBAInfo>&& img);

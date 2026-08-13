@@ -12,20 +12,19 @@
 #include <Windows.h>
 
 namespace Isatronia::I18N {
-	using namespace std;
 
 	enum class DisplayLanguage {
 		English,
 		Chinese_Simplified,
 	};
 
-	wstring CheckLocal();
+	std::wstring CheckLocal();
 
 	class LanguageConfig {
-	private:
-		wstring mLanguageLocal;
 	public:
-		void setLanguageLocal(wstring LanguageLocal);
+		void setLanguageLocal(std::wstring LanguageLocal);
+	private:
+		std::wstring mLanguageLocal;
 	};
 
 	class CoreDict

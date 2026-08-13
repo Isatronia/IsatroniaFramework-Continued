@@ -15,7 +15,7 @@ namespace Isatronia::I18N
 	{
 		LCID lcid = GetThreadLocale();
 		wchar_t name[LOCALE_NAME_MAX_LENGTH];
-		if ( LCIDToLocaleName(lcid, name, LOCALE_NAME_MAX_LENGTH, NULL) == 0 )
+		if ( 0 == LCIDToLocaleName(lcid, name, LOCALE_NAME_MAX_LENGTH, NULL) )
 		{
 			throw std::runtime_error("Locale language detect failed, English is set as default.");
 		}
@@ -35,7 +35,7 @@ namespace Isatronia::I18N
 
 	CoreDict::CoreDict()
 	{
-		if ( CoreDict::mDict.size() == 0 )
+		if ( 0 == CoreDict::mDict.size() )
 		{
 			CoreDict::mDict = std::map<std::wstring, std::wstring>();
 		}

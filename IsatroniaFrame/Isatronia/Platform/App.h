@@ -1,4 +1,4 @@
-﻿//--------------------------------------------------------------------------------------
+//--------------------------------------------------------------------------------------
 // File: App.h
 //
 // Copyright (c) Ishgrina. All rights reserved.
@@ -24,12 +24,8 @@
 #define CLIENT_FRAMERATE	60
 #define WINDOW_CAPTION		L"Isatronia Application"
 
-using namespace Isatronia::Exception;
-
 // Here is Class definiation
 namespace Isatronia::Windows {
-	using namespace Isatronia::Framework;
-
 	using KeyDownEventRecall = std::function<void(WPARAM, LPARAM)>;
 
 	class App
@@ -46,19 +42,19 @@ namespace Isatronia::Windows {
 		bool		mMaximized;
 		bool		mResizeing;
 
-		Timer mTimer;
+		Framework::Timer mTimer;
 
 		RECT	mClientRect;
 
 		std::wstring mMainWndCaption;
-		int mClientWidth;
-		int mClientHeight;
-		int mClientBPP;
-		int mFrameGap;
+		__int32 mClientWidth;
+		__int32 mClientHeight;
+		__int32 mClientBPP;
+		__int32 mFrameGap;
 		bool mSmokeTest;
 
 		//------------------------------------------------------------------------------
-		// Abstract rendering context (set by subclass in Initialize)
+		// Abstract rendering context (set by subclass in initialize)
 		//------------------------------------------------------------------------------
 		Isatronia::Rendering::IRenderingContext* mRenderingContext;
 
@@ -72,35 +68,35 @@ namespace Isatronia::Windows {
 
 	public:
 		// get pointer 2 this App class
-		static App* GetApp();
+		static App* getApp();
 		// get this app's instance
 		HINSTANCE			getAppInst();
 		HWND				getMainWnd();
 		float				getAspectRatio();
 		void				setSmokeTest(bool enabled);
 
-		int Run();
+		__int32 run();
 
-		virtual void	Initialize();
-		virtual LRESULT MsgProc(HWND hwnd, UINT mMessage, WPARAM wParam, LPARAM lParam);
+		virtual void	initialize();
+		virtual LRESULT msgProc(HWND hwnd, UINT mMessage, WPARAM wParam, LPARAM lParam);
 
 	protected:
 
-		void setFrameRate(int framerate);
-		int getFrameRate();
+		void setFrameRate(__int32 framerate);
+		__int32 getFrameRate();
 
-		virtual bool InitMainWindow();
-		bool CreatCommandObjects();
-		void FlushCommandQueue();
+		virtual bool initMainWindow();
+		bool createCommandObjects();
+		void flushCommandQueue();
 
 		// Three func about window
-		virtual void OnResize();
-		virtual void Update(const Timer& Timer);
-		virtual void Draw(const Timer& Timer) = 0;
+		virtual void onResize();
+		virtual void update(const Framework::Timer& Timer);
+		virtual void draw(const Framework::Timer& Timer) = 0;
 
 		// to be override for handling mouse input.
-		virtual void OnMouseDown(WPARAM btnState, int x, int y) { return; };
-		virtual void OnMouseUp(WPARAM btnState, int x, int y) { return; };
-		virtual void OnMouseMove(WPARAM btnState, int x, int y) { return; };
+		virtual void onMouseDown(WPARAM btnState, __int32 x, __int32 y) { return; };
+		virtual void onMouseUp(WPARAM btnState, __int32 x, __int32 y) { return; };
+		virtual void onMouseMove(WPARAM btnState, __int32 x, __int32 y) { return; };
 	};
 }
