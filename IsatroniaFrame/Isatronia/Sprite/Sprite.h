@@ -1,8 +1,10 @@
+﻿#pragma once
 #include <iostream>
 #include <map>
-
-#include "../Resource/Animation.h"
-#include "../Resource/Image.h"
+#include "IFMemory.h"
+#include "../Rendering/RenderTypes.h"
+#include "Animation.h"
+#include "Image.h"
 
 namespace Isatronia::Sprite
 {
@@ -30,36 +32,41 @@ namespace Isatronia::Sprite
 		beforeDestroy,
 	};
 
-	class Destroyable
-	{
-	private:
-		__int64 mHealth;
-
-	public:
-		__int64 getHealth();
-		void setHealth(__int64 Health);
-	};
-
 	class Sprite
 	{
-	private:
-		std::map<string, Animation*> mAnimList;
-		FacingDirection mFacing;
-		RECT* mHitBox;
-		POINT* mPosition;
-		SpriteState mState;
-		POINT* mVelocity;
-		std::string mAnimationIndex;
+		//------------------------------------------------------------------------------
+		// Methods
+		//------------------------------------------------------------------------------
 	public:
+		Sprite();
 		Sprite(const std::string& path);
 		Sprite(Sprite& _S) = delete;
 		Sprite(Sprite&& _S) noexcept;
 		~Sprite();
 
-		const Image* const getRenderingTarget();
+		void operator=(Sprite&&) noexcept;
 
-		void setAnimClip(std::string& state);
+		Framework::ObserverPtr<Image> getRenderingTarget();
+
+		void setRenderingMode(Isatronia::Rendering::ScaleMode);
+		Isatronia::Rendering::ScaleMode getRenderingMode();
+
+		void setCurrentAnimClip(std::string);
+		void finalize();
+		void loadSpriteFromFile(const std::filesystem::path path);
+
+		Framework::ObserverPtr<Animation> inline getAnimObsPtr(string& _I) { return Resource::AnimationManager::get(mAnimList[_I]); }
+		//------------------------------------------------------------------------------
+		// Member
+		//------------------------------------------------------------------------------
 	private:
-		void loadSpriteFromFile(const std::string& path);
+		Isatronia::Rendering::ScaleMode mPlotMode;
+		std::unordered_map<string, size_t> mAnimList;
+		SpriteState mState;
+		std::string mAnimationIndex;
 	};
+
+	//------------------------------------------------------------------------------
+	// helping functions
+	//------------------------------------------------------------------------------
 }

@@ -1,52 +1,52 @@
 #include "Sprite.h"
-#include "Exception.h"
-#include "RuntimeException.h"
+#include "Utils.h"
+#include "Macro.h"
+#include "../Exceptions/Exception.h"
+
+#include <errors.h>
+#include <exception>
+#include <fstream>
 
 namespace Isatronia::Sprite
 {
-	using namespace Isatronia::Exception;
+	using Resource::AnimationManager;
 
-	__int64 Destroyable::getHealth()
+	template<typename T>
+	inline void _SWAP_AND_RELEASE(T*& _Source, T*& _Target)
 	{
-		return mHealth;
+		if ( _Target )
+		{
+			if ( _Source )
+				delete _Source;
+			_Source = _Target;
+			_Target = nullptr;
+		}
+		return;
 	}
 
-	void Destroyable::setHealth(__int64 Health)
+	Sprite::Sprite()
 	{
-		mHealth = Health;
-		return;
+		std::unordered_map<string, size_t>().swap(mAnimList);
+		mState = SpriteState::beforeCreate;
+		mAnimationIndex = "idle";
+		mPlotMode = Isatronia::Rendering::ScaleMode::Fixed;
 	}
 
 	Sprite::Sprite(const std::string& path)
 	{
-		mAnimList = std::map<string, Animation*>();
-		mFacing = FacingDirection::right;
-		mHitBox = new RECT;
-		mPosition = new POINT;
+		mAnimList = std::unordered_map<string, size_t>();
 		mState = SpriteState::beforeCreate;
-		mVelocity = new POINT;
 		mAnimationIndex = std::string();
+		mPlotMode = Isatronia::Rendering::ScaleMode::Fixed;
 	}
 
 	Sprite::Sprite(Sprite&& _S) noexcept
 	{
 		mAnimList.swap(_S.mAnimList);
-		mFacing = _S.mFacing;
 		mState = _S.mState;
 		mAnimationIndex = _S.mAnimationIndex;
-
+		mPlotMode = _S.mPlotMode;
 		// deal with pointers.
-		if ( mHitBox ) delete mHitBox;
-		mHitBox = _S.mHitBox;
-		_S.mHitBox = nullptr;
-
-		if ( mPosition ) delete mPosition;
-		mPosition = _S.mPosition;
-		_S.mPosition = nullptr;
-
-		if ( mVelocity ) delete mVelocity;
-		mVelocity = _S.mVelocity;
-		_S.mVelocity = nullptr;
 		return;
 	}
 
@@ -54,35 +54,130 @@ namespace Isatronia::Sprite
 	{
 		for ( auto [s, anim] : mAnimList )
 		{
-			delete anim;
+			AnimationManager::release(anim);
 		}
-		delete mHitBox;
-		delete mPosition;
-		delete mVelocity;
 		return;
 	}
 
-	const Image* const Sprite::getRenderingTarget()
+	void Sprite::operator=(Sprite&& _S) noexcept
+	{
+		finalize();
+		mAnimList.swap(_S.mAnimList);
+		mState = _S.mState;
+		mAnimationIndex = _S.mAnimationIndex;
+		mPlotMode = _S.mPlotMode;
+		return;
+	}
+
+	Framework::ObserverPtr<Image> Sprite::getRenderingTarget()
 	{
 		try
 		{
-			return mAnimList[mAnimationIndex]->getCurrentImage();
+			return ( getAnimObsPtr(mAnimationIndex)->getCurrentImage() );
 		}
 		catch ( ... )
 		{
-			throw new RuntimeException("Animation Index not included");
+			throw new std::runtime_error("Animation Index not included");
 		}
-		return nullptr;
+		return Framework::ObserverPtr<Image>();
 	}
 
-	void Sprite::setAnimClip(std::string& state)
+	void Sprite::setRenderingMode(Isatronia::Rendering::ScaleMode _m)
 	{
-		if ( mAnimList.contains(state) ) { mAnimationIndex = state; }
+		mPlotMode = _m;
+	}
+
+	Isatronia::Rendering::ScaleMode Sprite::getRenderingMode()
+	{
+		return mPlotMode;
+	}
+
+	void Sprite::setCurrentAnimClip(std::string _key)
+	{
+		if ( mAnimList.contains(_key) ) { mAnimationIndex = _key; }
 		return;
 	}
 
-	void Sprite::loadSpriteFromFile(const std::string& path)
+	void Sprite::finalize()
 	{
+		for ( auto [k, v] : mAnimList )
+		{
+			AnimationManager::release(v);
+		}
+		mState = Isatronia::Sprite::SpriteState::beforeCreate;
+		mAnimationIndex = "idle";
+	}
 
+	//------------------------------------------------------------------------------
+	// Sprite Loader
+	//------------------------------------------------------------------------------
+
+	void Sprite::loadSpriteFromFile(const std::filesystem::path path)
+	{
+		namespace fs = std::filesystem;
+		using Isatronia::Rendering::ScaleMode;
+		if ( !fs::exists(path) )
+		{
+			throw std::runtime_error("File not found (path: " + path.string() + " )");
+		}
+		std::ifstream file = std::ifstream(path);
+		if ( !file )
+		{
+			throw std::runtime_error("File not found (path: " + path.string() + " )");
+
+		}
+		string line = "";
+		try
+		{
+			while ( std::getline(file, line) )
+			{
+				// 处理每一行内容
+				auto [key, v] = Isatronia::Framework::SplitKeyValue(line);
+				auto keys = Isatronia::Framework::SplitString(key, ' ');
+				std::string val = Isatronia::Framework::MakeString(Isatronia::Framework::Strip(v));
+				if ( 1 == keys.size() )
+				{
+					if ( "mode" == key )
+					{
+						if ( "fixed" == val )
+						{
+							mPlotMode = ScaleMode::Fixed;
+							continue;
+						}
+						if ( "strech" == val )
+						{
+							mPlotMode = ScaleMode::Stretch;
+							continue;
+						}
+						if ( "repeat" == val )
+						{
+							mPlotMode = ScaleMode::Repeat;
+						}
+					}
+					continue;
+				}// Key size 1 end
+				if ( 2 == keys.size() )
+				{
+					if ( "clip" == keys[0] )
+					{
+						if ( !Resource::AnimationManager::isReadyToLoad() )
+						{
+							Resource::AnimationManager::setLoader(std::make_unique<Resource::AnimationLoader>());
+						}
+						auto [animid, anim] = Resource::AnimationManager::load(val);
+						mAnimList[keys[1]] = animid;
+						continue;
+					}
+					continue;
+				}
+			}
+		}
+		catch ( ... )
+		{
+			__POSTERR("Sprite Init Error");
+		}
+		mState = SpriteState::created;
+		return;
 	}
 }
+

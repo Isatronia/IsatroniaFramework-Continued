@@ -9,28 +9,55 @@
 
 #include "Image.h"
 #include "Resource.h"
+#include "IFMemory.h"
+#include "Timer.h"
 
 namespace Isatronia::Resource
 {
-	class Animation: protected Resource
+	class Animation: public Resource
 	{
-	private:
-		std::vector<Image*> mAnimClip;
-		unsigned __int32 mIndex;
-
 	public:
 		Animation();
-		Animation(Animation&);
-		Animation(Animation&&);
+		Animation(Animation&) = delete;
+		Animation(Animation&&) noexcept;
 		~Animation();
 
 	public:
-		const std::vector<Image*>& getClip();
-		void setClip(std::vector<Image*> clip);
+		const std::vector<size_t>& getClip();
+		void setClip(std::vector<size_t>&& clip);
+		float getFrameRate();
+		void setFrameRate(unsigned __int32 frameRate);
 
-		const Image* getCurrentImage();
-		const Image* getImageByIndex(const __int32 index);
+
+		Isatronia::Framework::ObserverPtr<Image> getCurrentImage();
+		Isatronia::Framework::ObserverPtr<Image> getImageByIndex(const size_t index);
+
+		
+		virtual void initialize()override;
+		virtual void finalize()override;
+
 	protected:
 		void deleteClip();
+
+	private:
+		Framework::Timer mTimer;
+		unsigned __int32 mFrameGap;
+		// 存放Image的id
+		std::vector<size_t> mAnimClip;
+		unsigned __int32 mIndex;
 	};
+
+	
+
+	class AnimationLoader: public Isatronia::Framework::ResourceLoader<Animation>
+	{
+	public:
+		virtual std::pair<size_t, Animation&> load(std::filesystem::path path) override;
+	};
+
+	//----------------------------------------------------------------------------------------
+	// Define for statics and templates
+	//----------------------------------------------------------------------------------------
+
+	using AnimationManager = Isatronia::Framework::IFResourceManager<Animation>;
 }

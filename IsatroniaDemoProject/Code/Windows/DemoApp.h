@@ -1,11 +1,27 @@
+//--------------------------------------------------------------------------------------
+// File: DemoApp.h
+//
+// Copyright (c) Ishgrina. All rights reserved.
+// Licensed under the MIT License.
+//
+// Description:
+// Minimal runnable template that can be instantiated with any rendering backend.
+//--------------------------------------------------------------------------------------
 #pragma once
 
-#include <iostream>
-#include "DDApp.h"
+#include "Isatronia/Platform/App.h"
+#include "Isatronia/Rendering/IRenderingContext.h"
 
-using namespace Isatronia;
-
-class DemoApp : public DDApp
+template<typename Backend>
+class DemoApp : public Backend
 {
+public:
+	explicit DemoApp(HINSTANCE hInstance) : Backend(hInstance) {}
 
+	void initialize() override;
+	void update(const Isatronia::Framework::Timer& timer) override;
+	void draw(const Isatronia::Framework::Timer& timer) override;
+
+private:
+	size_t mCheckerboardId = 0;
 };

@@ -1,0 +1,55 @@
+﻿#pragma once
+
+//------------------------------------------------------------
+// Framework
+//------------------------------------------------------------
+#include "Coroutine.h"
+#include "IFMemory.h"
+#include "IFPhysics.h"
+#include "Job.h"
+#include "Macro.h"
+#include "Timer.h"
+#include "Utils.h"
+
+//------------------------------------------------------------
+// I18N
+//------------------------------------------------------------
+
+//------------------------------------------------------------
+// Physics
+//------------------------------------------------------------
+#include "AABB.h"
+#include "Destroyable.h"
+#include "Detectors.h"
+#include "IFPhysics.h"
+#include "QuadTree.h"
+#include "RigidBody.h"
+
+//------------------------------------------------------------
+// Rendering
+//------------------------------------------------------------
+#include "Rendering/RenderTypes.h"
+#include "Rendering/IRenderingContext.h"
+
+//------------------------------------------------------------
+// Platform
+//------------------------------------------------------------
+#include "App.h"
+#include "RenderingBackend.h"
+
+//------------------------------------------------------------
+// Resource
+//------------------------------------------------------------
+#include "Animation.h"
+#include "BitMap.h"
+#include "Image.h"
+#include "ImageInfo.h"
+#include "Resource.h"
+#include "RGBInfo.h"
+
+//------------------------------------------------------------
+// Sprite
+//------------------------------------------------------------
+#include "Sprite.h"
+
+

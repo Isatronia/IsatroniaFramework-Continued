@@ -5,34 +5,37 @@
 // Licensed under the MIT License.
 //--------------------------------------------------------------------------------------
 #include "DDApp.h"
+#include <thread>
+#undef min
+#include <algorithm>
 
 //#include "../../libs/dxerr.h"
 #include "RGBInfo.h"
 #include "Macro.h"
-#include "RuntimeException.h"
 
-
-namespace Isatronia::Windows {
-
+namespace Isatronia::Windows
+{
 	using Isatronia::Resource::RGBInfo;
 	using Isatronia::Resource::RGBAInfo;
-	using namespace Isatronia::Exception;
+	namespace Rendering = Isatronia::Rendering;
 
 	template<typename T>
-	void InitializeWithZero(T& obj) {
+	void InitializeWithZero(T& obj)
+	{
 		memset(&obj, 0, sizeof(obj));
 		return;
 	}
 
 	LRESULT CALLBACK
-		DDAppMainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
+		DDAppMainWndProc(HWND hwnd, UINT mMessage, WPARAM wParam, LPARAM lParam)
 	{
 		// Forward hwnd on because we can get messages (e.g., WM_CREATE)
 		// before CreateWindow returns, and thus before mhMainWnd is valid.
-		return DDApp::GetApp()->MsgProc(hwnd, msg, wParam, lParam);
+		return DDApp::getApp()->msgProc(hwnd, mMessage, wParam, lParam);
 	}
 
-	DDApp::DDApp(HINSTANCE hInstance) : App(hInstance) {
+	DDApp::DDApp(HINSTANCE hInstance) : App(hInstance)
+	{
 		// directX Init
 		mDD7 = nullptr;
 		mlpDDSurefacePrimary = nullptr;
@@ -47,9 +50,12 @@ namespace Isatronia::Windows {
 		mClientRect = { 0 };
 		mCurBackBuffer = 1;
 		mSurfaceBPP = 0;
+		mFrameLocked = false;
+		mRenderingContext = this;
 	}
 
-	DDApp::~DDApp() {
+	DDApp::~DDApp()
+	{
 		memset(&mDDSD, 0, sizeof(mDDSD));
 		ReleaseCOM(mlpDDClipper);
 		ReleaseCOM(mlpDDSurefaceBackBuffer);
@@ -58,62 +64,96 @@ namespace Isatronia::Windows {
 		return;
 	}
 
-	void DDApp::Update(const Timer& Timer) {
-		// TODO: �ڴ˴�����ʵ�ִ���.
-		RECT destRect, srcRect;
-		InitializeWithZero(destRect);
-		InitializeWithZero(srcRect);
+	void DDApp::update(const Framework::Timer& Timer)
+	{
+		beginFrame();
+		draw(Timer);
+		present();
+		endFrame();
+	}
 
-		destRect.top = 0;
-		destRect.bottom = mClientHeight;
-		destRect.left = 0;
-		destRect.right = mClientWidth;
-
-		srcRect.top = 0;
-		srcRect.bottom = mClientHeight;
-		srcRect.left = 0;
-		srcRect.right = mClientWidth;
+	void DDApp::beginFrame()
+	{
+		mFrameLocked = false;
+		if ( nullptr == mlpDDSurefacePrimary )
+		{
+			return;
+		}
 
 		memset(&mDDSD, 0, sizeof(mDDSD));
 		mDDSD.dwSize = sizeof(mDDSD);
-		if (FAILED(mlpDDSurefacePrimary->Lock(NULL, &mDDSD,
+		if ( FAILED(mlpDDSurefacePrimary->Lock(NULL, &mDDSD,
 			DDLOCK_SURFACEMEMORYPTR | DDLOCK_WAIT,
-			NULL)))
+			NULL)) )
 		{
 			return;
 		}
+		mFrameLocked = true;
+	}
 
-		Draw(Timer);
+	void DDApp::endFrame()
+	{
+		if ( !mFrameLocked )
+		{
+			mDebugTexts.clear();
+			return;
+		}
 
-		if (FAILED(mlpDDSurefacePrimary->Unlock(NULL)))
+		if ( FAILED(mlpDDSurefacePrimary->Unlock(NULL)) )
 		{
 			MessageBoxA(mhMainWnd, "Unlock Falied", "Error", MB_OK);
 			PostQuitMessage(0);
+			mFrameLocked = false;
+			mDebugTexts.clear();
 			return;
 		}
+		mFrameLocked = false;
 
-		if (mFullScreenState)
+		RECT destRect = { 0, 0, mClientWidth, mClientHeight };
+		RECT srcRect = destRect;
+		if ( mFullScreenState )
 		{
-			if (FAILED(mlpDDSurefacePrimary->Flip(NULL, DDFLIP_WAIT)))
+			if ( FAILED(mlpDDSurefacePrimary->Flip(NULL, DDFLIP_WAIT)) )
 			{
 				MessageBoxA(NULL, "Flip blocked", "Error", MB_OK);
-				//PostQuitMessage(0);
-				return;
 			}
 		}
 		else
 		{
-			if (FAILED(mlpDDSurefacePrimary->Blt(&destRect, mlpDDSurefaceBackBuffer, &srcRect, DDBLT_WAIT, NULL)))
+			if ( FAILED(mlpDDSurefacePrimary->Blt(&destRect, mlpDDSurefaceBackBuffer, &srcRect, DDBLT_WAIT, NULL)) )
 			{
 				__POSTERR("Blt Failed");
 				PostQuitMessage(0);
-				return;
 			}
 		}
-		return;
+
+		if ( !mDebugTexts.empty() )
+		{
+			HDC hdc = nullptr;
+			if ( SUCCEEDED(mlpDDSurefacePrimary->GetDC(&hdc)) )
+			{
+				const COLORREF oldFcol = SetTextColor(hdc, RGB(255, 255, 255));
+				const COLORREF oldBcol = SetBkColor(hdc, RGB(0, 0, 0));
+				const __int32 oldTmode = SetBkMode(hdc, TRANSPARENT);
+				for ( const auto& entry : mDebugTexts )
+				{
+					TextOutW(hdc, entry.x, entry.y, entry.text.c_str(), static_cast<__int32>( entry.text.size() ));
+				}
+				SetTextColor(hdc, oldFcol);
+				SetBkColor(hdc, oldBcol);
+				SetBkMode(hdc, oldTmode);
+				mlpDDSurefacePrimary->ReleaseDC(hdc);
+			}
+		}
+		mDebugTexts.clear();
 	}
 
-	LPDIRECTDRAWCLIPPER DDApp::DDrawAttachClipper()
+	void DDApp::drawDebugText(__int32 x, __int32 y, const std::wstring& text)
+	{
+		mDebugTexts.push_back({ x, y, text });
+	}
+
+	LPDIRECTDRAWCLIPPER DDApp::ddrawAttachClipper()
 	{
 		// init index and Clipper
 		size_t index = 0;
@@ -121,7 +161,7 @@ namespace Isatronia::Windows {
 		LPDIRECTDRAWCLIPPER lpddClipper = nullptr;
 		LPRGNDATA region_data = nullptr;
 
-		if (mClipperRECTQue.size() == 0)
+		if ( 0 == mClipperRECTQue.size() )
 		{
 			mClipperRECTQue.push({ 0 ,0, mClientWidth, mClientHeight });
 		}
@@ -135,10 +175,10 @@ namespace Isatronia::Windows {
 		// first allocate memory
 		region_data = (LPRGNDATA)
 			malloc(sizeof(RGNDATAHEADER) +
-				(mClipperRECTQue.size() * sizeof(RECT)));
+				( mClipperRECTQue.size() * sizeof(RECT) ));
 
 		// then Fill Rects
-		for (index = 0; index < mClipperRECTQue.size(); index++)
+		for ( index = 0; index < mClipperRECTQue.size(); index++ )
 		{
 			memcpy(region_data->Buffer + index, &mClipperRECTQue.front(), sizeof(RECT));
 			mClipperRECTQue.push(mClipperRECTQue.front());
@@ -148,33 +188,33 @@ namespace Isatronia::Windows {
 		// set up header
 		region_data->rdh.dwSize = sizeof(RGNDATAHEADER);
 		region_data->rdh.iType = RDH_RECTANGLES;
-		region_data->rdh.nCount = (DWORD)mClipperRECTQue.size();
-		region_data->rdh.nRgnSize = (DWORD)mClipperRECTQue.size() * sizeof(RECT);
+		region_data->rdh.nCount = (DWORD) mClipperRECTQue.size();
+		region_data->rdh.nRgnSize = (DWORD) mClipperRECTQue.size() * sizeof(RECT);
 		region_data->rdh.rcBound.left = 64000;
 		region_data->rdh.rcBound.top = 64000;
 		region_data->rdh.rcBound.right = -64000;
 		region_data->rdh.rcBound.bottom = -64000;
 
 		//find bounds of all Clipping regions
-		for (index = 0; index < nCnt; index++)
+		for ( index = 0; index < nCnt; index++ )
 		{
 			//left
-			if (mClipperRECTQue.front().left < region_data->rdh.rcBound.left)
+			if ( mClipperRECTQue.front().left < region_data->rdh.rcBound.left )
 			{
 				region_data->rdh.rcBound.left = mClipperRECTQue.front().left;
 			}
 			//right
-			if (mClipperRECTQue.front().right > region_data->rdh.rcBound.right)
+			if ( mClipperRECTQue.front().right > region_data->rdh.rcBound.right )
 			{
 				region_data->rdh.rcBound.right = mClipperRECTQue.front().right;
 			}
 			//top
-			if (mClipperRECTQue.front().top < region_data->rdh.rcBound.top)
+			if ( mClipperRECTQue.front().top < region_data->rdh.rcBound.top )
 			{
 				region_data->rdh.rcBound.top = mClipperRECTQue.front().top;
 			}
 			//bottom
-			if (mClipperRECTQue.front().bottom > region_data->rdh.rcBound.bottom)
+			if ( mClipperRECTQue.front().bottom > region_data->rdh.rcBound.bottom )
 			{
 				region_data->rdh.rcBound.bottom = mClipperRECTQue.front().bottom;
 			}
@@ -182,14 +222,14 @@ namespace Isatronia::Windows {
 
 		// now we computed the bounding region and set up the data
 		// now, let's set the clipping list.
-		if (FAILED(lpddClipper->SetClipList(region_data, NULL)))
+		if ( FAILED(lpddClipper->SetClipList(region_data, NULL)) )
 		{
 			free(region_data);
 			__POSTERR("SetClipList Failed");
 			return NULL;
 		}
 
-		if (FAILED(mlpDDSurefacePrimary->SetClipper(lpddClipper)))
+		if ( FAILED(mlpDDSurefacePrimary->SetClipper(lpddClipper)) )
 		{
 			free(region_data);
 			__POSTERR("BkBuffer SetClipper failed");
@@ -199,21 +239,21 @@ namespace Isatronia::Windows {
 		return lpddClipper;
 	}
 
-	bool DDApp::InitDDraw()
+	bool DDApp::initDDraw()
 	{
-		// TODO: �ڴ˴�����ʵ�ִ���.
+		// TODO: 在此处添加实现代码
 
-		if (FAILED(DirectDrawCreateEx(NULL, (void**)&mDD7, IID_IDirectDraw7, NULL)))
+		if ( FAILED(DirectDrawCreateEx(NULL, (void**) &mDD7, IID_IDirectDraw7, NULL)) )
 		{
 			MessageBoxW(0, L"DD Creat Failed.", 0, MB_OK);
 			return false;
 		}
 
-		if (mFullScreenState == true)
+		if ( true == mFullScreenState )
 		{
-			if (FAILED(mDD7->SetCooperativeLevel(
+			if ( FAILED(mDD7->SetCooperativeLevel(
 				mhMainWnd,
-				DDSCL_FULLSCREEN | DDSCL_ALLOWMODEX | DDSCL_EXCLUSIVE | DDSCL_ALLOWREBOOT)))
+				DDSCL_FULLSCREEN | DDSCL_ALLOWMODEX | DDSCL_EXCLUSIVE | DDSCL_ALLOWREBOOT)) )
 			{
 				MessageBoxA(0, "Set Coop Level Failed.", 0, MB_OK);
 				return false;
@@ -231,23 +271,32 @@ namespace Isatronia::Windows {
 			"SetDisplayMode Error"
 		);
 
-		if (!(CreatSwapChain()))
+		if ( !( createSwapChain() ) )
 		{
 			return false;
 		}
 
-		if (!(DDrawAttachClipper()))
+		if ( !( ddrawAttachClipper() ) )
 		{
 			__POSTERR("Attach Clipper Failed");
 			return false;
 		}
-
+		initializeDrawStrategies();
 		return true;
 	}
 
-	bool DDApp::CreatSwapChain()
+	void DDApp::initializeDrawStrategies()
 	{
-		if (!mFullScreenState)
+		m_drawStrategies = {
+		{Rendering::ScaleMode::Fixed,   FixedModeCalculator},
+		{Rendering::ScaleMode::Stretch, StretchModeCalculator},
+		{Rendering::ScaleMode::Repeat,  RepeatModeCalculator}
+		};
+	}
+
+	bool DDApp::createSwapChain()
+	{
+		if ( !mFullScreenState )
 		{
 			memset(&mDDSD, 0, sizeof(mDDSD));
 			mDDSD.dwSize = sizeof(mDDSD);
@@ -281,10 +330,9 @@ namespace Isatronia::Windows {
 
 		HRESULT debug = 0;
 
-		if (FAILED(debug = mDD7->CreateSurface(&mDDSD, &mlpDDSurefacePrimary, NULL)))
+		if ( FAILED(debug = mDD7->CreateSurface(&mDDSD, &mlpDDSurefacePrimary, NULL)) )
 		{
 			__POSTERR("Primery Surface Creat Failed");
-			//DXTrace(__FILEW__, __LINE__, debug, NULL, TRUE);
 			return false;
 		}
 
@@ -298,102 +346,215 @@ namespace Isatronia::Windows {
 		return true;
 	}
 
-	// PlotPixel -- plot pixel on a Surface
+	// plotPixel -- plot pixel on a Surface
 	// if is 8-bit deepth, only write in r.
-	void DDApp::PlotPixel(DDSURFACEDESC2& ddsd, int x, int y, int r, int g, int b, int a)
+	void DDApp::plotPixel(DDSURFACEDESC2& ddsd, __int32 x, __int32 y, __int32 r, __int32 g, __int32 b, __int32 a)
 	{
-		if (ddsd.lpSurface == nullptr)	return;
-		if (y <= 0)						return;
-		if (x <= 0)						return;
-		if ((DWORD)y > ddsd.dwHeight)	return;
-		if ((DWORD)x > ddsd.dwWidth)	return;
-		if (r < 0)						return;
+		if ( nullptr == ddsd.lpSurface )	return;
+		if ( y <= 0 )						return;
+		if ( x <= 0 )						return;
+		if ( (DWORD) y > ddsd.dwHeight )	return;
+		if ( (DWORD) x > ddsd.dwWidth )		return;
+		if ( r < 0 )						return;
 
-		if (r == 0 && g == 255 && b == 0) return;
+		// No Green ploted, lmao
+		if ( 0 == r && 255 == g && 0 == b ) return;
 
 		UCHAR	pixelFor16BIT = 0;
 		UINT	pixelFor32Bit = 0;
 
-		UCHAR* buffer = (UCHAR*)ddsd.lpSurface;
-		USHORT* bufferFor16bit = (USHORT*)ddsd.lpSurface;
-		UINT* bufferFor32bit = (UINT*)ddsd.lpSurface;
+		UCHAR* buffer = (UCHAR*) ddsd.lpSurface;
+		USHORT* bufferFor16bit = (USHORT*) ddsd.lpSurface;
+		UINT* bufferFor32bit = (UINT*) ddsd.lpSurface;
 
-		switch (mDDPF.dwRGBBitCount)
+		switch ( mDDPF.dwRGBBitCount )
 		{
 			// __RGB16BIT555 mode:
 		case 15:
 		{
 			pixelFor16BIT = __RGB16BIT555(r, g, b);
-			bufferFor16bit[x + (y * (int)(ddsd.lPitch >> 1))] = pixelFor16BIT;
+			bufferFor16bit[x + ( y * (__int32) ( ddsd.lPitch >> 1 ) )] = pixelFor16BIT;
 		}
 		break;
 		// __RGB16BIT565 mode
 		case 16:
 		{
 			pixelFor16BIT = __RGB16BIT565(r, g, b);
-			bufferFor16bit[x + (y * (int)(ddsd.lPitch >> 1))] = pixelFor16BIT;
+			bufferFor16bit[x + ( y * (__int32) ( ddsd.lPitch >> 1 ) )] = pixelFor16BIT;
 		}
 		break;
 		// __RGB24BIT mode
 		case 24:
 		{
 			pixelFor32Bit = __RGB32BIT(0, r, g, b);
-			bufferFor32bit[x + (y * (int)(ddsd.lPitch >> 2))] = pixelFor32Bit;
+			bufferFor32bit[x + ( y * (__int32) ( ddsd.lPitch >> 2 ) )] = pixelFor32Bit;
 		}
 		break;
 		// __RGB32BIT mode
 		case 32:
 		{
 			pixelFor32Bit = __RGB32BIT(a, r, g, b);
-			bufferFor32bit[x + (y * (int)(ddsd.lPitch >> 2))] = pixelFor32Bit;
+			bufferFor32bit[x + ( y * (__int32) ( ddsd.lPitch >> 2 ) )] = pixelFor32Bit;
 		}
 		break;
 		default:
 			break;
 		}
 
+		// no Dangling Pointer!
 		buffer = nullptr;
 		bufferFor16bit = nullptr;
 		bufferFor32bit = nullptr;
 		return;
 	}
 
-	int DDApp::DrawImageToDDSurface(Image& ubmp, DDSURFACEDESC2 ddsd, RECT SrcRect, int x, int y)
+	void DDApp::renderTargetWithTiling(const Rendering::RenderCommand2D& target)
 	{
-		using Isatronia::Resource::RGBInfo;
-		//UCHAR r = 0, g = 0, b = 0;
-		RGBInfo col = RGBInfo();
+		const RECT& destRect = (target.scaleMode == Rendering::ScaleMode::Fixed) ? target.image->getTargetRect(target.destination.left, target.destination.top) : target.destination;
+		const RECT srcRect = target.image->getImageRect();
 
-		for (int j = 0; j < SrcRect.bottom - SrcRect.top; j++)
+		// 计算分块参数
+		constexpr __int32 TileHeight = 64;  // 根据CPU缓存行调整（64-256px）
+		const __int32 totalHeight = destRect.bottom - destRect.top;
+		const __int32 numTiles = ( totalHeight + TileHeight - 1 ) / TileHeight;
+
+		std::vector<std::jthread> workers;
+		workers.reserve(numTiles);
+
+		// 比例系数计算（浮点运算前置）
+		const float scaleY = static_cast<float>( srcRect.bottom ) / totalHeight;
+
+		for ( __int32 i = 0; i < numTiles; ++i )
 		{
-			for (int i = 0; i < SrcRect.right - SrcRect.left; i++)
+			// 目标区域分块
+			const __int32 tileTop = destRect.top + i * TileHeight;
+			const __int32 tileBottom = std::min(tileTop + TileHeight, static_cast<__int32>( destRect.bottom ));
+			const RECT tileDest = {
+				destRect.left,
+				tileTop,
+				destRect.right,
+				tileBottom
+			};
+
+			// 对应源区域计算
+			const __int32 srcTop = srcRect.top + static_cast<__int32>( i * TileHeight * scaleY );
+			const __int32 srcBottom = std::min(
+				srcTop + static_cast<__int32>( ( tileBottom - tileTop ) * scaleY ),
+				static_cast<__int32>( srcRect.bottom )
+			);
+			const RECT tileSrc = {
+				srcRect.left,
+				srcTop,
+				srcRect.right,
+				srcBottom
+			};
+
+			workers.emplace_back([this, &target, tileSrc, tileDest]
 			{
-				col = ubmp.getPixelRGB(SrcRect.left + i, SrcRect.top + j);
-				//PlotPixel(ddsd, mClientRect.left + x, mClientRect.top + y, r, g, b);
-				PlotPixel(ddsd, x + i, y + j, col.r, col.g, col.b);
+				// 需要确认drawImageToDDSurface线程安全
+				drawImageToDDSurface(
+					*target.image,
+					mDDSD,  // 假设ddsd是类成员
+					tileSrc,
+					tileDest,
+					target.scaleMode
+				);
+			});
+		}
+	}
+
+	void DDApp::submitRenderTask(Isatronia::Rendering::RenderCommand2D&& _RT)
+	{
+		{
+			std::lock_guard lock(mQueueMutex);
+			mRenderingTargets.push(std::move(_RT));
+		}
+		return;
+	}
+
+	void DDApp::startRendering()
+	{
+		if ( nullptr == mDDSD.lpSurface )
+		{
+			return;
+		}
+
+		while ( !mRenderingTargets.empty() )
+		{
+			Rendering::RenderCommand2D target;
+			{
+				std::unique_lock lock(mQueueMutex);
+
+				if ( mStopFlag ) return;
+				if ( mRenderingTargets.empty() ) return;
+
+				target = mRenderingTargets.front();
+				mRenderingTargets.pop();
+			}
+
+			// 执行实际渲染（带水平分块）
+			renderTargetWithTiling(target);
+		}
+		return;
+	}
+
+	void DDApp::stopRendering()
+	{
+		mStopFlag.store(true);
+	}
+
+	__int32 DDApp::drawImageToDDSurface(Image& ubmp, DDSURFACEDESC2 ddsd, const RECT SrcRect, const RECT DestRect, Rendering::ScaleMode drawMode)
+	{
+		using Isatronia::Resource::RGBAInfo;
+
+		if ( m_drawStrategies.empty() )
+		{
+			initializeDrawStrategies();
+		}
+
+		auto it = m_drawStrategies.find(drawMode);
+		if ( m_drawStrategies.end() == it )
+		{
+			drawMode = Rendering::ScaleMode::Fixed;
+			it = m_drawStrategies.find(drawMode);
+		}
+		const auto& calculator = it->second;
+
+		for ( __int32 y = DestRect.top; y < DestRect.bottom; y++ )
+		{
+			for ( __int32 x = DestRect.left; x < DestRect.right; x++ )
+			{
+				auto [srcX, srcY] = calculator(x, y, SrcRect, DestRect);
+				if ( srcX < SrcRect.left || srcX >= SrcRect.right ||
+					srcY < SrcRect.top || srcY >= SrcRect.bottom )
+				{
+					continue;  // 跳过越界像素
+				}
+				RGBAInfo col = ubmp.getPixelRGBA(srcX, srcY);
+				plotPixel(ddsd, x, y, col.r, col.g, col.b, col.a);
 			}
 		}
 
 		return 1;
 	}
 
-	RGBInfo DDApp::GetPixelRGB(int x, int y) const
+	RGBInfo DDApp::getPixelRGB(__int32 x, __int32 y) const
 	{
 		RGBInfo col = RGBInfo();
-		UCHAR* buffer = (UCHAR*)mDDSD.lpSurface;
+		UCHAR* buffer = (UCHAR*) mDDSD.lpSurface;
 
 		DWORD addr = 0;
 
-		switch (mDDPF.dwRGBBitCount)
+		switch ( mDDPF.dwRGBBitCount )
 		{
 		case 24:
-			addr = (x + x + x) + (y * mDDSD.lPitch);
+			addr = ( x + x + x ) + ( y * mDDSD.lPitch );
 			col.b = buffer[addr + 0];
 			col.g = buffer[addr + 1];
 			col.r = buffer[addr + 2];
 			break;
 		case 32:
-			addr = (x + x + x + x) + (y * mDDSD.lPitch);
+			addr = ( x + x + x + x ) + ( y * mDDSD.lPitch );
 			col.b = buffer[addr + 0];
 			col.g = buffer[addr + 1];
 			col.r = buffer[addr + 2];
@@ -404,12 +565,13 @@ namespace Isatronia::Windows {
 		return col;
 	}
 
-	void DDApp::OnResize() {
-		if (mhMainWnd != nullptr)
+	void DDApp::onResize()
+	{
+		if ( nullptr != mhMainWnd )
 		{
 			GetWindowRect(mhMainWnd, &mClientRect);
 		}
-		if (mlpDDSurefacePrimary != nullptr)
+		if ( nullptr != mlpDDSurefacePrimary )
 		{
 			memset(&mDDPF, 0, sizeof(mDDPF));
 			mDDPF.dwSize = sizeof(mDDPF);
@@ -418,35 +580,32 @@ namespace Isatronia::Windows {
 		return;
 	}
 
-	void DDApp::Initialize() {
-
-		// TODO: �ڴ˴�����ʵ�ִ���.
-		if (!InitMainWindow())
+	void DDApp::initialize()
+	{
+		// TODO:
+		if ( !initMainWindow() )
 		{
 			MessageBoxA(0, "InitWindow Failed.", "", MB_OK);
-			throw(new RuntimeException("InitWindow Failed."));
+			throw( std::runtime_error("InitWindow Failed.") );
 			return;
 		}
 
-		if (!InitDDraw())
+		if ( !initDDraw() )
 		{
 			MessageBoxA(0, "InitDD Failed.", "", MB_OK);
 			return;
 		}
 
-		OnResize();
+		onResize();
 
 		return;
-
 	}
 
-	
-
-	bool DDApp::InitMainWindow()
+	bool DDApp::initMainWindow()
 	{
-		// TODO: �ڴ˴�����ʵ�ִ���.
+		// TODO: 在此处添加实现代码
 		WNDCLASSEX wc;
-		if (mhAppInst == nullptr)
+		if ( nullptr == mhAppInst )
 		{
 			MessageBoxW(0, L"Null instance.", 0, MB_OK);
 			return false;
@@ -468,7 +627,7 @@ namespace Isatronia::Windows {
 		wc.lpszClassName = L"MainWnd";
 		wc.hIconSm = LoadIcon(NULL, IDI_APPLICATION);
 
-		if (!RegisterClassEx(&wc))
+		if ( !RegisterClassEx(&wc) )
 		{
 			MessageBoxW(0, L"RegisterClass Failed.", 0, MB_OK);
 			return false;
@@ -476,15 +635,15 @@ namespace Isatronia::Windows {
 
 		RECT r = { 0,0,mClientWidth, mClientHeight };
 		AdjustWindowRect(&r, WS_OVERLAPPEDWINDOW, false);
-		int width = r.right - r.left;
-		int height = r.bottom - r.top;
+		__int32 width = r.right - r.left;
+		__int32 height = r.bottom - r.top;
 
-		if (!(mhMainWnd = CreateWindowEx(
+		if ( !( mhMainWnd = CreateWindowEx(
 
 			NULL,														// extrened style
 			L"MainWnd",													// class
-			(mFullScreenState ? NULL : mMainWndCaption.c_str()),		//title
-			(mFullScreenState ? WS_POPUPWINDOW : WS_OVERLAPPEDWINDOW),	// windows style //| WS_VISIBLE
+			( mFullScreenState ? NULL : mMainWndCaption.c_str() ),		//title
+			( mFullScreenState ? WS_POPUPWINDOW : WS_OVERLAPPEDWINDOW ),	// windows style //| WS_VISIBLE
 			0,															// initial x, y
 			0,
 			mClientWidth,												// initial width, height
@@ -493,7 +652,7 @@ namespace Isatronia::Windows {
 			NULL,														// handle to menu
 			mhAppInst,													// instance of this application
 			NULL
-		)))
+		) ) )
 		{
 			MessageBoxW(0, L"CreateWindow Failed.", 0, MB_OK);
 			return false;
@@ -505,4 +664,41 @@ namespace Isatronia::Windows {
 		return true;
 	}
 
+	// 固定绘图策略
+	std::pair<__int32, __int32> FixedModeCalculator(__int32 dstX, __int32 dstY,
+		const RECT& srcRect, const RECT& dstRect)
+	{
+		// 直接使用源图坐标（需边界检查）
+		__int32 srcX = srcRect.left + ( dstX - dstRect.left );
+		__int32 srcY = srcRect.top + ( dstY - dstRect.top );
+		return { srcX, srcY };
+	}
+
+	// 拉伸绘图策略
+	std::pair<__int32, __int32> StretchModeCalculator(__int32 dstX, __int32 dstY,
+		const RECT& srcRect, const RECT& dstRect)
+	{
+		// 计算缩放比例
+		float scaleX = static_cast<float>( srcRect.right - srcRect.left ) /
+			( dstRect.right - dstRect.left );
+		float scaleY = static_cast<float>( srcRect.bottom - srcRect.top ) /
+			( dstRect.bottom - dstRect.top );
+
+		__int32 srcX = srcRect.left + static_cast<__int32>( ( dstX - dstRect.left ) * scaleX );
+		__int32 srcY = srcRect.top + static_cast<__int32>( ( dstY - dstRect.top ) * scaleY );
+		return { srcX, srcY };
+	}
+
+	// 重复绘图策略
+	std::pair<__int32, __int32> RepeatModeCalculator(__int32 dstX, __int32 dstY,
+		const RECT& srcRect, const RECT& dstRect)
+	{
+		// 取模实现重复
+		__int32 srcWidth = srcRect.right - srcRect.left;
+		__int32 srcHeight = srcRect.bottom - srcRect.top;
+		
+		__int32 srcX = srcWidth ? srcRect.left + ( ( dstX - dstRect.left ) % srcWidth ) : srcRect.left;
+		__int32 srcY = srcHeight ? srcRect.top + ( ( dstY - dstRect.top ) % srcHeight ) : srcRect.top;
+		return { srcX, srcY };
+	}
 }// end namespace

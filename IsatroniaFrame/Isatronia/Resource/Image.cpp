@@ -15,23 +15,47 @@ namespace Isatronia::Resource
 	// Methods
 	// ---------------------------------------------------
 
+	Image::Image(Image&& _I) noexcept
+	{
+		mImage.swap(_I.mImage);
+		mImageInfo = _I.mImageInfo;
+		mIsLoaded = _I.mIsLoaded;
+	}
+
 	// ---------------------------------------------------
 	// Constructors
 	// ---------------------------------------------------
 	Image::Image()
 	{
-		setResourceType(ResourceType::image);
-		setImage(new ImageInfo, std::vector<RGBAInfo>());
-		return;
+		initialize();
 	}
 
 	Image::~Image()
 	{
-		if ( mImageInfo != nullptr )
-		{
-			delete mImageInfo;
-		}
+		finalize();
 		return;
+	}
+
+	void Image::loadImage(const char* fileName)
+	{
+		return;
+	}
+
+	void Image::unloadImage()
+	{
+		mIsLoaded = false;
+		return;
+	}
+
+	inline RGBAInfo& Image::getPixelRGBA(__int32 x, __int32 y)
+	{
+		if ( x < 0 || y < 0
+			|| x > mImageInfo.getWidth()
+			|| y > mImageInfo.getHeight() )
+		{
+			throw std::runtime_error("Pixel index out of range.");
+		}
+		return mImage[y * mImageInfo.getWidth() + x];
 	}
 
 	// ---------------------------------------------------
@@ -40,12 +64,12 @@ namespace Isatronia::Resource
 
 	const ImageInfo& Image::getImageInfo() const
 	{
-		return *mImageInfo;
+		return mImageInfo;
 	}
 
 	const std::vector<RGBAInfo>& Image::getImage() const
 	{
-		return mBuffer;
+		return mImage;
 	}
 
 	bool Image::isLoaded()
@@ -53,13 +77,19 @@ namespace Isatronia::Resource
 		return mIsLoaded;
 	}
 
-	ImageInfo& Image::getInfo()
+	const RECT Image::getImageRect()
 	{
-		if ( mImageInfo == nullptr )
-		{
-			mImageInfo = new ImageInfo;
-		}
-		return *mImageInfo;
+		return { 0, 0, mImageInfo.getWidth(), mImageInfo.getHeight() };
+	}
+
+	const RECT Image::getTargetRect(__int32 x, __int32 y)
+	{
+		return { x, y, x + mImageInfo.getWidth(), y + mImageInfo.getHeight() };
+	}
+
+	ImageInfo& Image::info()
+	{
+		return mImageInfo;
 	}
 
 	void Image::setLoadState(bool isLoaded)
@@ -68,42 +98,64 @@ namespace Isatronia::Resource
 		return;
 	}
 
+	void Image::initialize()
+	{
+		Resource::initialize();
+		mImageInfo = ImageInfo();
+		std::vector<RGBAInfo>().swap(mImage);
+		mIsLoaded = false;
+		return;
+	}
+
+	void Image::finalize()
+	{
+		return;
+	}
+
+	RGBAInfo& Image::operator[](size_t index)
+	{
+		if ( index < mImageInfo.getPixelCount() )
+		{
+			return mImage[index];
+		}
+		else
+		{
+			throw std::out_of_range("Pixel index out of range.");
+		}
+	}
+
 	void Image::setImage(ImageInfo* info, std::vector<RGBAInfo>& img)
 	{
-		if ( info != nullptr )
+		if ( nullptr != info )
 		{
-			if ( info != mImageInfo )
+			if ( &mImageInfo != info )
 			{
-				if ( mImageInfo ) delete mImageInfo;
-				mImageInfo = info;
-				info = nullptr;
+				mImageInfo = *info;
 			}
-			mBuffer.swap(img);
+			mImage.swap(img);
 		}
 		return;
 	}
 
 	void Image::setImage(ImageInfo* info, std::vector<RGBAInfo>&& img)
 	{
-		if ( info != nullptr )
+		if ( nullptr != info )
 		{
-			if ( info != mImageInfo )
+			if ( &mImageInfo != info )
 			{
-				if ( mImageInfo ) delete mImageInfo;
-				mImageInfo = info;
-				info = nullptr;
+				mImageInfo = *info;
 			}
-			mBuffer = img;
+			mImage = img;
 		}
 		return;
 	}
 
 	void Image::setPixel(unsigned __int32 x, unsigned __int32 y, RGBAInfo& pixel)
 	{
-		if ( mImageInfo->getWidth() <= x || mImageInfo->getHeight() <= y )
+		if ( mImageInfo.getWidth() <= static_cast<__int32>( x ) || mImageInfo.getHeight() <= static_cast<__int32>( y ) )
 		{
 			// TODO:
-			mBuffer[mImageInfo->getWidth() * y + x] = pixel;
+			mImage[mImageInfo.getWidth() * y + x] = pixel;
 		}
 		return;
 	}
@@ -112,7 +164,7 @@ namespace Isatronia::Resource
 /*
 void Image::setImageMemory(RGBAInfo* img)
 	{
-		if ( img != nullptr )
+		if ( nullptr != img )
 		{
 			if ( mBuffer ) delete[] mBuffer;
 			mBuffer = img;
@@ -147,11 +199,11 @@ void Image::setImageMemory(RGBAInfo* img)
 //{
 //}
 //
-//int Image::loadImage(const char* fileName)
+//__int32 Image::loadImage(const char* fileName)
 //{
-//	// TODO: ‘⁄¥À¥¶ÃÌº” µœ÷¥˙¬Î.
+//	// TODO: Âú®Ê≠§Â§ÑÊ∑ªÂä†ÂÆûÁé∞‰ª£Á†Å.
 //
-//	int fileHandle,	// the file handle
+//	__int32 fileHandle,	// the file handle
 //		index;			// looping index
 //
 //	UCHAR* tempBuffer = nullptr;	// used to convert 24bit image to 16bit
@@ -193,7 +245,7 @@ void Image::setImageMemory(RGBAInfo* img)
 //	}// end if
 //
 //	// in case of 16 bits
-//	_llseek(fileHandle, -(int)(mBitMapFileHeader.bfSize), SEEK_END);
+//	_llseek(fileHandle, -(__int32)(mBitMapFileHeader.bfSize), SEEK_END);
 //
 //	// now read in the Image
 //	if (mBitMapInfoHeader.biBitCount == 8 ||
@@ -228,7 +280,7 @@ void Image::setImageMemory(RGBAInfo* img)
 //	return 1;
 //}
 //
-//int Image::unloadImage()
+//__int32 Image::unloadImage()
 //{
 //	if (mBuffer != nullptr)
 //	{
@@ -240,7 +292,7 @@ void Image::setImageMemory(RGBAInfo* img)
 //
 //bool Image::Flip()
 //{
-//	// TODO: ‘⁄¥À¥¶ÃÌº” µœ÷¥˙¬Î.
+//	// TODO: Âú®Ê≠§Â§ÑÊ∑ªÂä†ÂÆûÁé∞‰ª£Á†Å.
 //	UCHAR* buffer = (UCHAR*)malloc(sizeof(mBuffer));
 //
 //	if (mBitMapInfoHeader.biHeight < 0) return true; // the BM do not need flip.
@@ -248,7 +300,7 @@ void Image::setImageMemory(RGBAInfo* img)
 //
 //	mBitCnt = mBitMapInfoHeader.biBitCount / 8;
 //	// Flip the bitmap
-//	for (int y = 0; y < mBitMapInfoHeader.biHeight; y++)
+//	for (__int32 y = 0; y < mBitMapInfoHeader.biHeight; y++)
 //	{
 //		memcpy(buffer + y * mBitMapInfoHeader.biHeight,
 //			mBuffer + (mBitMapInfoHeader.biHeight - y) * mBitMapInfoHeader.biHeight,
@@ -297,7 +349,7 @@ RECT Image::GetRect()
 	return r;
 }
 
-LPDIRECTDRAWSURFACE7 Image::CreatDDSurface(LPDIRECTDRAW7& lpDD7, int Height, int Width, int mem_flags)
+LPDIRECTDRAWSURFACE7 Image::CreatDDSurface(LPDIRECTDRAW7& lpDD7, __int32 Height, __int32 Width, __int32 mem_flags)
 {
 	DDSURFACEDESC2 ddsd;
 	LPDIRECTDRAWSURFACE7 lpdds7;
@@ -323,11 +375,11 @@ LPDIRECTDRAWSURFACE7 Image::CreatDDSurface(LPDIRECTDRAW7& lpDD7, int Height, int
 	return lpdds7;
 }
 
-int Image::loadBufferTODDSurface(LPDIRECTDRAW7& lpdd7)
+__int32 Image::loadBufferTODDSurface(LPDIRECTDRAW7& lpdd7)
 {
 	mlpDDS7 = CreatDDSurface(lpdd7, mBitMapInfoHeader.biHeight, mBitMapInfoHeader.biWidth);
 
-	if (mlpDDS7 == nullptr)
+		if (nullptr == mlpDDS7)
 	{
 		__POSTERR(L"Creat Surface ERR");
 		PostQuitMessage(0);
@@ -348,13 +400,13 @@ int Image::loadBufferTODDSurface(LPDIRECTDRAW7& lpdd7)
 	}
 
 	UINT* videoBuffer = (UINT*)& ddsd.lpSurface;
-	int lPitch32 = (int)(ddsd.lPitch >> 2);
-	int index = 0;
+	__int32 lPitch32 = (__int32)(ddsd.lPitch >> 2);
+	__int32 index = 0;
 	UCHAR blue, green, red;
 
-	for (int y = 0; y < mBitMapInfoHeader.biHeight; y++)
+	for (__int32 y = 0; y < mBitMapInfoHeader.biHeight; y++)
 	{
-		for (int x = 0; x < mBitMapInfoHeader.biWidth; x++)
+		for (__int32 x = 0; x < mBitMapInfoHeader.biWidth; x++)
 		{
 			blue = mBuffer[index * 3 + 0];
 			green = mBuffer[index * 3 + 1];
@@ -376,7 +428,7 @@ int Image::loadBufferTODDSurface(LPDIRECTDRAW7& lpdd7)
 	return 1;
 }
 
-int Image::loadImageToDDSurface(LPDIRECTDRAW7& lpdd7, const char* fileName)
+__int32 Image::loadImageToDDSurface(LPDIRECTDRAW7& lpdd7, const char* fileName)
 {
 	if (!loadImage(fileName))
 	{

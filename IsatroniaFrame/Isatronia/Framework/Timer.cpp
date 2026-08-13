@@ -10,55 +10,50 @@ namespace Isatronia::Framework
 {
 	Timer::Timer()
 	{
-		mBaseTime = GetTickCount64();
+		_baseTime = GetTickCount64();
 		return;
 	}
 
 	//return total time sence the Timer been setted up
-	__int64 Timer::TotalTIme()
+	__int64 Timer::totalTime()
 	{
-		// TODO: 在此处添加实现代码.
-		return GetTickCount64() - mBaseTime;
+		return GetTickCount64() - _baseTime;
 	}
 
-	__int64 Timer::DeltaTime()
+	__int64 Timer::deltaTime()
 	{
-		// TODO: 在此处添加实现代码.
-		return GetTickCount64() - mPrevTime;
+		return GetTickCount64() - _prevTime;
 	}
 
-	void Timer::Reset()
+	void Timer::reset()
 	{
-		// TODO: 在此处添加实现代码.
-		mBaseTime = GetTickCount64();
+		_baseTime = GetTickCount64();
 	}
 
-	void Timer::Start()
+	void Timer::start()
 	{
-		// TODO: 在此处添加实现代码.
-		if ( mStopped )
+		if ( _stopped )
 		{
-			mStopped = false;
+			_stopped = false;
 		}
 	}
 
-	void Timer::Stop()
+	void Timer::stop()
 	{
-		// TODO: 在此处添加实现代码.
-		if ( !mStopped )
+		if ( !_stopped )
 		{
-			mStopped = true;
+			_stopped = true;
 		}
 	}
 
-	void Timer::Sign()
+	void Timer::sign()
 	{
-		mPrevTime = GetTickCount64();
+		_prevTime = GetTickCount64();
 	}
 
-	void Timer::FrameBegin()
+	void Timer::frameBegin()
 	{
-		mTimeOfThisFrime = GetTickCount64();
+		_timeOfThisFrime = GetTickCount64();
 		return;
 	}
 }

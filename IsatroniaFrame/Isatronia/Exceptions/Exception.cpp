@@ -10,28 +10,28 @@ namespace Isatronia::Exception
 {
 	using std::wstring;
 
-	void ShowErrorDialog(std::string msg, std::string title)
+	void ShowErrorDialog(std::string mMessage, std::string title)
 	{
-		MessageBoxA(0, msg.c_str(), title.c_str(), MB_ICONWARNING | MB_OK);
+		MessageBoxA(0, mMessage.c_str(), title.c_str(), MB_ICONWARNING | MB_OK);
 		return;
 	}
 
-	void ShowErrorDialog(const char* msg, const char* title)
+	void ShowErrorDialog(const char* mMessage, const char* title)
 	{
-		MessageBoxA(0, msg, title, MB_ICONWARNING | MB_OK);
+		MessageBoxA(0, mMessage, title, MB_ICONWARNING | MB_OK);
 		return;
 	}
 
-	void ShowErrorDialog(std::wstring msg, std::wstring title)
+	void ShowErrorDialog(std::wstring mMessage, std::wstring title)
 	{
-		MessageBoxW(0, msg.c_str(), title.c_str(), MB_ICONWARNING | MB_OK);
+		MessageBoxW(0, mMessage.c_str(), title.c_str(), MB_ICONWARNING | MB_OK);
 		return;
 	}
 
 	//---------------------------------------------------------
 	// Exception Class
 	//---------------------------------------------------------
-	Exception::Exception(string Description) : exception(Description.c_str())
+	Exception::Exception(std::string Description) : exception(Description.c_str())
 	{
 		return;
 	}

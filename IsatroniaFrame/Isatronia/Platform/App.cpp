@@ -5,20 +5,17 @@
 // Licensed under the MIT License.
 //--------------------------------------------------------------------------------------
 #include "App.h"
-#include "Exception.h"
-#include "RuntimeException.h"
 
 
 
-namespace Isatronia::Windows {
-	using namespace Exception;
-
+namespace Isatronia::Windows
+{
 	LRESULT CALLBACK
-		AppMainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
+		AppMainWndProc(HWND hwnd, UINT mMessage, WPARAM wParam, LPARAM lParam)
 	{
 		// Forward hwnd on because we can get messages (e.g., WM_CREATE)
 		// before CreateWindow returns, and thus before mhMainWnd is valid.
-		return App::GetApp()->MsgProc(hwnd, msg, wParam, lParam);
+		return App::getApp()->msgProc(hwnd, mMessage, wParam, lParam);
 	}
 
 	App* App::mApp = nullptr;
@@ -34,11 +31,14 @@ namespace Isatronia::Windows {
 		mMaximized = false;
 		mResizeing = false;
 
-		mMainWndCaption	=	WINDOW_CAPTION;
-		mClientWidth	=	CLIENT_WIDTH;
-		mClientHeight	=	CLIENT_HEIGHT;
-		mClientBPP		=	CLIENT_BPP;
-		assert(mApp == nullptr);
+		mMainWndCaption = WINDOW_CAPTION;
+		mClientWidth = CLIENT_WIDTH;
+		mClientHeight = CLIENT_HEIGHT;
+		mClientBPP = CLIENT_BPP;
+		mFrameGap = static_cast<__int32>( 1000 / CLIENT_FRAMERATE );
+		mSmokeTest = false;
+		mRenderingContext = nullptr;
+		assert(nullptr == mApp);
 		mApp = this;
 		return;
 	}
@@ -48,22 +48,22 @@ namespace Isatronia::Windows {
 		return;
 	}
 
-	LRESULT App::MsgProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
+	LRESULT App::msgProc(HWND hwnd, UINT mMessage, WPARAM wParam, LPARAM lParam)
 	{
-		// TODO: ‘⁄¥À¥¶ÃÌº” µœ÷¥˙¬Î.
-		switch (msg)
+		// TODO: Âú®Ê≠§Â§ÑÊ∑ªÂä†ÂÆûÁé∞‰ª£Á†Å.
+		switch ( mMessage )
 		{
 		case WM_ACTIVATE:
-			if (LOWORD(wParam) == WA_INACTIVE)
+			if ( LOWORD(wParam) == WA_INACTIVE )
 			{
 				// when the Window is inactive, pause the game.
 				mAppPaused = true;
-				mTimer.Stop();
+				mTimer.stop();
 			}
 			else
 			{
 				mAppPaused = false;
-				mTimer.Start();
+				mTimer.start();
 			}
 			return 0;
 			break;
@@ -72,7 +72,7 @@ namespace Isatronia::Windows {
 		}
 		break;
 		case WM_KEYDOWN:
-			switch (wParam)
+			switch ( wParam )
 			{
 			case VK_ESCAPE:
 				PostQuitMessage(0);
@@ -88,80 +88,93 @@ namespace Isatronia::Windows {
 		{
 			PAINTSTRUCT ps;
 			HDC hdc = BeginPaint(hwnd, &ps);
-			// TODO: ‘⁄¥À¥¶ÃÌº” π”√ hdc µƒ»Œ∫ŒªÊÕº¥˙¬Î...
+			// TODO: Âú®Ê≠§Â§ÑÊ∑ªÂä†‰ΩøÁî® hdc ÁöÑ‰ªª‰ΩïÁªòÂõæ‰ª£Á†Å...
 			EndPaint(hwnd, &ps);
 		}
 		break;
 		case WM_MOVE:
 		{
-			OnResize();
+			onResize();
 		}
 		break;
 		case WM_DESTROY:
 			PostQuitMessage(0);
 			break;
 		default:
-			return DefWindowProc(hwnd, msg, wParam, lParam);
+			return DefWindowProc(hwnd, mMessage, wParam, lParam);
 		}
 		return 0;
 	}
 
-	App* App::GetApp()
+	App* App::getApp()
 	{
-		// TODO: ‘⁄¥À¥¶ÃÌº” µœ÷¥˙¬Î.
+		// TODO: Âú®Ê≠§Â§ÑÊ∑ªÂä†ÂÆûÁé∞‰ª£Á†Å.
 		return mApp;
 	}
 
 	HINSTANCE App::getAppInst()
 	{
-		// TODO: ‘⁄¥À¥¶ÃÌº” µœ÷¥˙¬Î.
+		// TODO: Âú®Ê≠§Â§ÑÊ∑ªÂä†ÂÆûÁé∞‰ª£Á†Å.
 		return mhAppInst;
 	}
 
 	HWND App::getMainWnd()
 	{
-		// TODO: ‘⁄¥À¥¶ÃÌº” µœ÷¥˙¬Î.
+		// TODO: Âú®Ê≠§Â§ÑÊ∑ªÂä†ÂÆûÁé∞‰ª£Á†Å.
 		return mhMainWnd;
 	}
 
 	float App::getAspectRatio()
 	{
-		// TODO: ‘⁄¥À¥¶ÃÌº” µœ÷¥˙¬Î.
-		return (float)mClientWidth / mClientHeight;
+		// TODO: Âú®Ê≠§Â§ÑÊ∑ªÂä†ÂÆûÁé∞‰ª£Á†Å.
+		return (float) mClientWidth / mClientHeight;
 	}
 
-	int App::Run()
+	void App::setSmokeTest(bool enabled)
 	{
-		// TODO: ‘⁄¥À¥¶ÃÌº” µœ÷¥˙¬Î.
-		MSG msg = { 0 };
+		mSmokeTest = enabled;
+	}
 
-		mTimer.Reset();
+	__int32 App::run()
+	{
+		// TODO: Âú®Ê≠§Â§ÑÊ∑ªÂä†ÂÆûÁé∞‰ª£Á†Å.
+		MSG mMessage = { 0 };
+		bool frameRendered = false;
+
+		mTimer.reset();
 
 		ULONGLONG t1 = GetTickCount64(), t2 = GetTickCount64();
 
-		while (msg.message != WM_QUIT)
+		while ( mMessage.message != WM_QUIT )
 		{
 			// If there are Window messages then process them.
-			if (PeekMessage(&msg, 0, 0, 0, PM_REMOVE))
+			if ( PeekMessage(&mMessage, 0, 0, 0, PM_REMOVE) )
 			{
-				TranslateMessage(&msg);
-				DispatchMessage(&msg);
+				TranslateMessage(&mMessage);
+				DispatchMessage(&mMessage);
 			}
 			// Otherwise, do animation/game stuff.
 			else
 			{
 				t1 = GetTickCount64();
-				if (t1 - t2 > 33)
+				if ( t1 - t2 > mFrameGap )
 				{
-					if (!mAppPaused)
+					if ( !mAppPaused )
 					{
-						Update(mTimer);
+						update(mTimer);
+						frameRendered = true;
 					}
 					else
 					{
-						Sleep(100);
+						Sleep(10);
 					}
 					t2 = GetTickCount64();
+				}
+
+				if ( mSmokeTest && frameRendered )
+				{
+					PostQuitMessage(0);
+					frameRendered = false;
 				}
 			}
 		}
@@ -169,45 +182,55 @@ namespace Isatronia::Windows {
 		return 0;
 	}
 
-	void App::Initialize()
+	void App::initialize()
 	{
-		if (!InitMainWindow())
+		if ( !initMainWindow() )
 		{
 			MessageBoxA(0, "InitWindow Failed.", "", MB_OK);
-			throw(new RuntimeException("InitWindow Failed."));
+			throw( std::runtime_error("InitWindow Failed.") );
 			return;
 		}
-		OnResize();
+		onResize();
 
 		return;
 	}
 
-	void App::OnResize()
+	void App::onResize()
 	{
-		if (mhMainWnd != nullptr)
+		if ( nullptr != mhMainWnd )
 		{
 			GetWindowRect(mhMainWnd, &mClientRect);
 		}
 		return;
 	}
 
-	void App::Update(const Timer& Timer)
+	void App::update(const Framework::Timer& Timer)
 	{
-		
+
 	}
 
-	//void App::Draw(const UvcTimer& Timer)
+	//void App::draw(const UvcTimer& Timer)
 	//{
-	//	// TODO: ‘⁄¥À¥¶ÃÌº” µœ÷¥˙¬Î.
+	//	// TODO: Âú®Ê≠§Â§ÑÊ∑ªÂä†ÂÆûÁé∞‰ª£Á†Å.
 	//}
 
-	
 
-	bool App::InitMainWindow()
+
+	void App::setFrameRate(__int32 framerate)
 	{
-		// TODO: ‘⁄¥À¥¶ÃÌº” µœ÷¥˙¬Î.
+		mFrameGap = static_cast<__int32>( 1000 / framerate );
+	}
+
+	__int32 App::getFrameRate()
+	{
+		return static_cast<__int32>( 1000 / mFrameGap );
+	}
+
+	bool App::initMainWindow()
+	{
+		// TODO: Âú®Ê≠§Â§ÑÊ∑ªÂä†ÂÆûÁé∞‰ª£Á†Å.
 		WNDCLASSEX wc;
-		if (mhAppInst == nullptr)
+		if ( nullptr == mhAppInst )
 		{
 			MessageBoxW(0, L"Null instance.", 0, MB_OK);
 			return false;
@@ -229,7 +252,7 @@ namespace Isatronia::Windows {
 		wc.lpszClassName = L"MainWnd";
 		wc.hIconSm = LoadIcon(NULL, IDI_APPLICATION);
 
-		if (!RegisterClassEx(&wc))
+		if ( !RegisterClassEx(&wc) )
 		{
 			MessageBoxW(0, L"RegisterClass Failed.", 0, MB_OK);
 			return false;
@@ -237,10 +260,10 @@ namespace Isatronia::Windows {
 
 		RECT r = { 0,0,mClientWidth, mClientHeight };
 		AdjustWindowRect(&r, WS_OVERLAPPEDWINDOW, false);
-		int width = r.right - r.left;
-		int height = r.bottom - r.top;
+		__int32 width = r.right - r.left;
+		__int32 height = r.bottom - r.top;
 
-		if (!(mhMainWnd = CreateWindowEx(
+		if ( !( mhMainWnd = CreateWindowEx(
 
 			NULL,														// extrened style
 			L"MainWnd",													// class
@@ -254,7 +277,7 @@ namespace Isatronia::Windows {
 			NULL,														// handle to menu
 			mhAppInst,													// instance of this application
 			NULL
-		)))
+		) ) )
 		{
 			MessageBoxW(0, L"CreateWindow Failed.", 0, MB_OK);
 			return false;
@@ -266,15 +289,15 @@ namespace Isatronia::Windows {
 		return true;
 	}
 
-	bool App::CreatCommandObjects()
+	bool App::createCommandObjects()
 	{
-		// TODO: ‘⁄¥À¥¶ÃÌº” µœ÷¥˙¬Î.
+		// TODO: Âú®Ê≠§Â§ÑÊ∑ªÂä†ÂÆûÁé∞‰ª£Á†Å.
 		return true;
 	}
 
-	void App::FlushCommandQueue()
+	void App::flushCommandQueue()
 	{
-		// TODO: ‘⁄¥À¥¶ÃÌº” µœ÷¥˙¬Î.
+		// TODO: Âú®Ê≠§Â§ÑÊ∑ªÂä†ÂÆûÁé∞‰ª£Á†Å.
 	}
-	
+
 }

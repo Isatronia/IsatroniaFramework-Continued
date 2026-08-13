@@ -5,12 +5,13 @@
 #include <fstream>
 #include <deque>
 #include <vector>
+#include <format>
 #include <map>
 
-#include "DDApp.h"
-#include "Exception.h"
-#include "RuntimeException.h"
-#include "BitMap.h"
+#include "IsatroniaFrame/Demo/DemoGame.h"
+#include "IsatroniaFrame/Isatronia/Platform/DDApp.h"
+#include "IsatroniaFrame/Isatronia/Platform/D2DApp.h"
+#include "IsatroniaFrame/Isatronia/Platform/RenderingBackend.h"
 
 using std::string;
 using std::deque;
@@ -18,45 +19,36 @@ using std::vector;
 using std::map;
 using std::pair;
 
-//#define __POSTERR(str) {MessageBox(0, str, "Error", NULL);}
-//#define DXInit_s(res, str) { if (FAILED(res)) {__POSTERR(str);return false; } }
-//#define InitDDStruct(dds) {memset(&dds, 0, sizeof(decltype(dds)); dds.dwsize = decltype(dds))}
-
-//#define __GAME_STATE_MENU__		0
-//#define __GAME_STATE_RUN__		1
-//#define __GAME_STATE_WIN__		2
-//#define __GAME_STATE_DIE__		3
-//#define __GAME_STATE_END__		4
-//#define __GAME_STATE_STGINIT__	5
-
 using namespace Isatronia::Windows;
 
-enum class GameState
-{
-	menu,
-	run,
-	win,
-	die,
-	end,
-	stginit
-};
+extern void DemoGameUnitTest();
 
-class TestApp :public DDApp
+template<typename Backend>
+class TestApp : public Backend
 {
 public:
 
-	//TestApp(HINSTANCE hInstance) :App(hInstance) { mFullScreenState = false; };
-	explicit TestApp(HINSTANCE hInstance, int Width = 1920, int Height = 1080) :DDApp(hInstance) { mFullScreenState = false; mClientWidth = Width; mClientHeight = Height; };
-	virtual LRESULT MsgProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
-	virtual void Initialize();
+	explicit TestApp(HINSTANCE hInstance, int Width = 1920, int Height = 1080) :Backend(hInstance) { this->mClientWidth = Width; this->mClientHeight = Height; };
+	virtual LRESULT msgProc(HWND hwnd, UINT mMessage, WPARAM wParam, LPARAM lParam);
+	virtual void initialize();
 	virtual void GlobalInitialization();
+	virtual void finalize();
 private:
-	virtual void Draw(const Timer& Timer)override;
-	virtual void Update(const Timer& Timer)override;
+	virtual void LogicTick(const Isatronia::Framework::Timer& Timer);
+	virtual void draw(const Isatronia::Framework::Timer& Timer)override;
+	virtual void update(const Isatronia::Framework::Timer& Timer)override;
+
+	inline void logDebugString(std::string&& s) { mDebugStrings.emplace_back(std::move(s)); };
+protected:
+	virtual void KeyDownEvent(WPARAM wParam);
 
 public:
-	void Pause() { mAppPaused = true; return; };
-	void unPause() { mAppPaused = false; return; };
+	void Pause() { this->mAppPaused = true; return; };
+	void unPause() { this->mAppPaused = false; return; };
+
+private:
+	std::vector<string> mDebugStrings = std::vector<string>();
+	size_t bkg_id = 0;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -73,17 +65,26 @@ int APIENTRY WinMain(
 {
 	using std::ifstream;
 
+	std::locale::global(std::locale("en_US.UTF-8"));
+
 	// buffer String
 	char sz[100] = { 0 };
 
 	try
 	{
-		// Ç°ÖÃÊý¾ÝÔØÈë
+		// Runtime backend selection (Auto currently resolves to DDraw).
+		const auto backend = RenderingBackend::ResolveBackend(
+			RenderingBackend::ParseCommandLine(GetCommandLineW()));
+		if ( backend == Isatronia::Rendering::BackendType::D2D )
+		{
+			TestApp<D2DApp> app(hInstance);
+			app.initialize();
+			return app.run();
+		}
 
-		// Init App
-		TestApp app(hInstance);
-		app.Initialize();
-		return app.Run();
+		TestApp<DDApp> app(hInstance);
+		app.initialize();
+		return app.run();
 	}
 	catch ( Isatronia::Exception::Exception* e )
 	{
@@ -98,261 +99,103 @@ int APIENTRY WinMain(
 	return -1;
 }
 
-void TestApp::Draw(const Timer& Timer)
+template<typename Backend>
+void TestApp<Backend>::LogicTick(const Isatronia::Framework::Timer& Timer)
+{
+	Stage::getInstance().onPhysics();
+}
+
+template<typename Backend>
+void TestApp<Backend>::draw(const Isatronia::Framework::Timer& Timer)
+{
+	using Isatronia::Resource::ImageManager;
+	auto bkg_ptr = ImageManager::get(bkg_id);
+	this->mRenderingContext->submit({ bkg_ptr, bkg_ptr->getImageRect(), Isatronia::Rendering::ScaleMode::Fixed });
+	Stage::getInstance().onRendering();
+}
+
+template<typename Backend>
+void TestApp<Backend>::update(const Isatronia::Framework::Timer& Timer)
+{
+	// Logic Tick
+	__int64 bgnTime = GetTickCount64();
+	LogicTick(Timer);
+	logDebugString(std::format("Logic Time Used: {}", GetTickCount64() - bgnTime));
+	bgnTime = GetTickCount64();
+	this->mTimer.sign();
+
+	// Rendering Tick
+	this->mRenderingContext->beginFrame();
+	draw(Timer);
+	logDebugString(std::format("FPS:{}", 1000.0f / static_cast<float>( this->mTimer.deltaTime() )));
+
+	for ( int i = 0; i < mDebugStrings.size(); ++i )
+	{
+		std::wstring _DebugInfo = std::wstring(mDebugStrings[i].begin(), mDebugStrings[i].end());
+		this->mRenderingContext->drawDebugText(10, 30 + 15 * i, _DebugInfo);
+	}
+	vector<string>().swap(mDebugStrings);
+	mDebugStrings.reserve(8);
+
+	this->mRenderingContext->present();
+	this->mRenderingContext->endFrame();
+}
+
+template<typename Backend>
+void TestApp<Backend>::KeyDownEvent(WPARAM wParam)
 {
 	
+}
+
+template<typename Backend>
+void TestApp<Backend>::GlobalInitialization()
+{
+	this->setFrameRate(1000);
+	Isatronia::Resource::ImageManager::initialize();
+	Isatronia::Resource::AnimationManager::initialize();
+	Isatronia::Physics::AABBManager::initialize();
+	Isatronia::Physics::PA2DManager::initialize();
+
+	Isatronia::Resource::ImageManager::setLoader(std::make_unique<Isatronia::Resource::BitmapLoader>());
+	Isatronia::Resource::AnimationManager::setLoader(std::make_unique<Isatronia::Resource::AnimationLoader>());
+
+	auto [id, img] = Isatronia::Resource::ImageManager::load("F:\\Programs\\Visual Studio 2022\\IsatroniaFrame\\rcs\\bkg.bmp");
+	bkg_id = id;
+	//------------------------------------------------------------------------------
+	// Test Data load
+	//------------------------------------------------------------------------------
+	
+	DemoGameUnitTest();
+	Stage::getInstance().setRenderingContext(this->mRenderingContext);
+	Stage::getInstance().startPhysics();
 	return;
 }
 
-void TestApp::Update(const Timer& Timer)
+template<typename Backend>
+void TestApp<Backend>::initialize()
 {
-	// TODO: ÔÚ´Ë´¦Ìí¼ÓÊµÏÖ´úÂë.
-
-	// To Draw Debug Info
-	HDC hdc;
-	COLORREF old_fcol, old_bcol;
-	int old_tmode;
-
-	memset(&mDDSD, 0, sizeof(mDDSD));
-	mDDSD.dwSize = sizeof(mDDSD);
-	if ( FAILED(mlpDDSurefacePrimary->Lock(NULL, &mDDSD,
-		DDLOCK_SURFACEMEMORYPTR | DDLOCK_WAIT,
-		NULL)) )
-	{
-		//MessageBox(mhMainWnd, "Lock Falied", "Error", MB_OK);
-		//PostQuitMessage(0);
-		return;
-	}
-
-	Draw(Timer);
-
-	if ( FAILED(mlpDDSurefacePrimary->Unlock(NULL)) )
-	{
-		MessageBoxA(mhMainWnd, "Unlock Falied", "Error", MB_OK);
-		PostQuitMessage(0);
-		return;
-	}
-
-	//if (!ShowDebugInfo)	return;
-	if ( FAILED(mlpDDSurefacePrimary->GetDC(&hdc)) )
-	{
-		Exception* e = new Exception("DC get ERR");
-		e->showErrorDialog();
-		delete e;
-		return;
-	}
-	old_fcol = SetTextColor(hdc, RGB(255, 255, 255));
-	old_bcol = SetBkColor(hdc, RGB(0, 0, 0));
-	old_tmode = SetBkMode(hdc, TRANSPARENT);
-
-	//sprintf_s(debug, "RECT: left:%d right:%d top:%d bottom:%d", Chara.detectRect.left, Chara.detectRect.right, Chara.detectRect.top, Chara.detectRect.bottom);
-	//TextOut(hdc, 0, 30, debug, strlen(debug));
-	//sprintf_s(debug, "CharaPos X:%d Y:%d  CharaState:%d CenterPos: x:%d y:%d", Chara.GetX(), Chara.GetY(), Chara.GetDieState(), Chara.GetCenterPos().x, Chara.GetCenterPos().y);
-	//TextOut(hdc, 0, 45, debug, strlen(debug));
-	//sprintf_s(debug, "GoalRect:  left:%d right:%d top:%d bottom:%d", GoalList[mStage].left, GoalList[mStage].right, GoalList[mStage].top, GoalList[mStage].bottom);
-	//TextOut(hdc, 0, 60, debug, strlen(debug));
-	//sprintf_s(debug, "GameState:%d SubStateSlected:%d Stage:%d", mGameState, mSubStateSlected, mStage);
-	//TextOut(hdc, 0, 75, debug, strlen(debug));
-	//sprintf_s(debug, "LeftEnimy: %d", EnimyList.size());
-	//TextOut(hdc, 0, 90, debug, strlen(debug));
-
-	SetTextColor(hdc, old_fcol);
-	SetBkColor(hdc, old_bcol);
-	SetBkMode(hdc, old_tmode);
-	if ( FAILED(mlpDDSurefacePrimary->ReleaseDC(hdc)) )
-	{
-		Exception* e = new Exception("DC release ERR");
-		e->showErrorDialog();
-		delete e;
-		return;
-	}
-
-	return;
-}
-
-void TestApp::GlobalInitialization()
-{
-	return;
-}
-
-//void TestApp::StageInit()
-//{
-//	using namespace std;
-//	RECT r;
-//	char FileName[50];
-//	int index = 0, x = 0, y = 0;
-//	string sz;
-//
-//	sprintf_s(FileName, "rcs\\stage%d.uvcsource", mStage);
-//	ifstream fin(FileName);
-//	if (!fin.is_open()) return;
-//
-//	while (fin >> index)
-//	{
-//		fin >> x >> y;
-//		EnimyList.push_back(CEnimy(EnimyDict[index], x, y));
-//	}
-//
-//	fin.close();
-//}
-
-//void TestApp::KeyDownEvent(WPARAM wParam)
-//{
-//	return;
-	//switch (wParam)
-	//{
-	//case VK_UP:
-	//case 'W':
-	//case 'X':
-	//	switch (mGameState)
-	//	{
-	//	case __GAME_STATE_MENU__:
-	//		mSubStateSlected -= 1;
-	//		if (mSubStateSlected < 0)
-	//			mSubStateSlected = 0;
-	//		break;
-	//	case __GAME_STATE_RUN__:
-	//		Chara.Jump();
-	//		Chara.Fall();
-	//		break;
-	//	}
-	//
-	//	break;
-	//case VK_LEFT:
-	//case 'A':
-	//	Chara.RunLeft();
-	//	break;
-	//case VK_DOWN:
-	//case 'S':
-	//	switch (mGameState)
-	//	{
-	//	case __GAME_STATE_MENU__:
-	//		mSubStateSlected += 1;
-	//		if (mSubStateSlected > 1)
-	//			mSubStateSlected = 1;
-	//		break;
-	//	case __GAME_STATE_RUN__:
-	//		break;
-	//	default:break;
-	//	}
-	//
-	//	break;
-	//case VK_RIGHT:
-	//case 'D':
-	//	Chara.RunRight();
-	//	break;
-	//
-	//case 'Z':
-	//case VK_RETURN:
-	//	switch (mGameState)
-	//	{
-	//	case __GAME_STATE_MENU__:
-	//		switch (mSubStateSlected)
-	//		{
-	//		case __MENU_NEWGAME__:
-	//			mGameState = __GAME_STATE_STGINIT__;
-	//			mSubStateSlected = 0;
-	//			Chara.Fall();
-	//			break;
-	//		case __MENU_EXIT__:
-	//			PostQuitMessage(0);
-	//			break;
-	//		default:break;
-	//		}
-	//		break;
-	//
-	//	case __GAME_STATE_RUN__:
-	//	{
-	//		Chara.Fireing();
-	//	}
-	//	break;
-	//
-	//	default:
-	//		break;
-	//	}
-	//
-	//	break;// end return.
-	//case VK_ESCAPE:
-	//	PostQuitMessage(0);
-	//	break;// end ESC
-	//case VK_F2:
-	//	mAppPaused = !mAppPaused;
-	//	break;// end f2
-	//
-	//case VK_F3:
-	//	ShowDebugInfo = !ShowDebugInfo;
-	//	break;
-	//default:
-	//	break;
-	//}
-	//return;
-//}// End KeyDown Event
-
-//void TestApp::KeyUpEvent(WPARAM wParam)
-//{
-//	switch (wParam)
-//	{
-//	case VK_UP:
-//	case 'W':
-//		break;
-//	case VK_DOWN:
-//	case 'S':
-//		break;
-//	case VK_LEFT:
-//	case VK_RIGHT:
-//	case 'A':
-//	case 'D':
-//		//Chara.StopRun();
-//		break;
-//
-//	default:
-//		break;
-//	}
-//	return;
-//}
-
-//void TestApp::SetCameraPos(LONG x, LONG y)
-//{
-//	Camerax = x;
-//	Cameray = y;
-//	return;
-//}
-
-void TestApp::Initialize()
-{
-	// TODO: ÔÚ´Ë´¦Ìí¼ÓÊµÏÖ´úÂë.
-	if ( !InitMainWindow() )
-	{
-		throw new Isatronia::Exception::RuntimeException(
-			"Initralize main window Failed.");
-	}
-
-	if ( !InitDDraw() )
-	{
-		throw new Isatronia::Exception::RuntimeException(
-			"Initralize DirectDraw Failed.");
-	}
+	Backend::initialize();
 	GlobalInitialization();
-	OnResize();
 	return;
 }
 
-LRESULT TestApp::MsgProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
+template<typename Backend>
+LRESULT TestApp<Backend>::msgProc(HWND hwnd, UINT mMessage, WPARAM wParam, LPARAM lParam)
 {
-	// TODO: ÔÚ´Ë´¦Ìí¼ÓÊµÏÖ´úÂë.
-	switch ( msg )
+	// TODO: åœ¨æ­¤å¤„æ·»åŠ å®žçŽ°ä»£ç .
+	switch ( mMessage )
 	{
 	case WM_ACTIVATE:
 		if ( LOWORD(wParam) == WA_INACTIVE )
 		{
 			// when the Window is inactive, pause the game.
-			mAppPaused = true;
-			mTimer.Stop();
+			this->mAppPaused = true;
+			this->mTimer.stop();
 		}
 		else
 		{
-			mAppPaused = false;
-			mTimer.Start();
+			this->mAppPaused = false;
+			this->mTimer.start();
 		}
 		return 0;
 		break;
@@ -361,469 +204,48 @@ LRESULT TestApp::MsgProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
 	}
 	break;
 	case WM_KEYDOWN:
-		//KeyDownEvent(wParam);
+		KeyDownEvent(wParam);
+		Stage::getInstance().onKeyDown(wParam, lParam);
 		break;
 	case WM_KEYUP:
 	{
 		//KeyUpEvent(wParam);
+		Stage::getInstance().onKeyUp(wParam, lParam);
 		break;
 	}
 	case WM_PAINT:
 	{
 		PAINTSTRUCT ps;
 		HDC hdc = BeginPaint(hwnd, &ps);
-		// TODO: ÔÚ´Ë´¦Ìí¼ÓÊ¹ÓÃ hdc µÄÈÎºÎ»æÍ¼´úÂë...
+		// TODO: åœ¨æ­¤å¤„æ·»åŠ ä½¿ç”¨ hdc çš„ä»»ä½•ç»˜å›¾ä»£ç ...
 		EndPaint(hwnd, &ps);
 	}
 	break;
 	case WM_MOVE:
 	{
-		OnResize();
+		this->onResize();
 	}
 	break;
 	case WM_DESTROY:
+		this->stopRendering();
+		finalize();
 		PostQuitMessage(0);
 		break;
 	default:
-		return DefWindowProc(hwnd, msg, wParam, lParam);
+		return DefWindowProc(hwnd, mMessage, wParam, lParam);
 	}
 	return 0;
 }
 
-/*
-
-int flag = 0;// ÓÃÓÚ²¿·ÖÅÐ¶¨
-	int judx = 0, judy = 0;
-	RGBInfo col;// for debug
-	int step = 0;
-
-	switch (mGameState)
-	{
-	case __GAME_STATE_MENU__:
-	{
-		DrawImageToDDSurface(MenuBkg, mDDSD, MenuBkg.GetRect(), 0, 0);
-		for (int i = 0; i < __MAX_MENU__; i++)
-		{
-			DrawImageToDDSurface(Menu[i][(i == mSubStateSlected)], mDDSD, Menu[i][(i == mSubStateSlected)].GetRect(), 1500, (i + 25) * 25);
-		}
-	}// end menu
-	break;
-	case __GAME_STATE_RUN__:
-	{
-		// ÉãÏñ»úÏÈ×öÒ»ÏÂÒÆ¶¯
-		if (Chara.GetX() > 960 && Chara.GetX() < (Map.mBitMapInfoHeader.biWidth - 960))
-		{
-			Camerax = Chara.GetX() - 960;
-		}
-
-		if (Chara.GetX() < 960)
-		{
-			Camerax = 0;
-		}
-
-		// ÏÖÔÚ×¼±¸Ð´Ò»ÏÂµôÂäµÄÅÐ¶¨
-		// Ë¼Â·ÊÇ¶ÔÍæ¼Ò½ÇÉ«ÏÂ·½ÖðÏñËØ½øÐÐrgb±È¶Ô£¬Èç¹ûºÍ±³¾°ÑÕÉ«Ò»ÑùËµÃ÷Ã»ÓÐÂä½Åµã
-		// ¾ÍÍùÏÂµô(0v0)
-
-		// Anim slect
-		// Õâ¸öÊÇ»­±³¾°µÄ
-		DrawImageToDDSurface(TestApp::bkg, mDDSD, TestApp::bkg.GetRect(), 0, 0);
-
-		// ÕâÀï»­µØÍ¼
-		DrawImageToDDSurface(Map, mDDSD, Map.GetCameraRECT(Camerax, Cameray, mClientWidth, mClientHeight), 0, 0);
-
-		// ¿ªÊ¼µôÂä±È¶Ô
-		// Ê¹ÓÃÅÐ¶¨¾ØÐÎÀ´¿´¿´µ½Í·Ã»
-		// ÒòÎªÊÇÖðÖ¡²Ù×÷µÄËùÒÔÃ¿´ÎÖ»ÐèÒª±È¶ÔVyÐÐÏñËØ
-		// Èç¹ûyÖá·½ÏòËÙ¶ÈÐ¡ÓÚÁãËµÃ÷ÕýÔÚÍùÉÏ·É£¬²»ÓÃ¹Ü
-		if (Chara.Getvy() >= 0)
-		{
-			// Èç¹û½ÇÉ«ÕýÔÚµôÂä
-			if (Chara.IsFalling())
-			{
-				for (int j = 0; j < Chara.Getvy(); j++)
-				{
-					for (int i = Chara.detectRect.left; i < Chara.detectRect.right; i++)
-					{
-						// ¼ÆËãÒª¼ì²âµÄÖµÊ±Ò»¶¨¼Ç×¡ÒªËãÏà¶Ô×ø±ê
-						// Òª¼ì²âµÄxÖµ·¶Î§Îª Åö×²Ïä×ó -- Åö×²ÏäÓÒ
-						judx = Chara.GetX() - Camerax + i;
-						// Òª¼ì²âµÄyÖµ·¶Î§Îª Åö×²ÏäÏÂ -- Åö×²ÏäÏÂ+ yÖá·½ÏòËÙ¶È
-						judy = Chara.GetY() - Cameray + Chara.detectRect.bottom + j;
-
-						// ³¬³ö±ß½çÃ»ÓÐ¼ì²â±ØÒª
-						if (judx > mClientWidth || judx < 0) break;
-						if (judy > mClientHeight || judy < 0) break;
-
-						//ÖðÏñËØ±È¶Ô,ÓÐÇ½¾ÍÕ¾×¡
-						// ÒòÎª¶¼ÊÇÔÚÖ÷±íÃæÉÏ½øÐÐ¼ì²âËùÒÔ²¢²»ÓÃ¼õÉãÏñ»úËãÏà¶Ô×ø±ê
-						if (GetPixelRGB(judx, judy) != TestApp::bkg.GetPixelRGB(judx, judy))
-						{
-							Chara.ForceSetVy(j);
-							Chara.StopFall();
-						}
-					}
-					// ÕâÀï¸Ä¹ýËµÃ÷Ö®Ç°µÄÑ­»·ÖÐÒÑ¾­·¢ÏÖÒì³££¬¿ÉÒÔÍË³öÑ­»·
-					if (!Chara.IsFalling()) break;
-				}
-			}
-			// Íæ¼ÒÃ»ÔÚµôÂä¹ý³ÌÖÐµÄ»°Ã¿Ò»Ö¡¼ì²âÒ»ÏÂÊÇ·ñ»áµôÂä
-			else
-			{
-				flag = 0;
-				for (int i = Chara.detectRect.left; i < Chara.detectRect.right; i++)
-				{
-					// Åö×²¼ì²âÆðÖ¹£º
-					// xÖá£º Åö×²Ïä×óÓÒ
-					judx = Chara.GetX() - Camerax + i;
-					judy = Chara.GetY() - Cameray + Chara.detectRect.bottom + 1;
-					if (GetPixelRGB(judx, judy) == TestApp::bkg.GetPixelRGB(judx, judy))
-					{
-						// ´Ë´¦flag±äÁ¿ÓÃÓÚ±£´æÃ¿ÐÐÖÐÓë±³¾°É«Ò»ÖÂµÄÏñËØ¸öÊý
-						flag++;
-					}
-				}
-				// ·¢ÏÖÈËÎïÒÑ¾­ÍêÈ«Àë¿ªÆ½Ì¨
-				if (flag >= (Chara.detectRect.right - Chara.detectRect.left))
-				{
-					Chara.Fall();
-				}
-			}
-		}
-		// ÕâÀï½øÐÐ×óÓÒÅö×²¼ì²â£¬Ö÷ÒªÓÃÓÚÈËÎï×²Í£²»»á¿¨½øÇ½Àï
-		if (Chara.Getvx() != 0 && Chara.Getvy() >= 20)
-		{
-			flag = 0;
-			// ¸Ä±äÒ»ÏÂÏµÊý£¬¼ò»¯ºóÐøÅÐ¶¨
-			if (Chara.Getvx() > 0)	flag = 1;
-			if (Chara.Getvx() < 0)	flag = -1;
-
-			// Ëã³öÏà¶Ô×ø±ê
-			// ÆäÖÐx×ø±êÎª Íæ¼ÒÖÐÐÄ×ø±ê
-			judx = Chara.GetX() - Camerax	// »ù×¼×ø±ê£¨ÔÚÉãÏñ»úÊÓ½ÇÏÂµÄÖÐÐÄ×ø±ê
-				+ ((Chara.detectRect.left + Chara.detectRect.right) >> 1)	// ¼ÓÉÏÕâ¸öÖµºóµÃµ½½ÇÉ«µÄxÖÐÐÄ
-				+ (flag * ((Chara.detectRect.right - Chara.detectRect.left) >> 1)); // Ëã³öÅö×²ÏäÏà¶ÔÉãÏñ»úµÄÅÐ¶¨ÆðÊ¼x
-			judy = Chara.GetY() - Cameray;
-			for (int i = 0; i < Chara.Getvx(); i++)
-			{
-				for (int j = judy + Chara.detectRect.top; j < judy + Chara.detectRect.bottom; j++)
-				{
-					if (GetPixelRGB(judx + i * flag, j) != TestApp::bkg.GetPixelRGB(judx + i * flag, j))
-					{
-						Chara.ForceSetVx(i * flag);
-						break;
-					}
-				}
-				// ²»ÊÇ±ê×¼ÖµËµÃ÷±»¸Ä¹ýÁË£¬Ç°Ãæ¼ì²âµ½Ç½±ÚÁË
-				if (abs(Chara.Getvx()) != Chara.GetStdVx())	break;
-			}
-		}
-		if (mStage >= GoalList.size())
-		{
-			Chara.SetDieState(__DIE_STATE_WIN__);
-		}
-		else
-		{
-			if (IsIn(Chara.GetCenterPos(), GoalList[mStage]))
-			{
-				Chara.SetDieState(__DIE_STATE_WIN__);
-			}
-		}
-
-		if (Chara.GetDieState() == __DIE_STATE_WIN__)
-		{
-			mGameState = __GAME_STATE_WIN__;
-		}
-		if (Chara.GetDieState() == __DIE_STATE_DIE__)
-		{
-			mGameState = __GAME_STATE_DIE__;
-		}
-
-		Chara.Move();
-
-		// ÕýÔÚ¿ª»ð
-		if (Chara.IsFireing())
-		{
-			step = 1;
-			if (!Chara.IsFaceRight())step = -1;
-			for (int i = Chara.GetX() + (Chara.IsFaceRight() ? Chara.detectRect.right : Chara.detectRect.left) - Camerax; i > 0 && i < mClientWidth; i = i + step)
-			{
-				PlotPixel(mDDSD, i, Chara.GetY() + 36, 255, 231, 46);
-			}
-			Chara.Fired();
-			for (auto x : EnimyList)
-			{
-				if (x.Box.top < Chara.GetY() + 36 && x.Box.bottom > Chara.GetY() + 36)
-				{
-					x.Damage(10);
-				}
-			}
-			for (int i = 0; i < EnimyList.size();)
-			{
-				if (EnimyList[i].mDeath)
-				{
-					EnimyList.erase(EnimyList.begin() + i);
-				}
-				else
-				{
-					i = i + 1;
-				}
-			}
-		}
-
-		// Õâ¸öÊÇ»­Íæ¼ÒµÄ
-		DrawImageToDDSurface(Chara.GetBMP(), mDDSD, Chara.GetBMP().GetRect(), Chara.GetX() - Camerax, Chara.GetY() - Cameray);
-
-		for (auto x : EnimyList)
-		{
-			DrawImageToDDSurface(x.GetCurImage(), mDDSD, x.GetCurImage().GetRect(), x.x - Camerax, x.y - Cameray);
-		}
-	}
-	break;// end RUN
-	case __GAME_STATE_WIN__:
-	{
-		Chara.ForceSetVx(20);
-
-		Chara.ForceSetPos(Chara.GetX() + 20, Chara.GetY());
-		Chara.Count();
-		// Õâ¸öÊÇ»­±³¾°µÄ
-		DrawImageToDDSurface(TestApp::bkg, mDDSD, TestApp::bkg.GetRect(), 0, 0);
-
-		// ÕâÀï»­µØÍ¼
-		DrawImageToDDSurface(Map, mDDSD, Map.GetCameraRECT(Camerax, Cameray, mClientWidth, mClientHeight), 0, 0);
-		DrawImageToDDSurface(Chara.GetBMP(), mDDSD, Chara.GetBMP().GetRect(), Chara.GetX() - Camerax, Chara.GetY() - Cameray);
-		if (Chara.GetX() >= Map.mBitMapInfoHeader.biWidth)
-			mGameState = __GAME_STATE_STGINIT__;
-	}
-	break;
-	case __GAME_STATE_DIE__:
-	{
-	}
-	break;
-	case __GAME_STATE_STGINIT__:
-	{
-		Chara.SetDieState(__DIE_STATE_ALIVE__);
-		Chara.ForceSetPos(10, 10);
-		mGameState = __GAME_STATE_RUN__;
-		mStage = mStage + 1;
-		StageInit();
-
-		if (mStage >= GoalList.size())
-		{
-			mStage = 0;
-			mGameState = __GAME_STATE_END__;
-			break;
-		}
-	}
-	break;
-	case __GAME_STATE_END__:
-	{
-		mGameState = __GAME_STATE_MENU__;
-	}
-	break;
-	default:break;
-	}// end Switch
-	return;
-
-// º¯ÊýµÄÇ°ÖÃÉùÃ÷
-inline bool IsIn(POINT p, RECT rect);
-
-// Init Class's static member.
-int Role::mClientWidth = 800;
-int Role::mClientHeight = 600;
-Image TestApp::bkg;
-
-// Stage Map
-Image Map;
-// Menu Bkg.
-Image MenuBkg;
-// new Charas.(BOBs)
-Role Chara(10, 10);
-// Chara's AnimList
-int Animlist[6] = { 1, 2, 3, 4, 3, 2 };
-// MenuItem.
-std::string menuItem[2] = { "newGame", "exit" };
-
-// Enimys
-map<int, CEnimy> EnimyDict;
-vector<CEnimy> EnimyList;
-vector<RECT> GoalList;
-
-char debug[100] = {};
-
-				flag = 0;
-				// Èç¹û¿¨Ç½ÀïÁË
-				for (int i = Chara.detectRect.left; i < Chara.detectRect.right; i++)
-				{
-					judx = Chara.GetX() + i;
-					judy = Chara.GetY() + Chara.detectRect.bottom - 1;
-					// ÓÉÓÚÕâ¸öÊ±ºò»¹Ã»ÓÐ»­ÈËÎïËùÒÔ¿ÉÒÔÕâÃ´¼ì²â£º
-					if (GetPixelRGB(judx, judy) != Role::bkg.GetPixelRGB(judx, judy))
-					{
-						flag += 1;// ÉèÖÃÒ»¸öÅÐ¶¨µÄÌØÊâÖµ,ËµÃ÷¿¨Ç½ÀïÁË
-						break;
-					}
-				}
-				// Èç¹ûÃ»¿¨Ç½Àï
-				// ½øÐÐÂäµØ¼ì²â
-				if (flag <= 3)
-switch (mGameState)
-	{
-	case __GAME_STATE_MENU__:
-	{
-	}
-	break;
-	case __GAME_STATE_RUN__:
-	{
-		Draw(Timer);
-		RECT src, dest;
-		src.left = Role::mCamerax;
-		src.right = Role::mCamerax + Role::mClientx;
-
-		src.top = Role::mCameray;
-		src.bottom = Role::mCameray + Role::mClienty;
-
-		dest.left = 0;
-		dest.top = 0;
-		dest.right = mClientWidth;
-		dest.left = mClientHeight;
-
-		if (FAILED(mlpDDSurefacePrimary->Blt(&dest, Role::canvas, &src, DDBLT_WAIT, NULL)))
-		{
-			__POSTERR("Blt Failed");
-		}
-	}
-	break;
-	default:break;
-	}
-DDSURFACEDESC2 ddsd;
-		memset(&ddsd, 0, sizeof(ddsd));
-		ddsd.dwSize = sizeof(ddsd);
-		ddsd.dwFlags = DDSD_CAPS | DDSD_WIDTH | DDSD_HEIGHT;
-		ddsd.ddsCaps.dwCaps = DDSCAPS_OFFSCREENPLAIN | DDSCAPS_VIDEOMEMORY;
-		ddsd.dwHeight = Height; ddsd.dwWidth = Width;
-
-		if (FAILED(app.mlpDD7->CreateSurface(&ddsd, &Role::canvas, NULL)))
-		{
-			throw 3;
-		}
-		Role::GetCanvasPF();
-
-abandon.
-
-void static DrawBkgToCanvas();
-	void static GetCanvasPF();
-
-void Role::DrawBkgToCanvas()
+template<typename Backend>
+void TestApp<Backend>::finalize()
 {
-	RECT SrcRect = { 0,0,mClientx, mClienty };
-	UCHAR r = 0, g = 0, b = 0;
+	Stage::getInstance().finalize();
+	Isatronia::Resource::AnimationManager::finalize();
+	Isatronia::Resource::ImageManager::finalize();
 
-	for (int j = 0; j < mClienty; j++)
-	{
-		for (int i = 0; i < mClientx; i++)
-		{
-			Role::bkg.GetPixelRGB(SrcRect.left + i, SrcRect.top + j, r, g, b);
-			//PlotPixel(ddsd, mClientRect.left + x, mClientRect.top + y, r, g, b);
-			PlotPixel(Role::canvas, i, j, r, g, b);
-		}
-	}
-
+	Isatronia::Physics::PhysicsActor2DManager::finalize();
+	Isatronia::Physics::AABBManager::finalize();
 	return;
 }
 
-void Role::GetCanvasPF()
-{
-	//memset(&CanvasPF, 0, sizeof(DDPIXELFORMAT));
-	//CanvasPF.dwSize = sizeof(DDPIXELFORMAT);
-	////CanvasPF.dwSize = sizeof(decltype(CanvasPF));
-
-	//canvas->GetPixelFormat(&CanvasPF);
-	return;
-}
-
-	void DrawImageToCanvas();
-void Role::DrawImageToCanvas()
-{
-	Image* tag = nullptr;
-	if (mfaceRight)
-	{
-		if (mAnimIndex)
-			tag = &rAnim[Animlist[mAnimIndex % 6]];
-		else
-			tag = &rAnim[0];
-	}
-	else
-	{
-		if (mAnimIndex)
-			tag = &lAnim[Animlist[mAnimIndex % 6]];
-		else
-			tag = &lAnim[0];
-	}
-
-	RECT SrcRect = tag->GetRect();
-	UCHAR r = 0, g = 0, b = 0;
-
-	for (int j = 0; j < SrcRect.bottom - SrcRect.top; j++)
-	{
-		for (int i = 0; i < SrcRect.right - SrcRect.left; i++)
-		{
-			tag->GetPixelRGB(SrcRect.left + i, SrcRect.top + j, r, g, b);
-			//PlotPixel(ddsd, mClientRect.left + x, mClientRect.top + y, r, g, b);
-			PlotPixel(canvas, mCharax + i, mCharay + j, r, g, b);
-		}
-	}
-
-	return;
-}
-
-if (Chara.mCharay + 20 < mClientRect.bottom)
-				Chara.mCharavy = 20;
-
-if (Chara.faceRight)
-		{
-			if (g_AnimIndex)
-				DrawImageToDDSurface(Chara.rAnim[Animlist[g_AnimIndex % 6]], mDDSD, Chara.rAnim[Animlist[g_AnimIndex % 6]].GetRect(), Chara.mCharax, Chara.mCharay);
-			else
-				DrawImageToDDSurface(Chara.rAnim[0], mDDSD, Chara.rAnim[0].GetRect(), Chara.mCharax, Chara.mCharay);
-		}
-		else
-		{
-			if (g_AnimIndex)
-				DrawImageToDDSurface(Chara.lAnim[Animlist[g_AnimIndex % 6]], mDDSD, Chara.lAnim[Animlist[g_AnimIndex % 6]].GetRect(), Chara.mCharax, Chara.mCharay);
-			else
-				DrawImageToDDSurface(Chara.lAnim[0], mDDSD, Chara.lAnim[0].GetRect(), Chara.mCharax, Chara.mCharay);
-		}
-
-int lpitch32 = (int)(mDDSD.lPitch >> 2);
-	UINT* video_buffer = (UINT*)mDDSD.lpSurface;
-
-	auto rd = [](int max = 255) {return rand() % max; };
-
-	//DrawImageToDDSurface(uBmp, mDDSD, uBmp.GetRect(), rd() + 100, rd() + 100);
-	//DrawImageToDDSurface(bkg, mDDSD, bkg.GetRect(), 0, 0);
-	//DrawImageToDDSurface(uBmp, mDDSD, uBmp.GetRect(), mCharax, mCharay);
-	DDSURFACEDESC2 ddsd;
-	memset(&ddsd, 0, sizeof(ddsd));
-	ddsd.dwSize = sizeof(ddsd);
-
-	//char sz[100] = { 0 };
-	//sprintf_s(sz, "Chara point:x = %d, y = %d", mCharax, mCharay);
-	//__POSTERR(sz);
-	//__POSTERR("Next Frame?");
-
-	for (int i = 0; i < 1000; i++)
-	{
-		video_buffer[rd(mClientWidth) + rd(mClientHeight) * lpitch32] = __RGB32BIT(rd(), rd(), rd(), rd());
-	}
-	// edge detect
-		if (Chara.mCharax + uBmp.mBitMapInfoHeader.biWidth > mClientWidth)
-			Chara.mCharax = mClientWidth - uBmp.mBitMapInfoHeader.biWidth;
-		if (Chara.mCharax < 0)
-			Chara.mCharax = 0;
-		if (Chara.mCharay + uBmp.mBitMapInfoHeader.biHeight > mClientHeight)
-			Chara.mCharay = mClientHeight - uBmp.mBitMapInfoHeader.biHeight;
-		if (Chara.mCharay < 0)
-			Chara.mCharay = 0;
-
-*/

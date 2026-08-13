@@ -4,47 +4,88 @@
 // Copyright (c) Ishgrina. All rights reserved.
 // Licensed under the MIT License.
 //--------------------------------------------------------------------------------------
-
 #include "Utils.h"
 #include <cstdint>
+#include <algorithm>
+#include <cctype>
+#include <iterator>
+#include <string>
 
 namespace Isatronia::Framework
 {
 	// Swap func for all types
 
-	// UvcRectÀà£º
-	UvcRect::UvcRect()
+	// UvcRectç±»ï¼š
+	IFRect::IFRect()
 	{
-		rect = { 0 };
-		msg = 0;
+		mRect = { 0 };
+		mMessage = 0;
 		return;
 	}
-	UvcRect::UvcRect(RECT& r) :UvcRect()
+	IFRect::IFRect(RECT& r) :IFRect()
 	{
-		rect = r;
-		msg = 0;
+		mRect = r;
+		mMessage = 0;
 		return;
 	}
-	UvcRect::UvcRect(RECT&& r)
+	IFRect::IFRect(RECT&& r) noexcept
 	{
-		rect = r;
-		msg = 0;
+		mRect = r;
+		mMessage = 0;
 		return;
 	}
 
-	UvcRect::~UvcRect() {};
+	IFRect::IFRect(IFRect& r)
+	{
+		mRect = r.mRect;
+		mMessage = r.mMessage;
+		return;
+	}
 
-	Isatronia::Resource::RGBAInfo getRGBAInfoInImageBuffer(
+	IFRect::IFRect(IFRect&& r) noexcept
+	{
+		mRect = r.mRect;
+		mMessage = r.mMessage;
+		return;
+	}
+
+	IFRect::~IFRect()
+	{
+		return;
+	}
+	RECT& IFRect::rect()
+	{
+		return mRect;
+	}
+
+	UINT& IFRect::msg()
+	{
+		return mMessage;
+	}
+
+	POINT IFRect::center()
+	{
+		return { ( mRect.left + mRect.right ) >> 1, ( mRect.top + mRect.bottom ) >> 1 };
+	}
+
+	IFRect& IFRect::operator=(IFRect _R)
+	{
+		mRect = _R.mRect;
+		mMessage = _R.mMessage;
+		return *this;
+	}
+
+	Isatronia::Resource::RGBAInfo GetRGBAInfoInImageBuffer(
 		const UCHAR* mBuffer,
 		const BITMAPINFOHEADER& mBitMapInfoHeader,
-		int x,
-		int y)
+		__int32 x,
+		__int32 y)
 	{
-		__int32 width = abs(mBitMapInfoHeader.biWidth); // ´¦Àí¸ºµÄbiWidth
+		__int32 width = abs(mBitMapInfoHeader.biWidth); // å¤„ç†è´Ÿçš„biWidth
 		__int32 bytesPerPixel = mBitMapInfoHeader.biBitCount / 8;
-		// ¼ÆËã¶ÔÆëºóµÄÃ¿ĞĞ×Ö½ÚÊı
+		// è®¡ç®—å¯¹é½åçš„æ¯è¡Œå­—èŠ‚æ•°
 		__int32 paddedWidth = ( width * bytesPerPixel + 3 ) & ~3;
-		// ¼ÆËãÆ«ÒÆÁ¿
+		// è®¡ç®—åç§»é‡
 		__int32 offset = y * paddedWidth + x * bytesPerPixel;
 
 		Isatronia::Resource::RGBAInfo col;
@@ -53,17 +94,17 @@ namespace Isatronia::Framework
 		case 16:
 		{
 			uint16_t pixel = *reinterpret_cast<const uint16_t*>( mBuffer + offset );
-			col.r = ( pixel >> 11 ) & 0x1F; // 5Î»ºìÉ«
-			col.g = ( pixel >> 5 ) & 0x3F; // 6Î»ÂÌÉ«
-			col.b = pixel & 0x1F;         // 5Î»À¶É«
+			col.r = ( pixel >> 11 ) & 0x1F; // 5ä½çº¢è‰²
+			col.g = ( pixel >> 5 ) & 0x3F; // 6ä½ç»¿è‰²
+			col.b = pixel & 0x1F;         // 5ä½è“è‰²
 			break;
 		}
-		case 24: // BGRË³Ğò
+		case 24: // BGRé¡ºåº
 			col.b = mBuffer[offset];
 			col.g = mBuffer[offset + 1];
 			col.r = mBuffer[offset + 2];
 			break;
-		case 32: // BGRAË³Ğò
+		case 32: // BGRAé¡ºåº
 			col.b = mBuffer[offset];
 			col.g = mBuffer[offset + 1];
 			col.r = mBuffer[offset + 2];
@@ -73,4 +114,73 @@ namespace Isatronia::Framework
 		}
 		return col;
 	}
+
+	std::pair<std::string_view, std::string_view> SplitKeyValue(std::string_view s, const char delimiter)
+	{
+		const size_t pos = s.find(delimiter);
+		if ( std::string_view::npos != pos )
+		{
+			return { s.substr(0, pos), s.substr(pos + 1) };
+		}
+		return { s, "" };
+	}
+	std::vector<std::string> SplitString(std::string_view s, char delimiter)
+	{
+		std::vector<std::string> tokens;
+		size_t start = 0;
+		size_t end = s.find(delimiter);
+
+		while ( end != std::string_view::npos )
+		{
+			if ( end > start ) tokens.emplace_back(s.substr(start, end - start));
+			start = end + 1;
+			end = s.find(delimiter, start);
+		}
+
+		// å¤„ç†æœ€åä¸€ä¸ªå­ä¸²
+		if ( start < s.size() ) tokens.emplace_back(s.substr(start));
+		return tokens;
+	}
+	std::string ToLower(const std::string& s)
+	{
+		std::string result;
+		result.reserve(s.size()); // é¢„åˆ†é…å†…å­˜ä¼˜åŒ–
+
+		std::transform(s.begin(), s.end(), std::back_inserter(result),
+			[] (unsigned char c) { return std::tolower(c); } // å¿…é¡»è½¬ä¸º unsigned char
+		);
+		return result;
+	}
+	std::string_view Strip(std::string_view s, std::string_view delimiters)
+	{
+		// Find the first character not in the delimiters set
+		size_t start = s.find_first_not_of(delimiters);
+		if ( std::string_view::npos == start )
+			return {}; // String is all delimiters
+
+		// Find the last character not in the delimiters set
+		size_t end = s.find_last_not_of(delimiters);
+		return s.substr(start, end - start + 1);
+	}
+
+#if defined(_WIN32)
+	std::string WStringToString(const std::wstring& wstr, UINT codePage)
+	{
+		if ( wstr.empty() )
+		{
+			return std::string();
+		}
+
+		__int32 requiredSize = WideCharToMultiByte(codePage, 0, wstr.c_str(), -1, nullptr, 0, nullptr, nullptr);
+		if ( 0 == requiredSize )
+		{
+			// Handle error
+			return std::string();
+		}
+
+		std::string str(requiredSize - 1, '\0');
+		WideCharToMultiByte(codePage, 0, wstr.c_str(), -1, &str[0], requiredSize, nullptr, nullptr);
+		return str;
+	}
+#endif
 }

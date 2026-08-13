@@ -2,37 +2,78 @@
 
 namespace Isatronia::Resource
 {
-	POINT ImageInfo::getSize()
+	ImageInfo::ImageInfo() noexcept
+	{
+		mSize = { 0 };
+		mBitCnt = 0;
+		mColorDepth = 0;
+		mRGBA = false;
+	}
+
+	ImageInfo::ImageInfo(ImageInfo& _I) noexcept
+	{
+		mSize = _I.mSize;
+		mBitCnt = _I.mBitCnt;
+		mColorDepth = _I.mColorDepth;
+		mRGBA = _I.mRGBA;
+	}
+
+	ImageInfo::ImageInfo(ImageInfo&& _I) noexcept
+	{
+		mSize = _I.mSize;
+		mBitCnt = _I.mBitCnt;
+		mColorDepth = _I.mColorDepth;
+		mRGBA = _I.mRGBA;
+	}
+	ImageInfo& ImageInfo::operator=(ImageInfo& _I) noexcept
+	{
+		mSize = _I.mSize;
+		mBitCnt = _I.mBitCnt;
+		mColorDepth = _I.mColorDepth;
+		mRGBA = _I.mRGBA;
+		return *this;
+	}
+
+	ImageInfo& ImageInfo::operator=(ImageInfo&& _I) noexcept
+	{
+		mSize = _I.mSize;
+		mBitCnt = _I.mBitCnt;
+		mColorDepth = _I.mColorDepth;
+		mRGBA = _I.mRGBA;
+		return *this;
+	}
+
+	POINT ImageInfo::getSize() const noexcept
 	{
 		return mSize;
 	}
 
-	__int32 ImageInfo::getWidth()
+	__int32 ImageInfo::getWidth() const noexcept
 	{
 		return mSize.x;
 	}
 
-	__int32 ImageInfo::getHeight()
+	__int32 ImageInfo::getHeight() const noexcept
 	{
 		return mSize.y;
 	}
 
-	__int32 ImageInfo::getBitCount()
+	__int32 ImageInfo::getBitCount() const noexcept
 	{
 		return mBitCnt;
 	}
 
-	__int32 ImageInfo::getPixelCount()
+	__int32 ImageInfo::getPixelCount() const noexcept
 	{
-		return (mSize.x * mSize.y);
+		return ( mSize.x * mSize.y );
 	}
 
-	__int32 ImageInfo::getColorDepth()
+	__int32 ImageInfo::getColorDepth() const noexcept
 	{
 		return mColorDepth;
 	}
 
-	bool ImageInfo::isRGBA()
+	bool ImageInfo::isRGBA() const noexcept
 	{
 		return mRGBA;
 	}
