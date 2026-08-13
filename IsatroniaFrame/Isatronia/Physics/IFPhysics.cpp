@@ -102,9 +102,9 @@ namespace Isatronia::Physics
 		{
 			for ( size_t _Id : mBroadPhaseDetector[static_cast<__int32>( _Step )]->collisionDetect(_ACTOR) )
 			{
-				obs_ptr<PhysicsActor2D> t = PhysicsActor2DManager::get(_Id);
-				obs_ptr<PhysicsActor2D>& bigger = _ACTOR->getHitBoxSize() > t->getHitBoxSize() ? _ACTOR : t;
-				obs_ptr<PhysicsActor2D>& smaller = _ACTOR->getHitBoxSize() <= t->getHitBoxSize() ? _ACTOR : t;
+				Framework::ObserverPtr<PhysicsActor2D> t = PhysicsActor2DManager::get(_Id);
+				Framework::ObserverPtr<PhysicsActor2D>& bigger = _ACTOR->getHitBoxSize() > t->getHitBoxSize() ? _ACTOR : t;
+				Framework::ObserverPtr<PhysicsActor2D>& smaller = _ACTOR->getHitBoxSize() <= t->getHitBoxSize() ? _ACTOR : t;
 				//------------------------------------------------------------------------------
 				// Narrow Phase Detector not finished, just loop here.
 				//------------------------------------------------------------------------------
@@ -135,7 +135,7 @@ namespace Isatronia::Physics
 			return input;
 		};
 
-		auto limitToWorld = [&] (obs_ptr<PhysicsActor2D>& _ACTOR, IFAABB2D& mWorldSize, IFAABB2D& ahb) {
+		auto limitToWorld = [&] (Framework::ObserverPtr<PhysicsActor2D>& _ACTOR, IFAABB2D& mWorldSize, IFAABB2D& ahb) {
 			float xdif = mWorldSize.getMidPoint().x - ahb.getMidPoint().x;
 			float ydif = mWorldSize.getMidPoint().y - ahb.getMidPoint().y;
 			// set Hitbox X axis.
@@ -165,7 +165,7 @@ namespace Isatronia::Physics
 			//------------------------------------------------------------------------------
 			// Static Detect Phase
 			//------------------------------------------------------------------------------
-			obs_ptr<PhysicsActor2D> _ACTOR = getActorObsp(_Aid);
+			Framework::ObserverPtr<PhysicsActor2D> _ACTOR = getActorObsp(_Aid);
 			_ACTOR->applyForce({ mGravity.x * _ACTOR->getRigidMass(), mGravity.y * _ACTOR->getRigidMass() }, dT);
 			_ACTOR->tick();
 			detector(PhysicsActorType::Kinematic, _ACTOR);
@@ -184,7 +184,7 @@ namespace Isatronia::Physics
 			//------------------------------------------------------------------------------
 			// Static Detect Phase
 			//------------------------------------------------------------------------------
-			obs_ptr<PhysicsActor2D> _ACTOR = getActorObsp(_Aid);
+			Framework::ObserverPtr<PhysicsActor2D> _ACTOR = getActorObsp(_Aid);
 			_ACTOR->applyForce({mGravity.x * _ACTOR->getRigidMass(), mGravity.y * _ACTOR->getRigidMass()}, dT);
 			//_ACTOR->setVielocity(applySqrt(_ACTOR->getVielocity()));
 			//_ACTOR->setVielocity(applyDumpling(_ACTOR->getVielocity()));

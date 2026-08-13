@@ -72,7 +72,7 @@ namespace Isatronia::Resource
 			for ( index = 0; index < 256; index++ )
 			{
 				// reverse the red and greed fields, maybe.
-				Swap(palette[index].peBlue, palette[index].peRed);
+				Framework::Swap(palette[index].peBlue, palette[index].peRed);
 
 				// always set the flags word to this
 				palette[index].peFlags = PC_NOCOLLAPSE;
@@ -113,7 +113,7 @@ namespace Isatronia::Resource
 					for ( __int32 x = 0; x < BitmapInfoHeader.biWidth; ++x )
 					{
 						image[y * BitmapInfoHeader.biWidth + x] =
-							GetRGBAInfoInImageBuffer(imageBuffer.get(), BitmapInfoHeader, x, src_y);
+							Isatronia::Framework::GetRGBAInfoInImageBuffer(imageBuffer.get(), BitmapInfoHeader, x, src_y);
 					}
 				}
 

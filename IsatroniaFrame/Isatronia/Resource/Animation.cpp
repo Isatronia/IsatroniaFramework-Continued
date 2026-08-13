@@ -153,7 +153,7 @@ namespace Isatronia::Resource
 				if ( "framerate" == key )
 				{
 					__int32 framerate = 0;
-					std::string Stripedval = Framework::Strip(val);
+					std::string_view Stripedval = Framework::Strip(val);
 					auto [ptr, ec] = std::from_chars(Stripedval.data(), Stripedval.data() + Stripedval.size(), framerate);
 					if ( ec == std::errc{} )
 					{ // successful conversion

@@ -131,7 +131,7 @@ void TestApp<Backend>::update(const Isatronia::Framework::Timer& Timer)
 
 	for ( int i = 0; i < mDebugStrings.size(); ++i )
 	{
-		wstring _DebugInfo = wstring(mDebugStrings[i].begin(), mDebugStrings[i].end());
+		std::wstring _DebugInfo = std::wstring(mDebugStrings[i].begin(), mDebugStrings[i].end());
 		this->mRenderingContext->drawDebugText(10, 30 + 15 * i, _DebugInfo);
 	}
 	vector<string>().swap(mDebugStrings);

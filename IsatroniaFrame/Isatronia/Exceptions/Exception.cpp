@@ -31,7 +31,7 @@ namespace Isatronia::Exception
 	//---------------------------------------------------------
 	// Exception Class
 	//---------------------------------------------------------
-	Exception::Exception(string Description) : exception(Description.c_str())
+	Exception::Exception(std::string Description) : exception(Description.c_str())
 	{
 		return;
 	}

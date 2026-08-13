@@ -93,7 +93,7 @@ namespace Isatronia::Physics
 		DirectX::XMVECTOR a = DirectX::XMLoadFloat2(&mRigid._acceleration);
 		DirectX::XMStoreFloat2(&mRigid._vielocity, DirectX::XMVectorAdd(v, a));
 
-		ObserverPtr<IFAABB2D> _AABB = getAABB();
+		Framework::ObserverPtr<IFAABB2D> _AABB = getAABB();
 
 		_AABB->mLeftBound += mRigid._vielocity.x;
 		_AABB->mRightBound += mRigid._vielocity.x;

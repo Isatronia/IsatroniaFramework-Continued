@@ -19,9 +19,9 @@ namespace Isatronia::Exception
 	//--------------------------------------------------
 	// Utils
 	//--------------------------------------------------
-	void ShowErrorDialog(std::string mMessage, std::string title = "Error");
-	void ShowErrorDialog(const char* mMessage, const char* title = "Error");
-	void ShowErrorDialog(std::wstring mMessage, std::wstring title = L"Error");
+	void ShowErrorDialog(std::string sMessage, std::string title = "Error");
+	void ShowErrorDialog(const char* szMessage, const char* title = "Error");
+	void ShowErrorDialog(std::wstring sMessage, std::wstring title = L"Error");
 
 	//--------------------------------------------------
 	// Base Exception
