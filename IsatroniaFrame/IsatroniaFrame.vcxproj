@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup Label="ProjectConfigurations">
     <ProjectConfiguration Include="Debug|Win32"><Configuration>Debug</Configuration><Platform>Win32</Platform></ProjectConfiguration>
@@ -126,12 +126,16 @@
     <ClCompile Include="Isatronia\Platform\IFMemory.cpp" />
     <ClCompile Include="Isatronia\Platform\RenderingBackend.cpp" />
     <ClCompile Include="Isatronia\Resource\Animation.cpp" />
+    <ClCompile Include="Isatronia\Resource\AseLoader.cpp" />
     <ClCompile Include="Isatronia\Resource\Bitmap.cpp" />
     <ClCompile Include="Isatronia\Resource\Image.cpp" />
     <ClCompile Include="Isatronia\Resource\ImageInfo.cpp" />
     <ClCompile Include="Isatronia\Resource\Resource.cpp" />
     <ClCompile Include="Isatronia\Resource\RGBInfo.cpp" />
     <ClCompile Include="Isatronia\Sprite\Sprite.cpp" />
+    <ClCompile Include="Isatronia\Sprite\AseSpriteLoader.cpp" />
+    <ClCompile Include="Isatronia\Sprite\IfspriteSpriteLoader.cpp" />
+    <ClCompile Include="Isatronia\Sprite\SpriteLoader.cpp" />
   </ItemGroup>
   <!-- ============ Header files (.h) ============ -->
   <ItemGroup>
@@ -163,6 +167,7 @@
     <ClInclude Include="Isatronia\Rendering\IRenderingContext.h" />
     <ClInclude Include="Isatronia\Rendering\RenderTypes.h" />
     <ClInclude Include="Isatronia\Resource\Animation.h" />
+    <ClInclude Include="Isatronia\Resource\AseLoader.h" />
     <ClInclude Include="Isatronia\Resource\BitMap.h" />
     <ClInclude Include="Isatronia\Resource\Image.h" />
     <ClInclude Include="Isatronia\Resource\ImageInfo.h" />
@@ -170,6 +175,9 @@
     <ClInclude Include="Isatronia\Resource\ResourceFactory.h" />
     <ClInclude Include="Isatronia\Resource\RGBInfo.h" />
     <ClInclude Include="Isatronia\Sprite\Sprite.h" />
+    <ClInclude Include="Isatronia\Sprite\AseSpriteLoader.h" />
+    <ClInclude Include="Isatronia\Sprite\IfspriteSpriteLoader.h" />
+    <ClInclude Include="Isatronia\Sprite\SpriteLoader.h" />
   </ItemGroup>
   <ItemGroup>
     <None Include="Isatronia.licenseheader" />

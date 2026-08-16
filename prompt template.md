@@ -1,22 +1,18 @@
-# Work Constraints
+# 当前工作
 
-## Goal
+## 目标
 
-修复`Document\Code analyze.md`中提到的问题
+将`loadSpriteFromAse`和`loadSpriteFromIfsprite`从Sprite中解耦，将加载过程改进为工厂模式，通过路由注册方式加载到系统中，以实现扩展性支持。
 
-## Context
+## 当前工作上下文
 
-- `/IsatroniaFrame/Isatronia/**`
-- `Document/code-style.md`
-- `Document/codestyle/fix plan.md`
+[Sprite.h](IsatroniaFrame/Isatronia/Sprite/Sprite.h)
+[Sprite.cpp](IsatroniaFrame/Isatronia/Sprite/Sprite.cpp)
 
-## Constraints
+## 需要满足的约束
 
-- 根据`fix plan.md`中的计划修复当前项目的代码
-  - 在进行实际修改前，应当保存当前版本代码到git仓库
-  - 在修改时，应当遵从`code-style.md`中的编码风格约束，除非会使项目无法运行
-    - 如果在修改时被迫保留了与当前编码风格不一致的代码，将其写入`Document/codestyle/reserved.md`
+- 在本轮工作中只拟定演进计划，不修改实际代码，不进行测试。
 
-## Done
+## 完成时
 
-- 输出修复结果到文件`/Document/codestyle/fix result.md`，以维持项目变更的可追踪性
+- Save change detail to `Document/latest.md` to track diff and update project document.

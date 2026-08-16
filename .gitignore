@@ -366,3 +366,8 @@ FodyWeavers.xsd
 
 # Documents
 /Document/
+
+# Art Resources for demo
+/rcs/
+
+/test/

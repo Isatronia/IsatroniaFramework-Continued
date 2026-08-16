@@ -1,28 +1,11 @@
 #include "Sprite.h"
-#include "Utils.h"
-#include "Macro.h"
-#include "../Exceptions/Exception.h"
+#include "SpriteLoader.h"
 
-#include <errors.h>
-#include <exception>
-#include <fstream>
+#include <stdexcept>
 
 namespace Isatronia::Sprite
 {
 	using Resource::AnimationManager;
-
-	template<typename T>
-	inline void _SWAP_AND_RELEASE(T*& _Source, T*& _Target)
-	{
-		if ( _Target )
-		{
-			if ( _Source )
-				delete _Source;
-			_Source = _Target;
-			_Target = nullptr;
-		}
-		return;
-	}
 
 	Sprite::Sprite()
 	{
@@ -32,30 +15,18 @@ namespace Isatronia::Sprite
 		mPlotMode = Isatronia::Rendering::ScaleMode::Fixed;
 	}
 
-	Sprite::Sprite(const std::string& path)
-	{
-		mAnimList = std::unordered_map<string, size_t>();
-		mState = SpriteState::beforeCreate;
-		mAnimationIndex = std::string();
-		mPlotMode = Isatronia::Rendering::ScaleMode::Fixed;
-	}
-
 	Sprite::Sprite(Sprite&& _S) noexcept
 	{
 		mAnimList.swap(_S.mAnimList);
 		mState = _S.mState;
 		mAnimationIndex = _S.mAnimationIndex;
 		mPlotMode = _S.mPlotMode;
-		// deal with pointers.
 		return;
 	}
 
 	Sprite::~Sprite()
 	{
-		for ( auto [s, anim] : mAnimList )
-		{
-			AnimationManager::release(anim);
-		}
+		releaseAnimations();
 		return;
 	}
 
@@ -69,6 +40,32 @@ namespace Isatronia::Sprite
 		return;
 	}
 
+	void Sprite::apply(SpriteLoadResult&& result)
+	{
+		if ( result.animations.empty() )
+		{
+			throw std::runtime_error("SpriteLoadResult contains no animations.");
+		}
+		if ( !result.defaultClip.empty() && !result.animations.contains(result.defaultClip) )
+		{
+			throw std::runtime_error("SpriteLoadResult default clip is not present in animations.");
+		}
+
+		releaseAnimations();
+		mAnimList.swap(result.animations);
+		mAnimationIndex = result.defaultClip.empty() ? mAnimList.begin()->first : result.defaultClip;
+		mPlotMode = result.scaleMode;
+		mState = SpriteState::created;
+		return;
+	}
+
+	void Sprite::loadSpriteFromFile(const std::filesystem::path path)
+	{
+		SpriteLoadResult result = SpriteLoaderFactory::getInstance().load(path);
+		apply(std::move(result));
+		return;
+	}
+
 	Framework::ObserverPtr<Image> Sprite::getRenderingTarget()
 	{
 		try
@@ -77,9 +74,8 @@ namespace Isatronia::Sprite
 		}
 		catch ( ... )
 		{
-			throw new std::runtime_error("Animation Index not included");
+			throw std::runtime_error("Animation Index not included");
 		}
-		return Framework::ObserverPtr<Image>();
 	}
 
 	void Sprite::setRenderingMode(Isatronia::Rendering::ScaleMode _m)
@@ -94,90 +90,28 @@ namespace Isatronia::Sprite
 
 	void Sprite::setCurrentAnimClip(std::string _key)
 	{
-		if ( mAnimList.contains(_key) ) { mAnimationIndex = _key; }
+		if ( mAnimList.contains(_key) )
+		{
+			mAnimationIndex = _key;
+		}
 		return;
 	}
 
 	void Sprite::finalize()
 	{
-		for ( auto [k, v] : mAnimList )
-		{
-			AnimationManager::release(v);
-		}
-		mState = Isatronia::Sprite::SpriteState::beforeCreate;
+		releaseAnimations();
+		mState = SpriteState::beforeCreate;
 		mAnimationIndex = "idle";
+		return;
 	}
 
-	//------------------------------------------------------------------------------
-	// Sprite Loader
-	//------------------------------------------------------------------------------
-
-	void Sprite::loadSpriteFromFile(const std::filesystem::path path)
+	void Sprite::releaseAnimations()
 	{
-		namespace fs = std::filesystem;
-		using Isatronia::Rendering::ScaleMode;
-		if ( !fs::exists(path) )
+		for ( auto [name, animId] : mAnimList )
 		{
-			throw std::runtime_error("File not found (path: " + path.string() + " )");
+			AnimationManager::release(animId);
 		}
-		std::ifstream file = std::ifstream(path);
-		if ( !file )
-		{
-			throw std::runtime_error("File not found (path: " + path.string() + " )");
-
-		}
-		string line = "";
-		try
-		{
-			while ( std::getline(file, line) )
-			{
-				// 处理每一行内容
-				auto [key, v] = Isatronia::Framework::SplitKeyValue(line);
-				auto keys = Isatronia::Framework::SplitString(key, ' ');
-				std::string val = Isatronia::Framework::MakeString(Isatronia::Framework::Strip(v));
-				if ( 1 == keys.size() )
-				{
-					if ( "mode" == key )
-					{
-						if ( "fixed" == val )
-						{
-							mPlotMode = ScaleMode::Fixed;
-							continue;
-						}
-						if ( "strech" == val )
-						{
-							mPlotMode = ScaleMode::Stretch;
-							continue;
-						}
-						if ( "repeat" == val )
-						{
-							mPlotMode = ScaleMode::Repeat;
-						}
-					}
-					continue;
-				}// Key size 1 end
-				if ( 2 == keys.size() )
-				{
-					if ( "clip" == keys[0] )
-					{
-						if ( !Resource::AnimationManager::isReadyToLoad() )
-						{
-							Resource::AnimationManager::setLoader(std::make_unique<Resource::AnimationLoader>());
-						}
-						auto [animid, anim] = Resource::AnimationManager::load(val);
-						mAnimList[keys[1]] = animid;
-						continue;
-					}
-					continue;
-				}
-			}
-		}
-		catch ( ... )
-		{
-			__POSTERR("Sprite Init Error");
-		}
-		mState = SpriteState::created;
+		std::unordered_map<string, size_t>().swap(mAnimList);
 		return;
 	}
 }
-

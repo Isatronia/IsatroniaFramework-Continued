@@ -155,6 +155,7 @@ void TestApp<Backend>::GlobalInitialization()
 	Isatronia::Resource::AnimationManager::initialize();
 	Isatronia::Physics::AABBManager::initialize();
 	Isatronia::Physics::PA2DManager::initialize();
+	Isatronia::Sprite::SpriteLoaderFactory::getInstance().initializeDefault();
 
 	Isatronia::Resource::ImageManager::setLoader(std::make_unique<Isatronia::Resource::BitmapLoader>());
 	Isatronia::Resource::AnimationManager::setLoader(std::make_unique<Isatronia::Resource::AnimationLoader>());

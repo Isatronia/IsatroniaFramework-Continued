@@ -1,6 +1,9 @@
-﻿#pragma once
-#include <iostream>
-#include <map>
+#pragma once
+
+#include <filesystem>
+#include <string>
+#include <unordered_map>
+
 #include "IFMemory.h"
 #include "../Rendering/RenderTypes.h"
 #include "Animation.h"
@@ -8,10 +11,11 @@
 
 namespace Isatronia::Sprite
 {
-	using std::map;
 	using std::string;
 	using Isatronia::Resource::Animation;
 	using Isatronia::Resource::Image;
+
+	struct SpriteLoadResult;
 
 	enum class FacingDirection
 	{
@@ -39,12 +43,14 @@ namespace Isatronia::Sprite
 		//------------------------------------------------------------------------------
 	public:
 		Sprite();
-		Sprite(const std::string& path);
 		Sprite(Sprite& _S) = delete;
 		Sprite(Sprite&& _S) noexcept;
 		~Sprite();
 
 		void operator=(Sprite&&) noexcept;
+
+		void apply(SpriteLoadResult&& result);
+		void loadSpriteFromFile(const std::filesystem::path path);
 
 		Framework::ObserverPtr<Image> getRenderingTarget();
 
@@ -53,13 +59,14 @@ namespace Isatronia::Sprite
 
 		void setCurrentAnimClip(std::string);
 		void finalize();
-		void loadSpriteFromFile(const std::filesystem::path path);
 
 		Framework::ObserverPtr<Animation> inline getAnimObsPtr(string& _I) { return Resource::AnimationManager::get(mAnimList[_I]); }
 		//------------------------------------------------------------------------------
 		// Member
 		//------------------------------------------------------------------------------
 	private:
+		void releaseAnimations();
+
 		Isatronia::Rendering::ScaleMode mPlotMode;
 		std::unordered_map<string, size_t> mAnimList;
 		SpriteState mState;
