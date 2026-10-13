@@ -15,6 +15,7 @@ namespace Isatronia::Physics::Detectors
 		mDepth = _D.MaxDepth;
 		mNextNodes = { nullptr, nullptr, nullptr, nullptr };
 	}
+
 	QuadTreeNode::QuadTreeNode(const QuadTreeDesc&& _D)
 	{
 		mBounds = _D.Bounds;
@@ -136,6 +137,7 @@ namespace Isatronia::Physics::Detectors
 		QuadTreeDesc desc = QuadTreeDesc(mBounds, max(static_cast<UINT16>( 4 ), mCapacity), max(static_cast<UINT16>( 4 ), mMaxDepth));
 		mHeadnode = std::make_unique< QuadTreeNode>(desc);
 	}
+
 	QuadTreeDetector::~QuadTreeDetector()
 	{
 	}
@@ -168,6 +170,7 @@ namespace Isatronia::Physics::Detectors
 		mHeadnode->insert(_A, 0);
 		return;
 	}
+
 	void QuadTreeDetector::remove(const Framework::ObserverPtr<PhysicsActor2D> _AP) const
 	{
 		if ( mHeadnode )
@@ -180,10 +183,12 @@ namespace Isatronia::Physics::Detectors
 			return;
 		}
 	}
+
 	std::vector<size_t> QuadTreeDetector::collisionDetect(Framework::ObserverPtr<Physics::PhysicsActor2D> _AP)
 	{
 		return collisionDetect(_AP->getHitBox());
 	}
+	
 	std::vector<size_t> Physics::Detectors::QuadTreeDetector::collisionDetect(const IFAABB2D& _AB)
 	{
 		if ( mHeadnode )

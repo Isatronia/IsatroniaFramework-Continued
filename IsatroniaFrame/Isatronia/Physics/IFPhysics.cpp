@@ -2,7 +2,7 @@
 
 namespace Isatronia::Physics
 {
-	void IFPhysicWorld2D::setBroadPhaseDetector(PhysicsActorType _Type, std::unique_ptr<Detectors::BroadPhaseDetectorInterface2D> _Dector)
+	void IFPhysicWorld2D::setBroadPhaseDetector(PhysicsActorType _Type, std::unique_ptr<Detectors::IBroadPhaseDetector2D> _Dector)
 	{
 		mBroadPhaseDetector[static_cast<__int32>( _Type )] = std::move(_Dector);
 		return;

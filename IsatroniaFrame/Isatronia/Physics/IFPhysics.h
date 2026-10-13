@@ -27,7 +27,7 @@ namespace Isatronia::Physics
 
 		void PhysicsTick();
 
-		void setBroadPhaseDetector(PhysicsActorType, std::unique_ptr<Detectors::BroadPhaseDetectorInterface2D>);
+		void setBroadPhaseDetector(PhysicsActorType, std::unique_ptr<Detectors::IBroadPhaseDetector2D>);
 		void registActor(Framework::ObserverPtr<PhysicsActor2D>);
 
 		void setGravity(DirectX::XMFLOAT2);
@@ -46,7 +46,7 @@ namespace Isatronia::Physics
 		Isatronia::Framework::Timer mTimer;
 		IFAABB2D mWorldSize;
 		DirectX::XMFLOAT2 mGravity;
-		std::array<std::unique_ptr<Detectors::BroadPhaseDetectorInterface2D>, static_cast<__int32>( PhysicsActorType::size )> mBroadPhaseDetector;
+		std::array<std::unique_ptr<Detectors::IBroadPhaseDetector2D>, static_cast<__int32>( PhysicsActorType::size )> mBroadPhaseDetector;
 		std::array<std::vector<size_t>, static_cast<__int32>( PhysicsActorType::size )> mRegistedPhysicsActors;
 	};
 }

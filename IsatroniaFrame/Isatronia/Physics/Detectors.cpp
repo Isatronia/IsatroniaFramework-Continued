@@ -2,7 +2,7 @@
 
 namespace Isatronia::Physics::Detectors
 {
-	BroadPhaseDetectorInterface2D::~BroadPhaseDetectorInterface2D()
+	IBroadPhaseDetector2D::~IBroadPhaseDetector2D()
 	{
 		return;
 	}

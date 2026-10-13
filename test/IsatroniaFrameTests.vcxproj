@@ -157,7 +157,7 @@
     <ClCompile Include="..\IsatroniaFrame\Isatronia\Exceptions\RuntimeException.cpp" />
     <ClCompile Include="..\IsatroniaFrame\Isatronia\Framework\Timer.cpp" />
     <ClCompile Include="..\IsatroniaFrame\Isatronia\Framework\Utils.cpp" />
-    <ClCompile Include="..\IsatroniaFrame\Isatronia\Platform\IFMemory.cpp" />
+    <ClCompile Include="..\IsatroniaFrame\Isatronia\Framework\IFMemory.cpp" />
     <ClCompile Include="..\IsatroniaFrame\Isatronia\Resource\Animation.cpp" />
     <ClCompile Include="..\IsatroniaFrame\Isatronia\Resource\AseLoader.cpp" />
     <ClCompile Include="..\IsatroniaFrame\Isatronia\Resource\Bitmap.cpp" />

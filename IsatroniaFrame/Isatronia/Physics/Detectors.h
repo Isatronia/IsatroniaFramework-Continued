@@ -5,10 +5,10 @@
 
 namespace Isatronia::Physics::Detectors
 {
-	class BroadPhaseDetectorInterface2D
+	class IBroadPhaseDetector2D
 	{
 	public:
-		virtual ~BroadPhaseDetectorInterface2D() = 0;
+		virtual ~IBroadPhaseDetector2D() = 0;
 		
 		virtual void clear() = 0;
 		virtual void setBounds(IFAABB2D) = 0;
@@ -19,10 +19,10 @@ namespace Isatronia::Physics::Detectors
 		virtual std::vector<size_t> collisionDetect(const IFAABB2D&) = 0;
 	};
 
-	class NarrowPhaseDetectorInterface2D
+	class INarrowPhaseDetector2D
 	{
 	public:
-		virtual ~NarrowPhaseDetectorInterface2D() = 0;
+		virtual ~INarrowPhaseDetector2D() = 0;
 
 		virtual void collisionDetect(const Framework::ObserverPtr<PhysicsActor2D>, std::vector<Framework::ObserverPtr<PhysicsActor2D>>) = 0;
 	};

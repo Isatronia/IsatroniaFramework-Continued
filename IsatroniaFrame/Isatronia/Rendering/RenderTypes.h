@@ -11,7 +11,7 @@
 //--------------------------------------------------------------------------------------
 #pragma once
 
-#include "../Platform/IFMemory.h"
+#include "../Framework/IFMemory.h"
 #include "../Resource/Image.h"
 #include <string>
 

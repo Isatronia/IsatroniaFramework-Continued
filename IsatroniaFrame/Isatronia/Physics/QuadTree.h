@@ -41,7 +41,7 @@ namespace Isatronia::Physics::Detectors
 		UINT16 mDepth;
 	};
 
-	class QuadTreeDetector : public BroadPhaseDetectorInterface2D
+	class QuadTreeDetector : public IBroadPhaseDetector2D
 	{
 	public:
 		virtual ~QuadTreeDetector();

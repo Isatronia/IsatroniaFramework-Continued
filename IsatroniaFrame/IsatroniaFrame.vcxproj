@@ -123,7 +123,7 @@
     <ClCompile Include="Isatronia\Platform\App.cpp" />
     <ClCompile Include="Isatronia\Platform\D2DApp.cpp" />
     <ClCompile Include="Isatronia\Platform\DDApp.cpp" />
-    <ClCompile Include="Isatronia\Platform\IFMemory.cpp" />
+    <ClCompile Include="Isatronia\Framework\IFMemory.cpp" />
     <ClCompile Include="Isatronia\Platform\RenderingBackend.cpp" />
     <ClCompile Include="Isatronia\Resource\Animation.cpp" />
     <ClCompile Include="Isatronia\Resource\AseLoader.cpp" />
@@ -162,7 +162,7 @@
     <ClInclude Include="Isatronia\Platform\App.h" />
     <ClInclude Include="Isatronia\Platform\D2DApp.h" />
     <ClInclude Include="Isatronia\Platform\DDApp.h" />
-    <ClInclude Include="Isatronia\Platform\IFMemory.h" />
+    <ClInclude Include="Isatronia\Framework\IFMemory.h" />
     <ClInclude Include="Isatronia\Platform\RenderingBackend.h" />
     <ClInclude Include="Isatronia\Rendering\IRenderingContext.h" />
     <ClInclude Include="Isatronia\Rendering\RenderTypes.h" />
