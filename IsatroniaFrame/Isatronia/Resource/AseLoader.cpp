@@ -20,9 +20,16 @@ namespace Isatronia::Resource
 		constexpr unsigned __int16 cPaletteChunk = 0x2019;
 		constexpr __int32 cDefaultFrameDurationMs = 100;
 
-		inline bool isTransparentKey(const RGBAInfo& pixel)
+		inline bool isTransparentKey(const RGBAInfo& pixel, const AseLoadOptions& options)
 		{
-			return (0 == pixel.r && 255 == pixel.g && 0 == pixel.b);
+			if ( !options.hasTransparentKey )
+			{
+				return false;
+			}
+			return (options.transparentKey.r == pixel.r &&
+				options.transparentKey.g == pixel.g &&
+				options.transparentKey.b == pixel.b &&
+				options.transparentKey.a == pixel.a);
 		}
 
 		template<typename T>
@@ -601,7 +608,7 @@ namespace Isatronia::Resource
 			return;
 		}
 
-		std::vector<RGBAInfo> decodePixelData(const std::vector<unsigned char>& data, const std::vector<RGBAInfo>& palette, __int16 colorDepth, __int32 width, __int32 height)
+		std::vector<RGBAInfo> decodePixelData(const std::vector<unsigned char>& data, const std::vector<RGBAInfo>& palette, __int16 colorDepth, __int32 width, __int32 height, const AseLoadOptions& options)
 		{
 			size_t pixelCount = static_cast<size_t>(width) * height;
 			size_t bytesPerPixel = 0;
@@ -633,7 +640,7 @@ namespace Isatronia::Resource
 					unsigned char blue = data[offset + 2];
 					unsigned char alpha = data[offset + 3];
 					RGBAInfo pixel(red, green, blue, alpha);
-					pixels[index] = isTransparentKey(pixel) ? RGBAInfo(0, 0, 0, 0) : pixel;
+					pixels[index] = isTransparentKey(pixel, options) ? RGBAInfo(0, 0, 0, 0) : pixel;
 				}
 				else
 				{
@@ -643,7 +650,7 @@ namespace Isatronia::Resource
 						throw std::runtime_error("AseLoader: indexed pixel is outside the palette.");
 					}
 					RGBAInfo pixel = palette[paletteIndex];
-					pixels[index] = isTransparentKey(pixel) ? RGBAInfo(0, 0, 0, 0) : pixel;
+					pixels[index] = isTransparentKey(pixel, options) ? RGBAInfo(0, 0, 0, 0) : pixel;
 				}
 			}
 			return pixels;
@@ -733,7 +740,7 @@ namespace Isatronia::Resource
 		}
 	}
 
-	AseDocument AseLoader::load(const std::filesystem::path& path)
+	AseDocument AseLoader::load(const std::filesystem::path& path, const AseLoadOptions& options)
 	{
 		std::ifstream file(path, std::ios::binary);
 		if (!file)
@@ -898,7 +905,7 @@ namespace Isatronia::Resource
 				{
 					source = cel.mData;
 				}
-				cel.mPixels = decodePixelData(source, palette, document.colorDepth, cel.mWidth, cel.mHeight);
+				cel.mPixels = decodePixelData(source, palette, document.colorDepth, cel.mWidth, cel.mHeight, options);
 			}
 			std::sort(cels.begin(), cels.end(), celLess);
 		}

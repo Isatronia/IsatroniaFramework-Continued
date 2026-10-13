@@ -11,7 +11,7 @@
 
 namespace Isatronia::Sprite
 {
-	SpriteLoadResult AseSpriteLoader::load(const std::filesystem::path& path)
+	SpriteLoadResult AseSpriteLoader::load(const std::filesystem::path& path, const SpriteLoadOptions& options)
 	{
 		namespace fs = std::filesystem;
 		using Resource::AseLoader;
@@ -26,7 +26,10 @@ namespace Isatronia::Sprite
 		{
 			throw std::runtime_error("File not found (path: " + path.string() + " )");
 		}
-		AseDocument document = AseLoader::load(path);
+				Resource::AseLoadOptions aseOptions;
+		aseOptions.hasTransparentKey = options.hasTransparentKey;
+		aseOptions.transparentKey = options.transparentKey;
+		AseDocument document = AseLoader::load(path, aseOptions);
 
 		SpriteLoadResult result;
 		result.scaleMode = Rendering::ScaleMode::Fixed;

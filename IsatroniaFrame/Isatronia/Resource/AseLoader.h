@@ -8,6 +8,13 @@
 
 namespace Isatronia::Resource
 {
+	struct AseLoadOptions
+	{
+	public:
+		bool hasTransparentKey = false;
+		RGBAInfo transparentKey = RGBAInfo(0, 0, 0, 0);
+	};
+
 	struct AseFrame
 	{
 		__int16 durationMs;
@@ -34,6 +41,6 @@ namespace Isatronia::Resource
 	class AseLoader
 	{
 	public:
-		static AseDocument load(const std::filesystem::path& path);
+		static AseDocument load(const std::filesystem::path& path, const AseLoadOptions& options = AseLoadOptions());
 	};
 }

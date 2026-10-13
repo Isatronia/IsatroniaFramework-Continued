@@ -91,7 +91,7 @@ namespace Isatronia::Sprite
 		{
 			throw std::runtime_error("SpriteLoaderFactory: no loader registered for extension: " + extension);
 		}
-		return iterator->second->load(path);
+		return iterator->second->load(path, SpriteLoadOptions());
 	}
 
 	Sprite SpriteLoaderFactory::create(const std::filesystem::path& path)

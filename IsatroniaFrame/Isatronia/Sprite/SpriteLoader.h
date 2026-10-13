@@ -8,9 +8,17 @@
 #include <vector>
 
 #include "../Rendering/RenderTypes.h"
+#include "../Resource/RGBInfo.h"
 
 namespace Isatronia::Sprite
 {
+	struct SpriteLoadOptions
+	{
+	public:
+		bool hasTransparentKey = false;
+		Resource::RGBAInfo transparentKey = Resource::RGBAInfo(0, 0, 0, 0);
+	};
+
 	struct SpriteLoadResult
 	{
 	public:
@@ -23,7 +31,7 @@ namespace Isatronia::Sprite
 	{
 	public:
 		virtual ~ISpriteLoader() = default;
-		virtual SpriteLoadResult load(const std::filesystem::path& path) = 0;
+		virtual SpriteLoadResult load(const std::filesystem::path& path, const SpriteLoadOptions& options = SpriteLoadOptions()) = 0;
 		virtual std::vector<std::string> getSupportedExtensions() const = 0;
 	};
 

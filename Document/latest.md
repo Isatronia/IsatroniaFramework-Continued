@@ -47,3 +47,18 @@
 - 消除 `initializeDefault` 中重复的路由插入逻辑，并避免持锁状态下再次获取非递归锁。
 - 测试新增连续调用 `initializeDefault()` 两次不会重复注册或抛异常的断言。
 - Debug/Release 测试工程均通过，Debug x64 全解决方案构建通过。
+## 2026-08-18 Demo 角色精灵切换为 .ase
+
+- `IsatroniaFrame/Demo/GameObjects.cpp` 中角色精灵改为直接加载 `rcs/chara/chara.ase`。
+- 键盘动画切换名同步为 `.ase` tag：`runR` -> `rRun`，`runL` -> `lRun`，`idle` 保持不变。
+- Debug x64 全解决方案构建通过。
+## 2026-08-23 TransparentKey 配置化
+
+- 新增 `Resource::AseLoadOptions` 与 `Sprite::SpriteLoadOptions`，透明键由配置传入。
+- `AseLoader::load` 支持透明键选项；未配置 `TransparentKeyRGB` 时不再执行硬编码绿色键转换。
+- `.ifsprite` 配置新增 `sprite = <path>` 与可选 `TransparentKeyRGB = #RRGGBBAA`。
+- `sprite` 与 `clip` 混用、非法颜色格式、`sprite` 指向非 `.ase/.aseprite` 均抛异常。
+- `IfspriteSpriteLoader` 对 BMP/ifclip 动画加载后按完整 RGBA 应用透明键。
+- `rcs/sprites/charaSprite.ifsprite` 改为通过 `sprite` 加载 `rcs/chara/chara.ase`，并配置 `#00FF00FF` 透明键。
+- 测试覆盖带/不带透明键、非法配置、`.ase` 配置路径与 BMP/ifclip 透明键。
+- Debug/Release 测试通过，Debug x64 全解决方案构建通过。

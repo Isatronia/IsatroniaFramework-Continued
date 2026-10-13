@@ -12,7 +12,7 @@ void DemoGameUnitTest()
 	PAType _Ty = PAType::Kinematic;
 
 	GameObjectSprite Chara;
-	Chara.mSprite.loadSpriteFromFile(L"F:\\Programs\\Visual Studio 2022\\IsatroniaFrame\\rcs\\sprites\\charaSprite.ifsprite");
+	Chara.mSprite.loadSpriteFromFile(L"F:\\Programs\\Visual Studio 2022\\IsatroniaFrame - Code\\rcs\\sprites\\charaSprite.ifsprite");
 	auto img = Chara.mSprite.getRenderingTarget();
 	RECT r = img->getImageRect();
 	auto hb = Isatronia::Physics::IFAABB2D(r);
@@ -61,14 +61,14 @@ void DemoGameUnitTest()
 			if ( isFirstPress )
 			{
 				_cop->setVielocity({ max(20.0f, _v.x), _v.y });
-				_Ch->mSprite.setCurrentAnimClip("runR");
+				_Ch->mSprite.setCurrentAnimClip("rRun");
 			}
 			break;
 		case 'A':
 			if ( isFirstPress )
 			{
 				_cop->setVielocity({ min(-20.0f, _v.x) , _v.y });
-				_Ch->mSprite.setCurrentAnimClip("runL");
+				_Ch->mSprite.setCurrentAnimClip("lRun");
 			}
 			break;
 		case 'W':
