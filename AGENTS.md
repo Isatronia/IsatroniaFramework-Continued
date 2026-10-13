@@ -51,4 +51,4 @@ Recent history favors short, imperative commit subjects, with conventional prefi
 
 Pull requests should describe the change, link any related issue, list the configuration used to verify it, and include screenshots for visual or rendering changes. Keep PRs scoped, avoid unrelated refactors, and update `Document/` when architecture, behavior, or coding conventions change.
 
-Remember to update `Document/系统模块结构与职责说明.md` before commit changes.
+Remember to update `Document/Document.md` before commit changes.
