@@ -9,3 +9,4 @@ This Windows 2D engine separates the framework library from the runnable demo. S
 - [Build and verify](development/build.md)
 - [Documentation rules](guidelines/documentation.md)
 - [Change review and commits](development/workflow.md)
+- [Governance CLI](development/tools.md)
