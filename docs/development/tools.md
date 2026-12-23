@@ -29,3 +29,12 @@ verify
 ```
 
 Install hooks explicitly in each clone. The local hooks check the index and message, then finalize the matching goal. A local bypass remains possible. Review level and translation quality require human or agent judgment.
+
+## Hook verification
+
+Run the suite from the root. It uses disposable repositories for commit tests. The hook integration test requires uv and its cached locked packages. A failed commit keeps the snapshot. If the commit succeeds but its post-commit check fails, inspect HEAD before using task recovery. Never repeat a successful commit to fix cleanup.
+
+```powershell
+uv run --project tools/governance --locked python -m unittest discover -s tools/governance/tests
+git config --local --get core.hooksPath
+```

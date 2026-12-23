@@ -29,3 +29,12 @@ verify
 ```
 
 每次克隆后显式安装钩子。本地钩子检查暂存区与提交信息，随后完成匹配的目标。本地检查仍可能被绕过。审查分级和翻译质量需要人或智能体判断。
+
+## 钩子验证
+
+从根目录运行测试。提交测试使用临时仓库。钩子集成测试依赖 uv 和已经缓存的锁定包。提交失败时保留快照。若提交成功但提交后检查失败，先检查 HEAD，再恢复任务。不要为了修复清理步骤重复已成功的提交。
+
+```powershell
+uv run --project tools/governance --locked python -m unittest discover -s tools/governance/tests
+git config --local --get core.hooksPath
+```
