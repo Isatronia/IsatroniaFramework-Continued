@@ -1,5 +1,6 @@
 """Governance CLI. Run at the repository root."""
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import subprocess
@@ -13,7 +14,7 @@ def git(*args, data=None):
 
 
 def names(*args):
-    return set(git(*args, "-z").decode().split("\0")) - {""}
+    return set(git(args[0], "-z", *args[1:]).decode().split("\0")) - {""}
 
 
 def content(path):
@@ -64,6 +65,31 @@ def validate(files, changed, links_only=False):
         raise ValueError("\n".join(errors))
     return {"result": "PASS", "pages": sum(
         n.startswith("docs/") and n.endswith(".md") for n in files)}
+
+
+def snapshot_path():
+    return Path(git("rev-parse", "--git-path", "governance.json").decode().strip())
+
+
+def related(name):
+    return name.removesuffix(".i18n.yaml").removesuffix(".md").removesuffix(".zh")
+
+
+def hashes(files, scope):
+    return {n: hashlib.sha256(data.replace(b"\r\n", b"\n")).hexdigest()
+            for n, data in files.items() if n.startswith("docs/") and content(n)
+            and (not scope or related(n) in scope)}
+
+
+def check_snapshot(goal_id, files=None):
+    if not snapshot_path().is_file():
+        raise ValueError("Run prepare before implementation")
+    record = json.loads(snapshot_path().read_text("utf8"))
+    if record["goal"] != goal_id or record["head"] != git("rev-parse", "HEAD").decode().strip():
+        raise ValueError("Goal or HEAD changed, repeat prepare")
+    if record["hashes"] != hashes(working() if files is None else files, record["scope"]):
+        raise ValueError("Documents changed, repeat prepare")
+    return record
 
 
 def run(args):
