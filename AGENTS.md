@@ -16,6 +16,7 @@ The coordinator partitions [recoverable tasks](docs/development/tasks.md), recon
 
 ## Skills by activity
 
+- [Explore terminology and alternative problem definitions](.agents/skills/reframe/SKILL.md) only on explicit user request (`$reframe`).
 - [Plan](.agents/skills/task-planning/SKILL.md) or [resume implementation](.agents/skills/task-execution/SKILL.md).
 - [Write](.agents/skills/doc-writing/SKILL.md), [measure](.agents/skills/doc-count/SKILL.md) or [review documentation](.agents/skills/doc-review/SKILL.md).
 - [Check C++](.agents/skills/cpp-style-instruction/SKILL.md), [review independently](.agents/skills/independent-review/SKILL.md) or [verify a commit](.agents/skills/commit-check/SKILL.md).
