@@ -16,9 +16,9 @@ Smoke mode posts a quit message after the first completed update. It does not ch
 
 ## Backend selection
 
-[RenderingBackend.cpp](../../../IsatroniaFrame/Isatronia/Platform/RenderingBackend.cpp) accepts `--backend=` and `/backend=`. Values are case-insensitive. Explicit `d3d12`, `d2d`, and `ddraw` resolve to Direct3D 12, Direct2D, and DirectDraw respectively.
+[RenderingBackend.cpp](../../../IsatroniaFrame/Isatronia/Platform/RenderingBackend.cpp) accepts `--backend=` and `/backend=`. Values are case-insensitive. Explicit `d3d12` and `ddraw` resolve to Direct3D 12 and DirectDraw respectively. Direct2D (`D2DApp`) has been retired after hardware parity verification on `NVIDIA GeForce RTX 2070` (`G03`, commit `b54c3a8`).
 
-`IsBackendSupported` and `BuildFallbackChain` form an extensible fallback chain for non-explicit (`Auto`) and unsupported or unknown requests (including `OpenGL` today); currently those requests resolve to `DDraw`, leaving room for a future `D3D12 -> OpenGL -> DDraw` chain. When an explicit supported backend (`d3d12`, `d2d`, or `ddraw`) fails to initialize, the application fails loudly and MUST NOT silently fall back to another backend.
+`IsBackendSupported` and `BuildFallbackChain` form an extensible fallback chain for non-explicit (`Auto`), retired (legacy `--backend=d2d`), unsupported (`OpenGL`), and unknown requests; currently those requests fall back to `DDraw`, leaving room for a future `D3D12 -> OpenGL -> DDraw` chain. When an explicit supported backend (`d3d12` or `ddraw`) fails to initialize, the application fails loudly and MUST NOT silently fall back to another backend.
 
 `D3D12App` (`IsatroniaFrame/Isatronia/Platform/D3D12App.h`) manages the Win32 window and drives swapchain lifecycle, VSync presentation, resize, and teardown through `D3D12Device` and the rendering pipeline. On initialization failure, `D3D12App::initialize()` cleans up partial resources and throws `std::runtime_error` without modal dialogs.
 
