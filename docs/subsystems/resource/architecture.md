@@ -8,6 +8,8 @@ English | [中文](architecture.zh.md)
 
 An [Image](../../../IsatroniaFrame/Isatronia/Resource/Image.cpp) holds metadata, RGBA pixels and a loaded flag. For generated images, pass the metadata and pixels to `setImage` and mark the image ready with `setLoadState(true)`. Calling `unloadImage` clears only the flag.
 
+`Image::getRevision() const` returns an `unsigned __int64` revision drawn from a process-wide atomic monotonic counter (surviving `ImageManager::clear()` and slot replacement), bumped on `initialize`, `setImage`, `setLoadState`, `unloadImage`, `setPixel`, and `finalize` (and preserved across move construction). GPU texture caches can use this revision to detect resource ID reuse or pixel replacement in $O(1)$. Direct mutations through non-const accessors (`info()`, `operator[]`, and `getPixelRGBA()`) bypass revision tracking and may leave GPU caches stale.
+
 ## Animation clips
 
 An [Animation](../../../IsatroniaFrame/Isatronia/Resource/Animation.cpp) owns an ordered sequence of image IDs and stores its frame duration as `Framework::Duration` instead of integer milliseconds. Replacing the clip, finalizing the animation or destroying it releases the clip's images. Use a nonempty clip and a positive frame rate or positive duration (no 1 ms floor); passing zero to `setFrameRate(unsigned __int32)` or a non-positive duration to `setFrameDuration` throws `std::invalid_argument`. `getFrameDuration` and `getFrameRate` expose the configured interval.

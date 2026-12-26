@@ -16,6 +16,10 @@ Smoke mode posts a quit message after the first completed update. It does not ch
 
 ## Backend selection
 
-[RenderingBackend.cpp](../../../IsatroniaFrame/Isatronia/Platform/RenderingBackend.cpp) accepts `--backend=` and `/backend=`. Values are case-insensitive. Only `d2d` resolves to Direct2D. The resolver selects DirectDraw for all other requests, including missing or unknown names, Direct3D 12 and OpenGL.
+[RenderingBackend.cpp](../../../IsatroniaFrame/Isatronia/Platform/RenderingBackend.cpp) accepts `--backend=` and `/backend=`. Values are case-insensitive. Explicit `d3d12`, `d2d`, and `ddraw` resolve to Direct3D 12, Direct2D, and DirectDraw respectively.
+
+`IsBackendSupported` and `BuildFallbackChain` form an extensible fallback chain for non-explicit (`Auto`) and unsupported or unknown requests (including `OpenGL` today); currently those requests resolve to `DDraw`, leaving room for a future `D3D12 -> OpenGL -> DDraw` chain. When an explicit supported backend (`d3d12`, `d2d`, or `ddraw`) fails to initialize, the application fails loudly and MUST NOT silently fall back to another backend.
+
+`D3D12App` (`IsatroniaFrame/Isatronia/Platform/D3D12App.h`) manages the Win32 window and drives swapchain lifecycle, VSync presentation, resize, and teardown through `D3D12Device` and the rendering pipeline. On initialization failure, `D3D12App::initialize()` cleans up partial resources and throws `std::runtime_error` without modal dialogs.
 
 See the [rendering contract](../rendering/architecture.md) for the operations and capabilities exposed to callers.
