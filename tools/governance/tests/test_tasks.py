@@ -24,11 +24,12 @@ class TaskTests(unittest.TestCase):
     def setUp(self):
         self.enterContext(chdir(self.enterContext(TemporaryDirectory())))
         self.enterContext(patch.object(tasks, "snapshot"))
-        git("init", "-q")
+        git("init", "-q", "-b", "dev")
         git("config", "user.name", "Task test")
         git("config", "user.email", "test@example.invalid")
         git("config", "core.hooksPath", ".git/disabled")
         git("commit", "--allow-empty", "-m", "init")
+        git("switch", "-c", "feat/loading")
         command("create G01 --title Loading --criteria AC-01")
         command("add G01 T01 --title Parse --criteria AC-01 --owner worker --writes a.cpp")
 
@@ -41,6 +42,7 @@ class TaskTests(unittest.TestCase):
         command("transition G01 IN_PROGRESS --task T01 --actor worker")
         Path("a.cpp").write_text("new")
         git("add", "a.cpp")
+        git("commit", "-m", "Implement")
         command("transition G01 IN_REVIEW --task T01 --actor worker")
         command("transition G01 VERIFIED --task T01 --actor worker --evidence test --reviewer audit")
 
@@ -54,35 +56,88 @@ class TaskTests(unittest.TestCase):
         self.assertEqual("READY", tasks.check_ready("G01", "L2")["state"])
         with self.assertRaises(ValueError):
             command("clean G01")
-        git("commit", "-m", "implement")
+        with self.assertRaisesRegex(ValueError, "dev merge"):
+            command("finish G01")
+        git("switch", "dev")
+        git("merge", "--no-ff", "feat/loading", "-m", "Integrate")
         command("finish G01")
         command("clean G01")
         self.assertFalse(Path(".agents/work/G01").exists())
 
-    def test_checkpoint_preserves_pending_child(self):
+    def test_atomic_commit_keeps_implementing_and_waits_for_pending_child(self):
         command("add G01 T02 --title Verify --criteria AC-02 --depends T01")
         self.verified()
         with self.assertRaises(ValueError):
             command("transition G01 REVIEWING")
-        command("transition G01 REVIEWING --checkpoint")
-        command("transition G01 VERIFYING --reviewer audit")
-        command("transition G01 READY --evidence test")
-        git("commit", "-m", "partial")
-        self.assertEqual("DOCUMENTED", tasks.finish("G01")["state"])
+        self.assertEqual("IMPLEMENTING", command("status G01")["goal"]["state"])
         self.assertEqual("PENDING", command("status G01")["tasks"]["T02"])
 
-    def test_stale_evidence_blocks_review_and_resume_detects_head_drift(self):
+    def test_stale_evidence_blocks_review_after_later_commit(self):
         self.verified()
         Path("a.cpp").write_text("edited")
         git("add", "a.cpp")
+        git("commit", "-m", "unexpected")
         with self.assertRaisesRegex(ValueError, "Stale"):
             command("transition G01 REVIEWING")
-        git("commit", "-m", "unexpected")
         report = command("resume G01")
         self.assertEqual(["T01"], report["stale"])
-        self.assertTrue(report["head_changed"])
+        self.assertFalse(report["base_changed"])
         command("rebase G01 --reason reconciled")
         self.assertEqual("INVALIDATED", command("status G01")["tasks"]["T01"])
+
+    def test_review_checks_earlier_commits_for_unassigned_files(self):
+        Path("unknown").write_text("extra")
+        git("add", "unknown")
+        git("commit", "-m", "Unexpected")
+        self.verified()
+        with self.assertRaisesRegex(ValueError, "No verified assignment for unknown"):
+            command("transition G01 REVIEWING")
+
+    def test_sync_requires_merging_dev_and_refreshes_baseline_without_rewriting_history(self):
+        self.verified()
+        git("switch", "dev")
+        git("commit", "--allow-empty", "-m", "Other change")
+        git("switch", "feat/loading")
+        self.assertTrue(command("resume G01")["base_changed"])
+        with self.assertRaisesRegex(ValueError, "Merge dev"):
+            command("rebase G01 --reason synced")
+        git("merge", "dev", "-m", "Sync")
+        tip = tasks.head()
+        with self.assertRaisesRegex(ValueError, "dev moved"):
+            command("transition G01 REVIEWING")
+        self.assertEqual(tasks.dev(), command("rebase G01 --reason synced")["base"])
+        self.assertEqual(tip, tasks.head())
+        self.assertEqual("INVALIDATED", command("status G01")["tasks"]["T01"])
+
+    def test_review_rejects_another_branch_or_new_commit_even_with_same_tree(self):
+        self.verified()
+        command("transition G01 REVIEWING")
+        git("switch", "-c", "feat/other")
+        with self.assertRaisesRegex(ValueError, "goal branch"):
+            command("transition G01 VERIFYING --reviewer audit")
+        git("switch", "feat/loading")
+        git("commit", "--allow-empty", "-m", "Other change")
+        self.assertTrue(command("resume G01")["head_changed"])
+        with self.assertRaisesRegex(ValueError, "Review is stale"):
+            command("transition G01 VERIFYING --reviewer audit")
+
+    def test_finish_rejects_fast_forward_and_merge_with_different_content(self):
+        self.verified()
+        command("transition G01 REVIEWING")
+        command("transition G01 VERIFYING --reviewer audit")
+        command("transition G01 READY --evidence passed")
+        git("switch", "dev")
+        git("merge", "--ff-only", "feat/loading")
+        with self.assertRaisesRegex(ValueError, "dev merge"):
+            command("finish G01")
+        git("switch", "feat/loading")
+        git("branch", "-f", "dev", "HEAD^")
+        git("switch", "dev")
+        git("merge", "--no-ff", "--no-commit", "feat/loading")
+        Path("a.cpp").write_text("changed during merge")
+        git("commit", "-am", "Different content")
+        with self.assertRaisesRegex(ValueError, "dev merge"):
+            command("finish G01")
 
     def test_guards_reject_bad_paths_overlapping_writes_and_illegal_transitions(self):
         for line in ["create ../x --title bad", "transition G01 READY", "clean ../G01",
@@ -143,7 +198,7 @@ class TaskTests(unittest.TestCase):
             command("transition G01 VERIFIED --task T01 --actor worker --evidence ok --reviewer audit")
         command("transition G01 IN_PROGRESS --task T01 --actor worker")
 
-    def test_single_file_goal_requires_fresh_stage(self):
+    def test_single_file_goal_requires_clean_index_and_fresh_review(self):
         command("create G02 --title X --criteria AC-02 --level L1 --writes b.cpp")
         command("transition G02 BLOCKED --reason pending")
         command("transition G02 PROPOSED")
@@ -151,6 +206,9 @@ class TaskTests(unittest.TestCase):
             command("transition G02 " + state)
         Path("b.cpp").write_text("new")
         git("add", "b.cpp")
+        with self.assertRaisesRegex(ValueError, "Commit tracked"):
+            command("transition G02 REVIEWING")
+        git("commit", "-m", "Add b")
         command("transition G02 REVIEWING")
         command("transition G02 VERIFYING")
         command("transition G02 READY --evidence test")
