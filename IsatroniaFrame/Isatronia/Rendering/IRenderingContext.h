@@ -28,7 +28,7 @@ namespace Isatronia::Rendering {
 		FrameBufferFetch,
 	};
 
-	/// Abstract rendering context.  Each concrete backend (DDApp, D2DApp, D3DApp)
+	/// Abstract rendering context.  Each concrete backend (DDApp, D3D12App)
 	/// implements this interface.
 	class IRenderingContext
 	{

@@ -69,9 +69,9 @@ namespace Isatronia::Windows::RenderingBackend
 		switch (_TYPE)
 		{
 		case Isatronia::Rendering::BackendType::D3D12:
-		case Isatronia::Rendering::BackendType::D2D:
 		case Isatronia::Rendering::BackendType::DDraw:
 			return true;
+		case Isatronia::Rendering::BackendType::D2D:
 		case Isatronia::Rendering::BackendType::OpenGL:
 		case Isatronia::Rendering::BackendType::Auto:
 		default:
@@ -87,7 +87,8 @@ namespace Isatronia::Windows::RenderingBackend
 			return { _REQUESTED };
 		}
 
-		// Future expansion: expand Auto/unsupported fallback chain to D3D12 -> OpenGL -> DDraw.
+		// Legacy d2d, Auto, OpenGL, and unknown backends fall back to DDraw.
+		// Future expansion: expand fallback chain to D3D12 -> OpenGL -> DDraw.
 		return { Isatronia::Rendering::BackendType::DDraw };
 	}
 

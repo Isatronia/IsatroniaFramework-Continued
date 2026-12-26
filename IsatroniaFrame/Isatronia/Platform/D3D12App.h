@@ -5,7 +5,7 @@
 // Licensed under the MIT License.
 //
 // Description:
-// Direct3D 12 application class, sibling of D2DApp and DDApp.
+// Direct3D 12 application class, sibling of DDApp.
 // Implements IRenderingContext using D3D12Device, D3D12FrameRing, and D3D12Renderer.
 //--------------------------------------------------------------------------------------
 #pragma once

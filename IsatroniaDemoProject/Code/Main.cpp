@@ -3,7 +3,6 @@
 
 #include "Windows/DemoApp.h"
 #include "Isatronia/Platform/DDApp.h"
-#include "Isatronia/Platform/D2DApp.h"
 #include "Isatronia/Platform/D3D12App.h"
 #include "Isatronia/Platform/RenderingBackend.h"
 
@@ -25,13 +24,6 @@ int APIENTRY WinMain(
 		if (BackendType::D3D12 == backend)
 		{
 			DemoApp<Isatronia::Windows::D3D12App> app(hInstance);
-			app.setSmokeTest(smokeTest);
-			app.initialize();
-			return app.run();
-		}
-		else if (BackendType::D2D == backend)
-		{
-			DemoApp<Isatronia::Windows::D2DApp> app(hInstance);
 			app.setSmokeTest(smokeTest);
 			app.initialize();
 			return app.run();

@@ -1,5 +1,5 @@
 add_library(IsatroniaFrame STATIC
-    # Source files (.cpp) - 35 files
+    # Source files (.cpp) - 34 files
     Isatronia/Exceptions/Exception.cpp
     Isatronia/Exceptions/ImageException.cpp
     Isatronia/Exceptions/RuntimeException.cpp
@@ -16,7 +16,6 @@ add_library(IsatroniaFrame STATIC
     Isatronia/Physics/QuadTree.cpp
     Isatronia/Physics/RigidBody.cpp
     Isatronia/Platform/App.cpp
-    Isatronia/Platform/D2DApp.cpp
     Isatronia/Platform/D3D12App.cpp
     Isatronia/Platform/DDApp.cpp
     Isatronia/Platform/FramePacer.cpp
@@ -36,7 +35,7 @@ add_library(IsatroniaFrame STATIC
     Isatronia/Sprite/Sprite.cpp
     Isatronia/Sprite/SpriteLoader.cpp
 
-    # Header files (.h) - 43 files
+    # Header files (.h) - 42 files
     Isatronia/Common/IsatroniaCommon.h
     Isatronia/Exceptions/Exception.h
     Isatronia/Exceptions/exceptions.h
@@ -58,7 +57,6 @@ add_library(IsatroniaFrame STATIC
     Isatronia/Physics/QuadTree.h
     Isatronia/Physics/RigidBody.h
     Isatronia/Platform/App.h
-    Isatronia/Platform/D2DApp.h
     Isatronia/Platform/D3D12App.h
     Isatronia/Platform/DDApp.h
     Isatronia/Platform/FramePacer.h
@@ -138,9 +136,6 @@ target_include_directories(IsatroniaFrame
 target_link_libraries(IsatroniaFrame
     PUBLIC
         user32
-        d2d1
-        dwrite
-        windowscodecs
         ddraw
         dxguid
         d3d12
