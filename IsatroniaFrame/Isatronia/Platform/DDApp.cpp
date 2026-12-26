@@ -51,6 +51,14 @@ namespace Isatronia::Windows
 		mCurBackBuffer = 1;
 		mSurfaceBPP = 0;
 		mFrameLocked = false;
+		mFrameCounter = 0;
+		mCurrentFrameStartTime = {};
+		mHasFrameStartTime = false;
+		mHasPendingPresentRecord = false;
+		mFrameFinalized = false;
+		mFrameLockError = S_OK;
+		mPendingFrameTiming = {};
+		mLastFrameTiming = {};
 		mRenderingContext = this;
 	}
 
@@ -72,20 +80,46 @@ namespace Isatronia::Windows
 		endFrame();
 	}
 
+	Rendering::FrameTimingRecord DDApp::lastFrameTiming() const
+	{
+		return mLastFrameTiming;
+	}
+
+	void DDApp::recordFrameFailure(Rendering::FrameTimingRecord& record, __int32 errorCode)
+	{
+		const Framework::TimePoint failTime = Framework::Clock::now();
+		record.presentCallStartTime = failTime;
+		record.presentCallEndTime = failTime;
+		record.status = Rendering::FramePresentStatus::Failed;
+		record.errorCode = errorCode;
+		mLastFrameTiming = record;
+		mHasPendingPresentRecord = false;
+		mFrameFinalized = true;
+	}
+
 	void DDApp::beginFrame()
 	{
+		mCurrentFrameStartTime = Framework::Clock::now();
+		mHasFrameStartTime = true;
+		mHasPendingPresentRecord = false;
+		mFrameFinalized = false;
+		mPendingFrameTiming = {};
+		mFrameLockError = S_OK;
 		mFrameLocked = false;
 		if ( nullptr == mlpDDSurefacePrimary )
 		{
+			mFrameLockError = E_POINTER;
 			return;
 		}
 
 		memset(&mDDSD, 0, sizeof(mDDSD));
 		mDDSD.dwSize = sizeof(mDDSD);
-		if ( FAILED(mlpDDSurefacePrimary->Lock(NULL, &mDDSD,
+		const HRESULT hr = mlpDDSurefacePrimary->Lock(NULL, &mDDSD,
 			DDLOCK_SURFACEMEMORYPTR | DDLOCK_WAIT,
-			NULL)) )
+			NULL);
+		if ( FAILED(hr) )
 		{
+			mFrameLockError = hr;
 			return;
 		}
 		mFrameLocked = true;
@@ -95,32 +129,90 @@ namespace Isatronia::Windows
 	{
 		if ( !mFrameLocked )
 		{
+			if ( mHasFrameStartTime && !mFrameFinalized )
+			{
+				++mFrameCounter;
+				Rendering::FrameTimingRecord failedRecord = {};
+				failedRecord.frameIndex = mFrameCounter;
+				failedRecord.frameStartTime = mCurrentFrameStartTime;
+				recordFrameFailure(failedRecord, FAILED(mFrameLockError)
+					? static_cast<__int32>(mFrameLockError)
+					: static_cast<__int32>(E_FAIL));
+				mHasFrameStartTime = false;
+			}
+			mHasPendingPresentRecord = false;
+			mFrameFinalized = false;
 			mDebugTexts.clear();
 			return;
 		}
 
-		if ( FAILED(mlpDDSurefacePrimary->Unlock(NULL)) )
+		if ( mFrameFinalized )
 		{
-			MessageBoxA(mhMainWnd, "Unlock Falied", "Error", MB_OK);
-			PostQuitMessage(0);
+			if ( nullptr != mlpDDSurefacePrimary )
+			{
+				mlpDDSurefacePrimary->Unlock(NULL);
+			}
+			mFrameLocked = false;
+			mHasPendingPresentRecord = false;
+			mFrameFinalized = false;
+			mDebugTexts.clear();
+			return;
+		}
+
+		if ( !mHasPendingPresentRecord )
+		{
+			++mFrameCounter;
+			mPendingFrameTiming = {};
+			mPendingFrameTiming.frameIndex = mFrameCounter;
+			mPendingFrameTiming.frameStartTime = mHasFrameStartTime
+				? mCurrentFrameStartTime
+				: Framework::Clock::now();
+			mHasFrameStartTime = false;
+		}
+
+		const HRESULT unlockHr = mlpDDSurefacePrimary->Unlock(NULL);
+		if ( FAILED(unlockHr) )
+		{
+			recordFrameFailure(mPendingFrameTiming, static_cast<__int32>(unlockHr));
 			mFrameLocked = false;
 			mDebugTexts.clear();
+			MessageBoxA(mhMainWnd, "Unlock Falied", "Error", MB_OK);
+			PostQuitMessage(0);
 			return;
 		}
 		mFrameLocked = false;
 
 		RECT destRect = { 0, 0, mClientWidth, mClientHeight };
 		RECT srcRect = destRect;
+		const Framework::TimePoint callStart = Framework::Clock::now();
+		HRESULT presentHr = S_OK;
 		if ( mFullScreenState )
 		{
-			if ( FAILED(mlpDDSurefacePrimary->Flip(NULL, DDFLIP_WAIT)) )
-			{
-				MessageBoxA(NULL, "Flip blocked", "Error", MB_OK);
-			}
+			presentHr = mlpDDSurefacePrimary->Flip(NULL, DDFLIP_WAIT);
 		}
 		else
 		{
-			if ( FAILED(mlpDDSurefacePrimary->Blt(&destRect, mlpDDSurefaceBackBuffer, &srcRect, DDBLT_WAIT, NULL)) )
+			presentHr = mlpDDSurefacePrimary->Blt(&destRect, mlpDDSurefaceBackBuffer, &srcRect, DDBLT_WAIT, NULL);
+		}
+		const Framework::TimePoint callEnd = Framework::Clock::now();
+
+		mPendingFrameTiming.presentCallStartTime = callStart;
+		mPendingFrameTiming.presentCallEndTime = callEnd;
+		mPendingFrameTiming.status = SUCCEEDED(presentHr)
+			? Rendering::FramePresentStatus::Succeeded
+			: Rendering::FramePresentStatus::Failed;
+		mPendingFrameTiming.errorCode = SUCCEEDED(presentHr) ? 0 : static_cast<__int32>(presentHr);
+		mLastFrameTiming = mPendingFrameTiming;
+		mHasPendingPresentRecord = false;
+		mFrameFinalized = true;
+
+		if ( FAILED(presentHr) )
+		{
+			if ( mFullScreenState )
+			{
+				MessageBoxA(NULL, "Flip blocked", "Error", MB_OK);
+			}
+			else
 			{
 				__POSTERR("Blt Failed");
 				PostQuitMessage(0);
@@ -474,8 +566,22 @@ namespace Isatronia::Windows
 
 	void DDApp::startRendering()
 	{
-		if ( nullptr == mDDSD.lpSurface )
+		++mFrameCounter;
+		const Framework::TimePoint frameStart = mHasFrameStartTime
+			? mCurrentFrameStartTime
+			: Framework::Clock::now();
+		mHasFrameStartTime = false;
+		mFrameFinalized = false;
+
+		mPendingFrameTiming = {};
+		mPendingFrameTiming.frameIndex = mFrameCounter;
+		mPendingFrameTiming.frameStartTime = frameStart;
+
+		if ( !mFrameLocked || nullptr == mDDSD.lpSurface || mStopFlag.load() )
 		{
+			recordFrameFailure(mPendingFrameTiming, FAILED(mFrameLockError)
+				? static_cast<__int32>(mFrameLockError)
+				: static_cast<__int32>(E_FAIL));
 			return;
 		}
 
@@ -485,8 +591,15 @@ namespace Isatronia::Windows
 			{
 				std::unique_lock lock(mQueueMutex);
 
-				if ( mStopFlag ) return;
-				if ( mRenderingTargets.empty() ) return;
+				if ( mStopFlag.load() )
+				{
+					recordFrameFailure(mPendingFrameTiming, static_cast<__int32>(E_FAIL));
+					return;
+				}
+				if ( mRenderingTargets.empty() )
+				{
+					break;
+				}
 
 				target = mRenderingTargets.front();
 				mRenderingTargets.pop();
@@ -495,6 +608,7 @@ namespace Isatronia::Windows
 			// 执行实际渲染（带水平分块）
 			renderTargetWithTiling(target);
 		}
+		mHasPendingPresentRecord = true;
 		return;
 	}
 
@@ -627,7 +741,7 @@ namespace Isatronia::Windows
 		wc.lpszClassName = L"MainWnd";
 		wc.hIconSm = LoadIcon(NULL, IDI_APPLICATION);
 
-		if ( !RegisterClassEx(&wc) )
+		if ( !RegisterClassEx(&wc) && ERROR_CLASS_ALREADY_EXISTS != GetLastError() )
 		{
 			MessageBoxW(0, L"RegisterClass Failed.", 0, MB_OK);
 			return false;

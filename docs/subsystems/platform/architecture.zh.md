@@ -6,7 +6,11 @@
 
 [App.cpp](../../../IsatroniaFrame/Isatronia/Platform/App.cpp) 注册窗口类，通过 `AppMainWndProc` 将 Win32 消息转交当前 `App`。窗口初始化失败会抛出 `std::runtime_error`。
 
-`run` 优先分派待处理消息。消息队列为空、帧间隔已过且应用未暂停时，循环调用 `update`。窗口失去激活状态时暂停更新，重新激活时恢复。F2 切换暂停状态。按下 Escape 或销毁窗口会投递退出消息。
+`FramePacer`（`IsatroniaFrame/Isatronia/Platform/FramePacer.h`）将帧调度与流逝时间计时（`Timer`）分离。应用通过 `App::setFrameRate(unsigned __int32)` 配置目标帧率，通过 `App::getFrameRate()` 查询并获取 `unsigned __int32`（默认 60 FPS，不固定于 60 Hz）；传入零会抛出 `std::invalid_argument`。`App::getFramePacer` 暴露只读的调度器状态。
+
+软件节流基于锚定到起点的精确有理数截止时间计算下一帧时刻，不承诺物理显示器刷新精度。单帧超时会将调度表重新锚定到当前时间，不累积偏移量，也不突发补帧。
+
+`run` 优先分派待处理消息。消息队列为空、到达调度截止时间且应用未暂停时，循环调用 `update`。`WM_ACTIVATE` 和 `F2` 会在 `Timer` 与 `FramePacer` 之间同步暂停与恢复；恢复后不补播暂停期间的帧。按下 Escape 或销毁窗口会投递退出消息。
 
 冒烟模式在首次更新完成后投递退出消息，不检查实际显示的像素。
 

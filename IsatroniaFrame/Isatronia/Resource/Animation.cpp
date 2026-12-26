@@ -9,33 +9,52 @@
 #include "Utils.h"
 #include "Macro.h"
 #include "BitMap.h"
+#include <chrono>
 #include <iostream>
 #include <fstream>
 #include <filesystem>
 #include <charconv>
+#include <stdexcept>
 
-#define __DEFAULT_CLIP_FRAMEGAP__	33
+#define __DEFAULT_CLIP_FRAMERATE__	30
 
 namespace Isatronia::Resource
 {
-	using std::vector;
-	namespace fs = std::filesystem;
+	Framework::Duration DurationFromFrameRate(unsigned __int32 frameRate)
+	{
+		if ( 0 == frameRate )
+		{
+			throw std::invalid_argument("Frame rate must be positive.");
+		}
+		constexpr unsigned __int64 ticksPerSecond =
+			static_cast<unsigned __int64>( Framework::Clock::period::den ) /
+			static_cast<unsigned __int64>( Framework::Clock::period::num );
+		const unsigned __int64 divisor = static_cast<unsigned __int64>( frameRate );
+		unsigned __int64 roundedTicks = ( ticksPerSecond + ( divisor / 2 ) ) / divisor;
+		if ( 0 == roundedTicks )
+		{
+			roundedTicks = 1;
+		}
+		return Framework::Duration(static_cast<Framework::Duration::rep>( roundedTicks ));
+	}
 
 	Animation::Animation()
+		: _mTimer(),
+		  _mFrameDuration(DurationFromFrameRate(__DEFAULT_CLIP_FRAMERATE__)),
+		  _mAccumulated(Framework::Duration::zero()),
+		  _mAnimClip(),
+		  _mIndex(0)
 	{
-		mAnimClip = vector<size_t>();
-		mIndex = static_cast<unsigned __int32>( 0 );
-		mTimer = Framework::Timer();
-		mFrameGap = __DEFAULT_CLIP_FRAMEGAP__;
 		return;
 	}
 
 	Animation::Animation(Animation&& anim) noexcept
+		: _mTimer(anim._mTimer),
+		  _mFrameDuration(anim._mFrameDuration),
+		  _mAccumulated(anim._mAccumulated),
+		  _mAnimClip(std::move(anim._mAnimClip)),
+		  _mIndex(anim._mIndex)
 	{
-		this->mAnimClip = std::move(anim.mAnimClip);
-		this->mIndex = anim.mIndex;
-		mTimer = anim.mTimer;
-		mFrameGap = anim.mFrameGap;
 		return;
 	}
 
@@ -45,50 +64,98 @@ namespace Isatronia::Resource
 		return;
 	}
 
-	const vector<size_t>& Animation::getClip()
+	const std::vector<size_t>& Animation::getClip()
 	{
-		return mAnimClip;
+		return _mAnimClip;
 	}
 
-	void Animation::setClip(vector<size_t>&& clip)
+	void Animation::setClip(std::vector<size_t>&& clip)
 	{
 		deleteClip();
-		mAnimClip = clip;
+		_mAnimClip = clip;
 		return;
 	}
 
-	float Animation::getFrameRate()
+	float Animation::getFrameRate() const
 	{
-		return static_cast<float>( 1000 ) / mFrameGap;
+		return static_cast<float>(
+			Framework::Seconds(std::chrono::seconds(1)).count() /
+			Framework::Seconds(_mFrameDuration).count()
+		);
 	}
 
 	void Animation::setFrameRate(unsigned __int32 frameRate)
 	{
-		mFrameGap = static_cast<unsigned __int32>( 1000.0 / frameRate );
+		_mFrameDuration = DurationFromFrameRate(frameRate);
+		return;
+	}
+
+	Framework::Duration Animation::getFrameDuration() const
+	{
+		return _mFrameDuration;
+	}
+
+	void Animation::setFrameDuration(Framework::Duration frameDuration)
+	{
+		if ( frameDuration <= Framework::Duration::zero() )
+		{
+			throw std::invalid_argument("Frame duration must be positive.");
+		}
+		_mFrameDuration = frameDuration;
+		return;
+	}
+
+	void Animation::resetPlayback()
+	{
+		resetPlayback(Framework::Clock::now());
+		return;
+	}
+
+	void Animation::resetPlayback(Framework::TimePoint now)
+	{
+		_mIndex = 0;
+		_mAccumulated = Framework::Duration::zero();
+		_mTimer.reset(now);
 		return;
 	}
 
 	Isatronia::Framework::ObserverPtr<Image> Animation::getImageByIndex(const size_t index)
 	{
-		return ImageManager::get(mAnimClip[index % mAnimClip.size()]);
+		return ImageManager::get(_mAnimClip[index % _mAnimClip.size()]);
 	}
 
 	Isatronia::Framework::ObserverPtr<Image> Animation::getCurrentImage()
 	{
-		if ( mTimer.deltaTime() > mFrameGap )
-		{
-			mIndex = ( mIndex + ( mTimer.deltaTime() / mFrameGap ) ) % static_cast<__int32>( mAnimClip.size() );
-			mTimer.sign();
-		}
-		return ImageManager::get(mAnimClip[( mIndex )]);
+		return getCurrentImage(Framework::Clock::now());
 	}
+
+	Isatronia::Framework::ObserverPtr<Image> Animation::getCurrentImage(Framework::TimePoint now)
+	{
+		const Framework::Duration elapsed = _mTimer.deltaTime(now);
+		_mTimer.sign(now);
+		if ( elapsed > Framework::Duration::zero() )
+		{
+			_mAccumulated += elapsed;
+		}
+		if ( !_mAnimClip.empty() && _mFrameDuration > Framework::Duration::zero() && _mAccumulated >= _mFrameDuration )
+		{
+			const unsigned __int64 steps = static_cast<unsigned __int64>( _mAccumulated / _mFrameDuration );
+			_mAccumulated -= _mFrameDuration * static_cast<Framework::Duration::rep>( steps );
+			_mIndex = static_cast<unsigned __int32>(
+				( static_cast<unsigned __int64>( _mIndex ) + steps ) % static_cast<unsigned __int64>( _mAnimClip.size() )
+			);
+		}
+		return ImageManager::get(_mAnimClip[_mIndex]);
+	}
+
 	void Animation::initialize()
 	{
 		Resource::initialize();
-		std::vector<size_t>().swap(mAnimClip);
-		mIndex = 0;
-		mTimer.reset();
-		mFrameGap = static_cast<__int32>( 1000 / 30 );
+		std::vector<size_t>().swap(_mAnimClip);
+		_mIndex = 0;
+		_mAccumulated = Framework::Duration::zero();
+		_mTimer.reset();
+		_mFrameDuration = DurationFromFrameRate(__DEFAULT_CLIP_FRAMERATE__);
 		return;
 	}
 
@@ -102,7 +169,7 @@ namespace Isatronia::Resource
 	{
 		try
 		{
-			for ( auto _IMG : mAnimClip )
+			for ( auto _IMG : _mAnimClip )
 			{
 				ImageManager::release(_IMG);
 			}
@@ -111,15 +178,14 @@ namespace Isatronia::Resource
 		{
 			__POSTERR("Image may already released")
 		}
-		vector<size_t>().swap(mAnimClip);
-		mIndex = 0;
+		std::vector<size_t>().swap(_mAnimClip);
+		_mIndex = 0;
 		return;
 	}
+
 	std::pair<size_t, Animation&> AnimationLoader::load(std::filesystem::path path)
 	{
-		namespace fs = std::filesystem;
-
-		if ( !fs::exists(path) )
+		if ( !std::filesystem::exists(path) )
 		{
 			throw std::runtime_error("File not found (path: " + path.string() + " )");
 		}
@@ -134,8 +200,8 @@ namespace Isatronia::Resource
 
 		std::vector<size_t> clip;
 		std::string line;
-		fs::path clipPath = fs::path(path);
-		fs::path _P = "";
+		std::filesystem::path clipPath = std::filesystem::path(path);
+		std::filesystem::path _P = "";
 		try
 		{
 			while ( std::getline(file, line) )
@@ -146,23 +212,23 @@ namespace Isatronia::Resource
 				val = Framework::Strip(val);
 				if ( "path" == key )
 				{
-					clipPath = fs::path(val);
-					clipPath = clipPath.is_absolute() ? clipPath : fs::absolute(clipPath);
+					clipPath = std::filesystem::path(val);
+					clipPath = clipPath.is_absolute() ? clipPath : std::filesystem::absolute(clipPath);
 					continue;
 				}
 				if ( "framerate" == key )
 				{
 					__int32 framerate = 0;
-					std::string_view Stripedval = Framework::Strip(val);
-					auto [ptr, ec] = std::from_chars(Stripedval.data(), Stripedval.data() + Stripedval.size(), framerate);
-					if ( ec == std::errc{} )
-					{ // successful conversion
-						animation.setFrameRate(framerate);
+					std::string_view stripedVal = Framework::Strip(val);
+					auto [ptr, ec] = std::from_chars(stripedVal.data(), stripedVal.data() + stripedVal.size(), framerate);
+					if ( std::errc{} == ec && ptr == stripedVal.data() + stripedVal.size() && 0 < framerate )
+					{
+						animation.setFrameRate(static_cast<unsigned __int32>( framerate ));
 					}
 					else
 					{
-						animation.setFrameRate(__DEFAULT_CLIP_FRAMEGAP__);
-						__POSTERR("Clip framerate convertion failed, using default.");
+						animation.setFrameRate(__DEFAULT_CLIP_FRAMERATE__);
+						__POSTERR("Clip framerate conversion failed or non-positive, using default.");
 					}
 					continue;
 				}
@@ -170,10 +236,10 @@ namespace Isatronia::Resource
 				{
 					for ( auto _IMG : Framework::SplitString(val, ',') )
 					{
-						fs::path p(std::string(Framework::Strip(_IMG)));
+						std::filesystem::path p(std::string(Framework::Strip(_IMG)));
 						_P = p.is_absolute() ? p : clipPath / p;
 						std::error_code ec;
-						if ( !fs::exists(_P, ec) && ec )
+						if ( !std::filesystem::exists(_P, ec) && ec )
 						{
 							std::string sz = ec.message();
 							continue;

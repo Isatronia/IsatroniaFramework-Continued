@@ -12,7 +12,11 @@
 
 ## 计时
 
-[Timer.cpp](../../../IsatroniaFrame/Isatronia/Framework/Timer.cpp) 用 `GetTickCount64` 计时，单位为毫秒。`reset` 设置 `totalTime` 的起点，`sign` 设置 `deltaTime` 的起点。读取时间差不会更新起点。两种读数都不会根据停止标记扣除暂停时间。
+[Timer.cpp](../../../IsatroniaFrame/Isatronia/Framework/Timer.cpp) 与 `Timer.h` 使用 `std::chrono::steady_clock` 度量单调流逝时间。`Isatronia::Framework` 定义命名类型别名 `Clock`、`TimePoint`、`Duration`、`Seconds`、`FloatSeconds`、`Milliseconds` 和 `Nanoseconds`。
+
+`totalTime` 和 `deltaTime` 为 `const` 方法，返回 `Duration`，并扣除幂等的 `stop` 与 `start` 调用之间累计的暂停时间。读取 `deltaTime` 不会改变起点标记。`sign` 更新时间差起点标记；处于停止状态时，会将标记固定在停止时刻并清零自上次标记以来待扣除的暂停时长。此后若调用 `start`，从停止时刻到 `start` 之间的持续暂停时长仍会从 `deltaTime` 中扣除，因此停止期间 `deltaTime` 保持为零，恢复后仅度量 `start` 之后的活动时间。`reset` 清除暂停状态并重置所有起点。`frameBegin` 记录由 `frameBeginTime` 返回的帧开始 `TimePoint`。`pausedTime` 返回 `Duration`（在停止状态下包含正在进行的暂停时长），`isStopped` 报告暂停状态。
+
+`totalTime`、`deltaTime`、`pausedTime`、`reset`、`start`、`stop`、`sign` 和 `frameBegin` 接受可选的可控 `TimePoint` 重载，默认值为 `Clock::now()`。`isStopped` 和 `frameBeginTime` 不接受时间点参数。
 
 ## 公共工具
 

@@ -12,7 +12,11 @@ English | [中文](architecture.zh.md)
 
 ## Elapsed time
 
-[Timer.cpp](../../../IsatroniaFrame/Isatronia/Framework/Timer.cpp) measures milliseconds with `GetTickCount64`. Use `reset` for the origin of `totalTime` and `sign` for the origin of `deltaTime`. Reading the delta leaves the mark unchanged. The stop flag does not subtract paused time from either reading.
+[Timer.cpp](../../../IsatroniaFrame/Isatronia/Framework/Timer.cpp) and `Timer.h` measure monotonic elapsed time with `std::chrono::steady_clock`. `Isatronia::Framework` defines the named aliases `Clock`, `TimePoint`, `Duration`, `Seconds`, `FloatSeconds`, `Milliseconds` and `Nanoseconds`.
+
+`totalTime` and `deltaTime` are `const`, return `Duration` and subtract accumulated paused time between idempotent `stop` and `start` calls. Reading `deltaTime` leaves the mark unchanged. `sign` updates the delta mark; when stopped, it pins the mark at the stop timestamp and clears pending paused duration since the last sign. If `start` is later called, the ongoing pause duration from the stop timestamp until `start` is still excluded from `deltaTime`, so `deltaTime` remains zero while stopped and measures only active time elapsed after `start` resumes. `reset` clears the pause state and resets all origins. `frameBegin` records the frame start `TimePoint` returned by `frameBeginTime`. `pausedTime` returns `Duration` including ongoing paused duration while stopped, and `isStopped` reports the pause state.
+
+`totalTime`, `deltaTime`, `pausedTime`, `reset`, `start`, `stop`, `sign` and `frameBegin` accept optional controllable `TimePoint` overloads defaulting to `Clock::now()`. `isStopped` and `frameBeginTime` take no time point.
 
 ## Shared utilities
 

@@ -12,6 +12,7 @@
 #pragma once
 
 #include "../Framework/IFMemory.h"
+#include "../Framework/Timer.h"
 #include "../Resource/Image.h"
 #include <string>
 
@@ -49,6 +50,26 @@ namespace Isatronia::Rendering {
 		__int32 x = 0;
 		__int32 y = 0;
 		std::wstring text;
+	};
+
+	/// Host software presentation outcome for a frame timing record.
+	enum class FramePresentStatus
+	{
+		NotPresented,
+		Succeeded,
+		Failed
+	};
+
+	/// Software API timing record captured using Framework::Clock (steady_clock).
+	/// These timestamps measure host API calls, NOT physical display scanout or photon emission time.
+	struct FrameTimingRecord
+	{
+		unsigned __int64 frameIndex = 0;
+		Framework::TimePoint frameStartTime{};
+		Framework::TimePoint presentCallStartTime{};
+		Framework::TimePoint presentCallEndTime{};
+		FramePresentStatus status = FramePresentStatus::NotPresented;
+		__int32 errorCode = 0;
 	};
 
 } // namespace Isatronia::Rendering

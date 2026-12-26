@@ -6,7 +6,7 @@ Use CMake 3.25+ (`CMakeLists.txt` and `CMakePresets.json`) with the Visual Studi
 
 ## Presets and outputs
 
-Each configure preset writes its build tree under `out/<preset>/`, producing `lib/<Config>/IsatroniaFrame.lib`, `bin/<Config>/IsatroniaDemoProject.exe`, and `bin/<Config>/IsatroniaFrameTests.exe`.
+Each configure preset writes its build tree under `out/<preset>/`, producing `lib/<Config>/IsatroniaFrame.lib`, `bin/<Config>/IsatroniaDemoProject.exe`, `bin/<Config>/IsatroniaFrameTests.exe`, and `bin/<Config>/IsatroniaTimingTests.exe`.
 
 Three workflow presets cover each architecture: `*-debug` builds `Debug`, `*-release` builds `Release` (with whole-program optimization `/GL` and `/LTCG`, `/Gy`, `/Oi`, `/OPT:REF`, `/OPT:ICF`), and `*-test` reuses `Release` and runs `CTest`.
 
@@ -19,7 +19,7 @@ cmake --workflow --preset vs2026-x64-release
 cmake --workflow --preset vs2026-x64-test
 ```
 
-Substitute `vs2026-win32` presets for 32-bit builds. Check exit codes after each command. `CTest` runs the [console tests](../../test/AseLoaderTests.cpp) (`IsatroniaFrameTests`) plus two [demo](../subsystems/demo/architecture.md) `--smoke-test` runs (`--backend=d2d` and `--backend=ddraw`). Each test enforces `TIMEOUT 30`, and presets require discovered tests via `--no-tests=error` (`noTestsAction: "error"`). Add focused regression cases for changed behavior.
+Substitute `vs2026-win32` presets for 32-bit builds. Check exit codes after each command. `CTest` runs the [console tests](../../test/AseLoaderTests.cpp) (`IsatroniaFrameTests`), `IsatroniaTimingTests`, plus two [demo](../subsystems/demo/architecture.md) `--smoke-test` runs (`--backend=d2d` and `--backend=ddraw`). Each test enforces `TIMEOUT 30`, and presets require discovered tests via `--no-tests=error` (`noTestsAction: "error"`). Add focused regression cases for changed behavior.
 
 ## Manual check
 

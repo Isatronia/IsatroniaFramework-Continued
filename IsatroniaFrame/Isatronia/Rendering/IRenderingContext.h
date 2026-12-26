@@ -55,6 +55,9 @@ namespace Isatronia::Rendering {
 
 		/// Query whether the backend supports a given capability.
 		virtual bool supports(BackendCapability cap) const = 0;
+
+		/// Return the host software timing record from the most recent frame presentation attempt.
+		virtual FrameTimingRecord lastFrameTiming() const = 0;
 	};
 
 } // namespace Isatronia::Rendering

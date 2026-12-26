@@ -43,3 +43,10 @@ add_test(
     WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/IsatroniaDemoProject"
 )
 set_tests_properties(IsatroniaDemoSmokeDDraw PROPERTIES TIMEOUT 30)
+
+add_test(
+    NAME IsatroniaTimingTests
+    COMMAND IsatroniaTimingTests
+    WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+)
+set_tests_properties(IsatroniaTimingTests PROPERTIES TIMEOUT 30)

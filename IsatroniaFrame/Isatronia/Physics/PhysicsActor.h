@@ -86,8 +86,8 @@ namespace Isatronia::Physics
 		inline void setCollisionRecallFunction(CollisionRecallFunction2D _F) { mOnCollision = std::move(_F); };
 		inline void setMass(float _M) { mRigid._mass = _M; return; };
 
-		inline void applyForce(float x, float y, __int64 dT) { applyForce(DirectX::XMFLOAT2(x, y), dT); return; };
-		inline void applyForce(DirectX::XMFLOAT2 _F, __int64 dT) { mRigid.applyForce(_F, dT); return; };
+		inline void applyForce(float x, float y, Framework::Duration dT) { applyForce(DirectX::XMFLOAT2(x, y), dT); return; };
+		inline void applyForce(DirectX::XMFLOAT2 _F, Framework::Duration dT) { mRigid.applyForce(_F, dT); return; };
 		inline void setVielocity(DirectX::XMFLOAT2 _V) { mRigid._vielocity = _V; return; };
 		inline void addVielocity(DirectX::XMFLOAT2 _V) { mRigid._vielocity.x += _V.x;  mRigid._vielocity.y += _V.y; return; };
 		inline DirectX::XMFLOAT2& getVielocity() { return mRigid._vielocity; };

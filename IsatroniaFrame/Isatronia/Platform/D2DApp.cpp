@@ -43,6 +43,10 @@ namespace Isatronia::Windows
 		, mDpiX(96.0f)
 		, mDpiY(96.0f)
 		, mComInitialized(false)
+		, mFrameCounter(0)
+		, mCurrentFrameStartTime{}
+		, mHasFrameStartTime(false)
+		, mLastFrameTiming{}
 	{
 		mRenderingContext = this;
 	}
@@ -104,7 +108,7 @@ namespace Isatronia::Windows
 		wc.lpszClassName = L"D2DMainWnd";
 		wc.hIconSm      = LoadIcon(NULL, IDI_APPLICATION);
 
-		if (!RegisterClassEx(&wc))
+		if (!RegisterClassEx(&wc) && ERROR_CLASS_ALREADY_EXISTS != GetLastError())
 		{
 			MessageBoxW(0, L"RegisterClass Failed.", 0, MB_OK);
 			return false;
@@ -303,12 +307,45 @@ namespace Isatronia::Windows
 	}
 
 	//------------------------------------------------------------------------------
+	// beginFrame - record frame start timestamp for host software timing
+	//------------------------------------------------------------------------------
+	void D2DApp::beginFrame()
+	{
+		mCurrentFrameStartTime = Framework::Clock::now();
+		mHasFrameStartTime = true;
+	}
+
+	//------------------------------------------------------------------------------
+	// lastFrameTiming - return most recent host software timing record
+	//------------------------------------------------------------------------------
+	Rendering::FrameTimingRecord D2DApp::lastFrameTiming() const
+	{
+		return mLastFrameTiming;
+	}
+
+	//------------------------------------------------------------------------------
 	// startRendering - drain the render queue via Direct2D
 	//------------------------------------------------------------------------------
 	void D2DApp::startRendering()
 	{
-		if (!mRenderTarget || mStopFlag.load())
+		++mFrameCounter;
+		const Framework::TimePoint frameStart = mHasFrameStartTime
+			? mCurrentFrameStartTime
+			: Framework::Clock::now();
+		mHasFrameStartTime = false;
+
+		if (nullptr == mRenderTarget || mStopFlag.load())
+		{
+			const Framework::TimePoint failTime = Framework::Clock::now();
+			mLastFrameTiming = {};
+			mLastFrameTiming.frameIndex = mFrameCounter;
+			mLastFrameTiming.frameStartTime = frameStart;
+			mLastFrameTiming.presentCallStartTime = failTime;
+			mLastFrameTiming.presentCallEndTime = failTime;
+			mLastFrameTiming.status = Rendering::FramePresentStatus::Failed;
+			mLastFrameTiming.errorCode = static_cast<__int32>(E_FAIL);
 			return;
+		}
 
 		mRenderTarget->BeginDraw();
 		mRenderTarget->SetTransform(D2D1::Matrix3x2F::Identity());
@@ -359,7 +396,19 @@ namespace Isatronia::Windows
 		}
 		mDebugTexts.clear();
 
-		HRESULT hr = mRenderTarget->EndDraw();
+		const Framework::TimePoint callStart = Framework::Clock::now();
+		const HRESULT hr = mRenderTarget->EndDraw();
+		const Framework::TimePoint callEnd = Framework::Clock::now();
+
+		mLastFrameTiming = {};
+		mLastFrameTiming.frameIndex = mFrameCounter;
+		mLastFrameTiming.frameStartTime = frameStart;
+		mLastFrameTiming.presentCallStartTime = callStart;
+		mLastFrameTiming.presentCallEndTime = callEnd;
+		mLastFrameTiming.status = SUCCEEDED(hr)
+			? Rendering::FramePresentStatus::Succeeded
+			: Rendering::FramePresentStatus::Failed;
+		mLastFrameTiming.errorCode = SUCCEEDED(hr) ? 0 : static_cast<__int32>(hr);
 
 		// If the render target was lost (e.g. alt-tab, mode switch), recreate it
 		if (D2DERR_RECREATE_TARGET == hr)

@@ -1,5 +1,5 @@
 add_library(IsatroniaFrame STATIC
-    # Source files (.cpp) - 30 files
+    # Source files (.cpp) - 31 files
     Isatronia/Exceptions/Exception.cpp
     Isatronia/Exceptions/ImageException.cpp
     Isatronia/Exceptions/RuntimeException.cpp
@@ -18,6 +18,7 @@ add_library(IsatroniaFrame STATIC
     Isatronia/Platform/App.cpp
     Isatronia/Platform/D2DApp.cpp
     Isatronia/Platform/DDApp.cpp
+    Isatronia/Platform/FramePacer.cpp
     Isatronia/Platform/RenderingBackend.cpp
     Isatronia/Resource/Animation.cpp
     Isatronia/Resource/AseLoader.cpp
@@ -31,7 +32,7 @@ add_library(IsatroniaFrame STATIC
     Isatronia/Sprite/Sprite.cpp
     Isatronia/Sprite/SpriteLoader.cpp
 
-    # Header files (.h) - 38 files
+    # Header files (.h) - 39 files
     Isatronia/Common/IsatroniaCommon.h
     Isatronia/Exceptions/Exception.h
     Isatronia/Exceptions/exceptions.h
@@ -55,6 +56,7 @@ add_library(IsatroniaFrame STATIC
     Isatronia/Platform/App.h
     Isatronia/Platform/D2DApp.h
     Isatronia/Platform/DDApp.h
+    Isatronia/Platform/FramePacer.h
     Isatronia/Platform/RenderingBackend.h
     Isatronia/Rendering/IRenderingContext.h
     Isatronia/Rendering/RenderTypes.h

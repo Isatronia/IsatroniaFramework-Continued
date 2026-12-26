@@ -12,7 +12,11 @@ English | [中文](architecture.zh.md)
 
 ## Frame interface
 
-[IRenderingContext](../../../IsatroniaFrame/Isatronia/Rendering/IRenderingContext.h) accepts commands through `submit` and flushes them through `present`. The default implementations of `beginFrame`, `endFrame` and `drawDebugText` do nothing. The context also exposes the native window handle.
+[IRenderingContext](../../../IsatroniaFrame/Isatronia/Rendering/IRenderingContext.h) accepts commands through `submit` and flushes them through `present`. The default implementations of `beginFrame`, `endFrame` and `drawDebugText` do nothing. The context also exposes the native window handle and `lastFrameTiming()`.
+
+`RenderTypes.h` defines `FramePresentStatus` (`NotPresented`, `Succeeded`, `Failed`) and `FrameTimingRecord` (`frameIndex`, `frameStartTime`, `presentCallStartTime`, `presentCallEndTime`, `status`, `errorCode`). The initial unpresented state has `frameIndex` 0 and status `FramePresentStatus::NotPresented`. `errorCode` is `__int32` (`0` on success, or the `HRESULT` error code on failure). Timestamps record host software API call times using `Framework::Clock` (`steady_clock`), not physical display scanout or photon emission time.
+
+Records increment `frameIndex` per presentation attempt, keep timestamps monotonic within each frame (`frameStartTime <= presentCallStartTime <= presentCallEndTime`) and across consecutive frames (`prev.presentCallEndTime <= next.frameStartTime`), and distinguish succeeded from failed presentations. `D2DApp` records the result during `present()` (covering `EndDraw` or unavailable render target / stopped state). `DDApp` records immediate failure during `present()` when the surface is unavailable, unlocked or stopped, and finalizes successful or failed `Unlock`, `Flip` or `Blt` outcomes during `endFrame()`.
 
 ## Capability queries
 

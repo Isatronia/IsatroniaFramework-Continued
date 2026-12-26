@@ -89,8 +89,14 @@ namespace Isatronia::Physics
 	//------------------------------------------------------------------------------
 	void IFPhysicWorld2D::PhysicsTick()
 	{
-		__int64 dT = mTimer.deltaTime();
-		mTimer.sign();
+		PhysicsTick(Framework::Clock::now());
+		return;
+	}
+
+	void IFPhysicWorld2D::PhysicsTick(Framework::TimePoint now)
+	{
+		const Framework::Duration dT = mTimer.deltaTime(now);
+		mTimer.sign(now);
 		//------------------------------------------------------------------------------
 		// Collision Detection -- only for Dynamic Actors
 		//------------------------------------------------------------------------------

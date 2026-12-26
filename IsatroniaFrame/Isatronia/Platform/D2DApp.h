@@ -53,10 +53,12 @@ namespace Isatronia::Windows
 			submitRenderTask(std::move(cmd));
 		}
 
+		void beginFrame() override;
 		void present() override { startRendering(); }
 		void drawDebugText(__int32 x, __int32 y, const std::wstring& text) override;
 
 		void* nativeWindowHandle() const override { return mhMainWnd; }
+		Isatronia::Rendering::FrameTimingRecord lastFrameTiming() const override;
 
 		bool supports(Isatronia::Rendering::BackendCapability cap) const override
 		{
@@ -144,6 +146,14 @@ namespace Isatronia::Windows
 		// COM initialization state
 		//------------------------------------------------------------------------------
 		bool mComInitialized;
+
+		//------------------------------------------------------------------------------
+		// Host software frame timing
+		//------------------------------------------------------------------------------
+		unsigned __int64 mFrameCounter;
+		Framework::TimePoint mCurrentFrameStartTime;
+		bool mHasFrameStartTime;
+		Isatronia::Rendering::FrameTimingRecord mLastFrameTiming;
 	};
 
 } // namespace Isatronia::Windows
