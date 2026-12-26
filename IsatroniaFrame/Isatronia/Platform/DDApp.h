@@ -52,6 +52,7 @@ namespace Isatronia::Windows
 		void drawDebugText(__int32 x, __int32 y, const std::wstring& text) override;
 
 		void* nativeWindowHandle() const override { return mhMainWnd; }
+		Isatronia::Rendering::FrameTimingRecord lastFrameTiming() const override;
 
 		bool supports(Isatronia::Rendering::BackendCapability cap) const override
 		{
@@ -84,6 +85,7 @@ namespace Isatronia::Windows
 	public:
 		void submitRenderTask(Isatronia::Rendering::RenderCommand2D&&);
 	private:
+		void recordFrameFailure(Isatronia::Rendering::FrameTimingRecord& record, __int32 errorCode);
 		// WARNING - Must run in Draw func!!!!
 		__int32 drawImageToDDSurface(Image& ubmp, DDSURFACEDESC2 ddsd, const RECT SrcRect, const RECT DestRect, Isatronia::Rendering::ScaleMode drawMode);
 
@@ -122,6 +124,18 @@ namespace Isatronia::Windows
 		std::vector<Isatronia::Rendering::DebugText2D> mDebugTexts;
 		std::mutex mQueueMutex;
 		std::atomic<bool> mStopFlag{ false };
+
+		//------------------------------------------------------------------------------
+		// Host software frame timing
+		//------------------------------------------------------------------------------
+		unsigned __int64 mFrameCounter;
+		Framework::TimePoint mCurrentFrameStartTime;
+		bool mHasFrameStartTime;
+		bool mHasPendingPresentRecord;
+		bool mFrameFinalized;
+		HRESULT mFrameLockError;
+		Isatronia::Rendering::FrameTimingRecord mPendingFrameTiming;
+		Isatronia::Rendering::FrameTimingRecord mLastFrameTiming;
 	};
 
 	static std::pair<__int32, __int32> FixedModeCalculator(__int32 dstX, __int32 dstY,
