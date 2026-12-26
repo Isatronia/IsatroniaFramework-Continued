@@ -53,6 +53,9 @@ namespace Isatronia::Rendering {
 		/// Return the native window handle for the current platform.
 		virtual void* nativeWindowHandle() const = 0;
 
+		/// Return the concrete backend type implemented by this rendering context.
+		virtual BackendType backendType() const = 0;
+
 		/// Query whether the backend supports a given capability.
 		virtual bool supports(BackendCapability cap) const = 0;
 

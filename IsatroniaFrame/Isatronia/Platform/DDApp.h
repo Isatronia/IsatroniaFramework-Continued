@@ -54,6 +54,11 @@ namespace Isatronia::Windows
 		void* nativeWindowHandle() const override { return mhMainWnd; }
 		Isatronia::Rendering::FrameTimingRecord lastFrameTiming() const override;
 
+		Isatronia::Rendering::BackendType backendType() const override
+		{
+			return Isatronia::Rendering::BackendType::DDraw;
+		}
+
 		bool supports(Isatronia::Rendering::BackendCapability cap) const override
 		{
 			return false; // DDraw supports only basic 2D
