@@ -85,6 +85,7 @@ namespace Isatronia::Windows
 	public:
 		void submitRenderTask(Isatronia::Rendering::RenderCommand2D&&);
 	private:
+		void clearPendingFrameData();
 		void recordFrameFailure(Isatronia::Rendering::FrameTimingRecord& record, __int32 errorCode);
 		// WARNING - Must run in Draw func!!!!
 		__int32 drawImageToDDSurface(Image& ubmp, DDSURFACEDESC2 ddsd, const RECT SrcRect, const RECT DestRect, Isatronia::Rendering::ScaleMode drawMode);

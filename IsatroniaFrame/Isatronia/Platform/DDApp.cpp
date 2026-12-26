@@ -85,6 +85,15 @@ namespace Isatronia::Windows
 		return mLastFrameTiming;
 	}
 
+	void DDApp::clearPendingFrameData()
+	{
+		{
+			std::lock_guard<std::mutex> lock(mQueueMutex);
+			std::queue<Rendering::RenderCommand2D>().swap(mRenderingTargets);
+		}
+		mDebugTexts.clear();
+	}
+
 	void DDApp::recordFrameFailure(Rendering::FrameTimingRecord& record, __int32 errorCode)
 	{
 		const Framework::TimePoint failTime = Framework::Clock::now();
@@ -142,7 +151,7 @@ namespace Isatronia::Windows
 			}
 			mHasPendingPresentRecord = false;
 			mFrameFinalized = false;
-			mDebugTexts.clear();
+			clearPendingFrameData();
 			return;
 		}
 
@@ -155,7 +164,7 @@ namespace Isatronia::Windows
 			mFrameLocked = false;
 			mHasPendingPresentRecord = false;
 			mFrameFinalized = false;
-			mDebugTexts.clear();
+			clearPendingFrameData();
 			return;
 		}
 
@@ -175,7 +184,7 @@ namespace Isatronia::Windows
 		{
 			recordFrameFailure(mPendingFrameTiming, static_cast<__int32>(unlockHr));
 			mFrameLocked = false;
-			mDebugTexts.clear();
+			clearPendingFrameData();
 			MessageBoxA(mhMainWnd, "Unlock Falied", "Error", MB_OK);
 			PostQuitMessage(0);
 			return;
@@ -208,6 +217,7 @@ namespace Isatronia::Windows
 
 		if ( FAILED(presentHr) )
 		{
+			clearPendingFrameData();
 			if ( mFullScreenState )
 			{
 				MessageBoxA(NULL, "Flip blocked", "Error", MB_OK);
@@ -217,6 +227,7 @@ namespace Isatronia::Windows
 				__POSTERR("Blt Failed");
 				PostQuitMessage(0);
 			}
+			return;
 		}
 
 		if ( !mDebugTexts.empty() )
@@ -579,6 +590,7 @@ namespace Isatronia::Windows
 
 		if ( !mFrameLocked || nullptr == mDDSD.lpSurface || mStopFlag.load() )
 		{
+			clearPendingFrameData();
 			recordFrameFailure(mPendingFrameTiming, FAILED(mFrameLockError)
 				? static_cast<__int32>(mFrameLockError)
 				: static_cast<__int32>(E_FAIL));
@@ -593,6 +605,9 @@ namespace Isatronia::Windows
 
 				if ( mStopFlag.load() )
 				{
+					std::queue<Rendering::RenderCommand2D>().swap(mRenderingTargets);
+					lock.unlock();
+					mDebugTexts.clear();
 					recordFrameFailure(mPendingFrameTiming, static_cast<__int32>(E_FAIL));
 					return;
 				}
@@ -605,6 +620,11 @@ namespace Isatronia::Windows
 				mRenderingTargets.pop();
 			}
 
+			if ( nullptr == target.image.get() || !target.image->isLoaded() )
+			{
+				continue;
+			}
+
 			// 执行实际渲染（带水平分块）
 			renderTargetWithTiling(target);
 		}
@@ -615,6 +635,7 @@ namespace Isatronia::Windows
 	void DDApp::stopRendering()
 	{
 		mStopFlag.store(true);
+		clearPendingFrameData();
 	}
 
 	__int32 DDApp::drawImageToDDSurface(Image& ubmp, DDSURFACEDESC2 ddsd, const RECT SrcRect, const RECT DestRect, Rendering::ScaleMode drawMode)

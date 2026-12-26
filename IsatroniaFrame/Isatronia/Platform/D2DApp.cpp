@@ -323,6 +323,15 @@ namespace Isatronia::Windows
 		return mLastFrameTiming;
 	}
 
+	void D2DApp::clearPendingFrameData()
+	{
+		{
+			std::lock_guard<std::mutex> lock(mQueueMutex);
+			std::queue<Rendering::RenderCommand2D>().swap(mRenderingTargets);
+		}
+		mDebugTexts.clear();
+	}
+
 	//------------------------------------------------------------------------------
 	// startRendering - drain the render queue via Direct2D
 	//------------------------------------------------------------------------------
@@ -336,6 +345,7 @@ namespace Isatronia::Windows
 
 		if (nullptr == mRenderTarget || mStopFlag.load())
 		{
+			clearPendingFrameData();
 			const Framework::TimePoint failTime = Framework::Clock::now();
 			mLastFrameTiming = {};
 			mLastFrameTiming.frameIndex = mFrameCounter;
@@ -362,7 +372,7 @@ namespace Isatronia::Windows
 				mRenderingTargets.pop();
 			}
 
-			if (!target.image.isValid() || !target.image->isLoaded())
+			if (nullptr == target.image.get() || !target.image->isLoaded())
 				continue;
 
 			ID2D1Bitmap* bitmap = getOrCreateBitmap(target.image);
@@ -451,11 +461,7 @@ namespace Isatronia::Windows
 	{
 		mStopFlag.store(true);
 
-		// Drain the render queue
-		{
-			std::lock_guard<std::mutex> lock(mQueueMutex);
-			std::queue<Rendering::RenderCommand2D>().swap(mRenderingTargets);
-		}
+		clearPendingFrameData();
 
 		// Release cached D2D bitmaps
 		for (auto& [id, bmp] : mBitmapCache)

@@ -112,6 +112,9 @@ namespace Isatronia::Windows
 		/// Push a rendering target onto the draw queue (thread-safe)
 		void submitRenderTask(Isatronia::Rendering::RenderCommand2D&& target);
 
+	private:
+		void clearPendingFrameData();
+
 	protected:
 		//------------------------------------------------------------------------------
 		// Direct2D objects
