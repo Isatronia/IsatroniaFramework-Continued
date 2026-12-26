@@ -1,18 +1,17 @@
 ---
 name: commit-check
-description: Check staged changes and evidence before a requested commit, then confirm the outcome.
+description: Stage and commit one coherent change on a local topic branch, including documentation and implementation commits.
 ---
-# Check a commit
+# Commit one unit
 
-Use the [commit protocol](../../../docs/development/workflow.md#commit-protocol) and the relevant [task state](../../../docs/development/tasks.md). Match the staged paths to the accepted unit. Confirm the diff still matches what was reviewed, including deletions, renamed files, translations and sidecars.
+Apply the [commit protocol](../../../docs/development/workflow.md#commit-protocol). An assigned worker reports completed paths, evidence and remaining dependencies to the coordinator. The coordinator checks ownership and commits promptly within the approved scope.
+
+Use explicit paths or selected hunks. Check the staged diff for unrelated edits, unnecessary artifacts, incomplete dependencies and unintended deletions. If work is mixed, select just the completed unit and preserve other work. Run the checks relevant to that unit.
 
 ```powershell
 git status --short
 git diff --cached --check
 git diff --cached
-uv run --project tools/governance --locked python tools/governance/gov.py verify
 ```
 
-Stop on a failed check. Report the failing command and path. Return changed evidence to review. Check the proposed subject and supporting lines against the actual results and any approved exemption.
-
-After an authorized commit, inspect `git show --stat -1` and the working tree. Confirm the task state reflects that commit before reporting completion. Use the documented recovery procedure if the post-commit step did not finish.
+Write a conventional subject naming the outcome. Explain the motivation in the body when useful. After committing, inspect `git show --stat -1` and the working tree. Leave the active goal open. Use [integration-check](../integration-check/SKILL.md) when the entire goal is ready.

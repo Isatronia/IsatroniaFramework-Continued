@@ -98,6 +98,9 @@ def run(args):
     if args[:1] == ["task"]:
         import tasks
         return tasks.main(args[1:])
+    if args[:1] == ["atomic"]:
+        import atomic
+        return atomic.run(args[1:])
     if args[:1] not in (["docs"], ["i18n"]):
         import gates
         return gates.run(args)

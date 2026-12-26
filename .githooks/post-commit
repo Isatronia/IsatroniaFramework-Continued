@@ -1,3 +1,3 @@
 #!/bin/sh
 set -eu
-exec uv run --project tools/governance --locked python -X utf8 tools/governance/gov.py post-commit
+exec uv run --project tools/governance --locked python -X utf8 tools/governance/gov.py atomic post-commit

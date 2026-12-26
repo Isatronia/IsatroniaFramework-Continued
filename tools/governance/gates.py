@@ -95,9 +95,16 @@ def install():
                               stdout=subprocess.PIPE, check=False)
     if existing.returncode not in (0, 1) or existing.stdout.strip() not in (b"", b".githooks"):
         raise ValueError("Existing hooks path, reconcile it manually first")
-    for name in ("pre-commit", "commit-msg", "post-commit"):
+    for name in ("pre-commit", "commit-msg", "post-commit", "pre-merge-commit"):
         if not (Path(".githooks") / name).is_file():
             raise ValueError("Missing hook: " + name)
+    for branch in ("dev", "master"):
+        key = f"branch.{branch}.mergeOptions"
+        value = subprocess.run(["git", "config", "--get", key], capture_output=True)
+        if value.returncode == 1:
+            gov.git("config", "--local", key, "--no-ff")
+        elif value.stdout.strip() != b"--no-ff":
+            raise ValueError("Reconcile existing " + key)
     gov.git("config", "--local", "core.hooksPath", ".githooks")
     return {"hooks": ".githooks"}
 

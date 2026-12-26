@@ -366,8 +366,6 @@ FodyWeavers.xsd
 
 # Documents
 /Document/
-*.[pP][nN][gG]
-*.[vV][sS][dD][xX]
 /.agents/work/
 /tools/governance/.venv/
 __pycache__/
