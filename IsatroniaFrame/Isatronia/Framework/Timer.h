@@ -5,32 +5,51 @@
 // Licensed under the MIT License.
 //--------------------------------------------------------------------------------------
 #pragma once
-#include<Windows.h>
+#include <chrono>
+
 namespace Isatronia::Framework
 {
+	using Clock = std::chrono::steady_clock;
+	using TimePoint = Clock::time_point;
+	using Duration = Clock::duration;
+	using Seconds = std::chrono::duration<double>;
+	using FloatSeconds = std::chrono::duration<float>;
+	using Milliseconds = std::chrono::duration<double, std::milli>;
+	using Nanoseconds = std::chrono::nanoseconds;
+
 	class Timer
 	{
 	public:
-		// ine seconds
 		Timer();
-		__int64	totalTime();
-		__int64 deltaTime();
+		explicit Timer(TimePoint initialTime);
 
-		void reset();	//call before msg loop
-		void start();	//call when unpaused
-		void stop();	// call When paused
-		void sign();	// set a Sign and use to calculate delta time.
-		void frameBegin();	// call when a frame is begin calculate.
+		Duration totalTime() const;
+		Duration totalTime(TimePoint now) const;
+		Duration deltaTime() const;
+		Duration deltaTime(TimePoint now) const;
+		Duration pausedTime() const;
+		Duration pausedTime(TimePoint now) const;
+		TimePoint frameBeginTime() const;
+		bool isStopped() const;
+
+		void reset();	// call before msg loop
+		void reset(TimePoint now);
+		void start();	// call when unpaused
+		void start(TimePoint now);
+		void stop();	// call when paused
+		void stop(TimePoint now);
+		void sign();	// set a mark used to calculate delta time
+		void sign(TimePoint now);
+		void frameBegin();	// call when a frame calculation begins
+		void frameBegin(TimePoint now);
+
 	private:
-		__int64 _secondPerCount = 0;
-		__int64 mdeltaTime = 0;
-
-		__int64 _baseTime;			// the Time when the Timer been setted up
-		__int64 _pausedTime = 0;	// the Time while the Timer is paused
-		__int64 _stopTime = 0;		// the last time when Stop() is called.
-		__int64 _prevTime = 0;		// the last time when Sign() is called.
-		__int64 _timeOfThisFrime = 0; // the time when a frame is begin render.
-
-		bool _stopped = false;
+		TimePoint _mBaseTime;
+		TimePoint _mPrevTime;
+		TimePoint _mStopTime;
+		TimePoint _mFrameBeginTime;
+		Duration _mPausedTime;
+		Duration _mPausedSinceSign;
+		bool _mStopped;
 	};
 }

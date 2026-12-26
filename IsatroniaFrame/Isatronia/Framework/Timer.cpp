@@ -9,51 +9,142 @@
 namespace Isatronia::Framework
 {
 	Timer::Timer()
+		: Timer(Clock::now())
 	{
-		_baseTime = GetTickCount64();
-		return;
 	}
 
-	//return total time sence the Timer been setted up
-	__int64 Timer::totalTime()
+	Timer::Timer(TimePoint initialTime)
+		: _mBaseTime(initialTime),
+		  _mPrevTime(initialTime),
+		  _mStopTime(initialTime),
+		  _mFrameBeginTime(initialTime),
+		  _mPausedTime(Duration::zero()),
+		  _mPausedSinceSign(Duration::zero()),
+		  _mStopped(false)
 	{
-		return GetTickCount64() - _baseTime;
 	}
 
-	__int64 Timer::deltaTime()
+	Duration Timer::totalTime() const
 	{
-		return GetTickCount64() - _prevTime;
+		return totalTime(Clock::now());
+	}
+
+	Duration Timer::totalTime(TimePoint now) const
+	{
+		const TimePoint effectiveNow = _mStopped ? _mStopTime : now;
+		if ( effectiveNow <= _mBaseTime )
+		{
+			return Duration::zero();
+		}
+		const Duration elapsed = effectiveNow - _mBaseTime;
+		return ( elapsed > _mPausedTime ) ? ( elapsed - _mPausedTime ) : Duration::zero();
+	}
+
+	Duration Timer::deltaTime() const
+	{
+		return deltaTime(Clock::now());
+	}
+
+	Duration Timer::deltaTime(TimePoint now) const
+	{
+		const TimePoint effectiveNow = _mStopped ? _mStopTime : now;
+		if ( effectiveNow <= _mPrevTime )
+		{
+			return Duration::zero();
+		}
+		const Duration elapsed = effectiveNow - _mPrevTime;
+		return ( elapsed > _mPausedSinceSign ) ? ( elapsed - _mPausedSinceSign ) : Duration::zero();
+	}
+
+	Duration Timer::pausedTime() const
+	{
+		return pausedTime(Clock::now());
+	}
+
+	Duration Timer::pausedTime(TimePoint now) const
+	{
+		if ( _mStopped && now > _mStopTime )
+		{
+			return _mPausedTime + ( now - _mStopTime );
+		}
+		return _mPausedTime;
+	}
+
+	TimePoint Timer::frameBeginTime() const
+	{
+		return _mFrameBeginTime;
+	}
+
+	bool Timer::isStopped() const
+	{
+		return _mStopped;
 	}
 
 	void Timer::reset()
 	{
-		_baseTime = GetTickCount64();
+		reset(Clock::now());
+	}
+
+	void Timer::reset(TimePoint now)
+	{
+		_mBaseTime = now;
+		_mPrevTime = now;
+		_mStopTime = now;
+		_mFrameBeginTime = now;
+		_mPausedTime = Duration::zero();
+		_mPausedSinceSign = Duration::zero();
+		_mStopped = false;
 	}
 
 	void Timer::start()
 	{
-		if ( _stopped )
+		start(Clock::now());
+	}
+
+	void Timer::start(TimePoint now)
+	{
+		if ( _mStopped )
 		{
-			_stopped = false;
+			const Duration pauseSpan = ( now > _mStopTime ) ? ( now - _mStopTime ) : Duration::zero();
+			_mPausedTime += pauseSpan;
+			_mPausedSinceSign += pauseSpan;
+			_mStopped = false;
 		}
 	}
 
 	void Timer::stop()
 	{
-		if ( !_stopped )
+		stop(Clock::now());
+	}
+
+	void Timer::stop(TimePoint now)
+	{
+		if ( !_mStopped )
 		{
-			_stopped = true;
+			_mStopTime = now;
+			_mStopped = true;
 		}
 	}
 
 	void Timer::sign()
 	{
-		_prevTime = GetTickCount64();
+		sign(Clock::now());
+	}
+
+	void Timer::sign(TimePoint now)
+	{
+		// Pin mark at stop timestamp when stopped so ongoing pause stays excluded after start().
+		_mPrevTime = _mStopped ? _mStopTime : now;
+		_mPausedSinceSign = Duration::zero();
 	}
 
 	void Timer::frameBegin()
 	{
-		_timeOfThisFrime = GetTickCount64();
-		return;
+		frameBegin(Clock::now());
+	}
+
+	void Timer::frameBegin(TimePoint now)
+	{
+		_mFrameBeginTime = now;
 	}
 }
