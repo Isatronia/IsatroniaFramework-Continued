@@ -372,7 +372,15 @@ FodyWeavers.xsd
 /tools/governance/.venv/
 __pycache__/
 
+# CMake build outputs and local user presets
+/out/
+CMakeUserPresets.json
+
 # Art Resources for demo
 /rcs/
+/IsatroniaDemoProject/rcs/
 
-/test/
+/test/*
+!/test/CMakeLists.txt
+!/test/*.cpp
+!/test/*.h

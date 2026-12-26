@@ -2,7 +2,7 @@
 
 [English](architecture.md) | 中文
 
-这个 Windows 2D 引擎将框架库与可运行的演示程序分开。通过[解决方案](../IsatroniaFrame.sln)了解工程边界，通过[框架头文件](../IsatroniaFrame/Isatronia/IsatroniaFramework.h)了解集成方式。
+这个 Windows 2D 引擎将 `IsatroniaFrame` 构建为静态库，与可运行的演示程序和测试分开。根目录的 `CMakeLists.txt` 和 `CMakePresets.json` 定义目标边界，[框架头文件](../IsatroniaFrame/Isatronia/IsatroniaFramework.h)提供集成入口。
 
 ## 开发
 

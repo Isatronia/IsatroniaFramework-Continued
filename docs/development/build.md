@@ -2,19 +2,25 @@
 
 English | [中文](build.zh.md)
 
-Use a Visual Studio developer shell with the C++20 toolset and Windows 10 SDK. Run these commands at the repository root. Use x64 on the RTX 2070 development machine.
+Use CMake 3.25+ (`CMakeLists.txt` and `CMakePresets.json`) with the Visual Studio 2026 generator (`Visual Studio 18 2026`), an MSVC C++20 toolset, and the Windows 10 SDK from the repository root. The `vs2026-x64` and `vs2026-win32` presets use the generator's default MSVC toolset (`v145`) without hardcoding a toolset version.
 
-## Solution
+## Presets and outputs
+
+Each configure preset writes its build tree under `out/<preset>/`, producing `lib/<Config>/IsatroniaFrame.lib`, `bin/<Config>/IsatroniaDemoProject.exe`, and `bin/<Config>/IsatroniaFrameTests.exe`.
+
+Three workflow presets cover each architecture: `*-debug` builds `Debug`, `*-release` builds `Release` (with whole-program optimization `/GL` and `/LTCG`, `/Gy`, `/Oi`, `/OPT:REF`, `/OPT:ICF`), and `*-test` reuses `Release` and runs `CTest`.
+
+Art resource directories (`/rcs/` and `/IsatroniaDemoProject/rcs/`) are ignored by Git, so place `rcs/chara/chara.ase` and `rcs/sprites/charaSprite.ifsprite` under the repository root locally before running tests, or test runs fail and block verification.
 
 ```powershell
-msbuild IsatroniaFrame.sln /m /p:Configuration=Debug /p:Platform=x64
-.\test\x64\Debug\IsatroniaFrameTests.exe
-msbuild IsatroniaFrame.sln /m /p:Configuration=Release /p:Platform=x64
-.\test\x64\Release\IsatroniaFrameTests.exe
+cmake --workflow --preset vs2026-x64-debug
+ctest --preset vs2026-x64-debug
+cmake --workflow --preset vs2026-x64-release
+cmake --workflow --preset vs2026-x64-test
 ```
 
-Check exit codes after each command. The [console tests](../../test/AseLoaderTests.cpp) cover sprite loading. Building Test|x64 does not run them. Add focused regression cases for changed behavior.
+Substitute `vs2026-win32` presets for 32-bit builds. Check exit codes after each command. `CTest` runs the [console tests](../../test/AseLoaderTests.cpp) (`IsatroniaFrameTests`) plus two [demo](../subsystems/demo/architecture.md) `--smoke-test` runs (`--backend=d2d` and `--backend=ddraw`). Each test enforces `TIMEOUT 30`, and presets require discovered tests via `--no-tests=error` (`noTestsAction: "error"`). Add focused regression cases for changed behavior.
 
 ## Manual check
 
-Run `.\x64\Debug\IsatroniaDemoProject.exe`. Inspect drawing, input response, window activation and shutdown. Record what you observed, including untested items. Keep build products out of Git.
+Visual Studio sets `IsatroniaDemoProject` as the default `F5` startup project with `IsatroniaDemoProject/` as the working directory. You can also run `.\out\vs2026-x64\bin\Debug\IsatroniaDemoProject.exe` directly without `--smoke-test`. Inspect checkerboard drawing, resize coverage, keyboard input (`F2` to toggle pause, `Escape` to exit), focus activation and deactivation, and shutdown. Record observed results and untested items. Keep `out/` and `CMakeUserPresets.json` out of Git.

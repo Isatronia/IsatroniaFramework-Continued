@@ -1,5 +1,5 @@
 schema: 1
 source: build.md
 translation: build.zh.md
-source_sha256: 5a1b79caaa634a926d1cc4faa1c95e732e22d5a4aab39800aa42ee5b6712e17f
-translation_sha256: 44211b1ac0d3d5d3d67e10f9d84798e792ba1807887386f68276d7996a4ca6c6
+source_sha256: 5e9b1f566c32360b55357c19fcaf4c3c97f89a32d99b5957e32330c1a122a960
+translation_sha256: 1a7f189101e3acf64777cf85e796b27b0b34468b580dc8434af4bbc88c1c7c5d
