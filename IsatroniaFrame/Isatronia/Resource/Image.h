@@ -39,6 +39,9 @@ namespace Isatronia::Resource
 		ImageInfo& info();
 
 		const std::vector<RGBAInfo>& getImage() const;
+		// Monotonic revision from a process-wide atomic counter; direct mutation via
+		// non-const accessors (info(), operator[], getPixelRGBA()) bypasses revision tracking.
+		unsigned __int64 getRevision() const;
 		bool isLoaded();
 		const RECT getImageRect();
 		const RECT getTargetRect(__int32 x, __int32 y);
@@ -59,6 +62,9 @@ namespace Isatronia::Resource
 		bool mIsLoaded;
 
 		friend class ImageLoader;
+
+	private:
+		unsigned __int64 _mRevision;
 	};
 
 	using ImageManager = Isatronia::Framework::IFResourceManager<Image>;
