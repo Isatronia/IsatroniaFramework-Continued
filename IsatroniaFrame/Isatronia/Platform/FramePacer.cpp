@@ -10,36 +10,46 @@
 
 namespace Isatronia::Windows
 {
-	FramePacer::FramePacer(unsigned __int32 targetFps)
-		: _mTargetFps(targetFps),
+	namespace
+	{
+		void ValidateTargetFrameRate(unsigned __int32 _FPS)
+		{
+			if (0 == _FPS)
+			{
+				throw std::invalid_argument("FramePacer target FPS must be greater than zero.");
+			}
+			if (static_cast<unsigned __int64>(FramePacer::maxTargetFrameRate()) < static_cast<unsigned __int64>(_FPS))
+			{
+				throw std::invalid_argument("FramePacer target FPS exceeds clock resolution.");
+			}
+		}
+	}
+
+	FramePacer::FramePacer(unsigned __int32 _FPS)
+		: _mTargetFps(0),
 		  _mEpoch(Framework::Clock::now()),
 		  _mNextDeadline(_mEpoch),
 		  _mNextStep(1),
 		  _mOverrunCount(0),
 		  _mPaused(false)
 	{
-		if (0 == targetFps)
-		{
-			throw std::invalid_argument("FramePacer target FPS must be greater than zero.");
-		}
+		ValidateTargetFrameRate(_FPS);
+		_mTargetFps = _FPS;
 		_mNextDeadline = computeDeadline(1);
 	}
 
-	void FramePacer::setTargetFrameRate(unsigned __int32 targetFps)
+	void FramePacer::setTargetFrameRate(unsigned __int32 _FPS)
 	{
-		setTargetFrameRate(targetFps, Framework::Clock::now());
+		setTargetFrameRate(_FPS, Framework::Clock::now());
 	}
 
-	void FramePacer::setTargetFrameRate(unsigned __int32 targetFps, Framework::TimePoint now)
+	void FramePacer::setTargetFrameRate(unsigned __int32 _FPS, Framework::TimePoint _NOW)
 	{
-		if (0 == targetFps)
-		{
-			throw std::invalid_argument("FramePacer target FPS must be greater than zero.");
-		}
-		_mTargetFps = targetFps;
+		ValidateTargetFrameRate(_FPS);
+		_mTargetFps = _FPS;
 		if (!_mPaused)
 		{
-			_mEpoch = now;
+			_mEpoch = _NOW;
 			_mNextStep = 1;
 			_mNextDeadline = computeDeadline(1);
 		}
@@ -52,10 +62,8 @@ namespace Isatronia::Windows
 
 	Framework::Duration FramePacer::frameInterval() const
 	{
-		static_assert(1 == Framework::Clock::period::num, "Expected unit numerator steady_clock period.");
-		constexpr unsigned __int64 ticksPerSecond = static_cast<unsigned __int64>(Framework::Clock::period::den);
 		const unsigned __int64 fps = static_cast<unsigned __int64>(_mTargetFps);
-		const unsigned __int64 ticks = (ticksPerSecond + (fps / 2)) / fps;
+		const unsigned __int64 ticks = (kTicksPerSecond + (fps / 2)) / fps;
 		return Framework::Duration(static_cast<Framework::Duration::rep>(ticks));
 	}
 
@@ -64,10 +72,10 @@ namespace Isatronia::Windows
 		reset(Framework::Clock::now());
 	}
 
-	void FramePacer::reset(Framework::TimePoint now)
+	void FramePacer::reset(Framework::TimePoint _NOW)
 	{
 		_mPaused = false;
-		_mEpoch = now;
+		_mEpoch = _NOW;
 		_mNextStep = 1;
 		_mNextDeadline = computeDeadline(1);
 		_mOverrunCount = 0;
@@ -78,9 +86,9 @@ namespace Isatronia::Windows
 		pause(Framework::Clock::now());
 	}
 
-	void FramePacer::pause(Framework::TimePoint now)
+	void FramePacer::pause(Framework::TimePoint _NOW)
 	{
-		(void)now;
+		(void)_NOW;
 		_mPaused = true;
 	}
 
@@ -89,13 +97,13 @@ namespace Isatronia::Windows
 		resume(Framework::Clock::now());
 	}
 
-	void FramePacer::resume(Framework::TimePoint now)
+	void FramePacer::resume(Framework::TimePoint _NOW)
 	{
 		if (_mPaused)
 		{
 			// Re-anchor to resume time so paused frames are never replayed.
 			_mPaused = false;
-			_mEpoch = now;
+			_mEpoch = _NOW;
 			_mNextStep = 1;
 			_mNextDeadline = computeDeadline(1);
 		}
@@ -116,13 +124,13 @@ namespace Isatronia::Windows
 		return timeUntilNextFrame(Framework::Clock::now());
 	}
 
-	Framework::Duration FramePacer::timeUntilNextFrame(Framework::TimePoint now) const
+	Framework::Duration FramePacer::timeUntilNextFrame(Framework::TimePoint _NOW) const
 	{
-		if (_mPaused || now >= _mNextDeadline)
+		if (_mPaused || _NOW >= _mNextDeadline)
 		{
 			return Framework::Duration::zero();
 		}
-		return _mNextDeadline - now;
+		return _mNextDeadline - _NOW;
 	}
 
 	bool FramePacer::tryConsumeFrame()
@@ -130,20 +138,37 @@ namespace Isatronia::Windows
 		return tryConsumeFrame(Framework::Clock::now());
 	}
 
-	bool FramePacer::tryConsumeFrame(Framework::TimePoint now)
+	bool FramePacer::tryConsumeFrame(Framework::TimePoint _NOW)
 	{
-		if (_mPaused || now < _mNextDeadline)
+		if (_mPaused || _NOW < _mNextDeadline)
 		{
 			return false;
 		}
 		const Framework::TimePoint followingDeadline = computeDeadline(_mNextStep + 1);
-		if (now >= followingDeadline)
+		if (_NOW >= followingDeadline)
 		{
-			// Missed at least one full subsequent frame: re-anchor to avoid catch-up bursts.
+			// Skip Missed Frames: preserve _mEpoch and advance in O(1) to the first deadline strictly after _NOW.
 			++_mOverrunCount;
-			_mEpoch = now;
-			_mNextStep = 1;
-			_mNextDeadline = computeDeadline(1);
+			const unsigned __int64 elapsedTicks = static_cast<unsigned __int64>((_NOW - _mEpoch).count());
+			const unsigned __int64 elapsedWholeSeconds = elapsedTicks / kTicksPerSecond;
+			const unsigned __int64 elapsedRemTicks = elapsedTicks % kTicksPerSecond;
+			const unsigned __int64 fps = static_cast<unsigned __int64>(_mTargetFps);
+			unsigned __int64 nextStep = elapsedWholeSeconds * fps
+				+ (elapsedRemTicks * fps) / kTicksPerSecond;
+			if (nextStep <= _mNextStep + 1)
+			{
+				nextStep = _mNextStep + 2;
+			}
+			while (computeDeadline(nextStep) <= _NOW)
+			{
+				++nextStep;
+			}
+			while (nextStep > _mNextStep + 2 && computeDeadline(nextStep - 1) > _NOW)
+			{
+				--nextStep;
+			}
+			_mNextStep = nextStep;
+			_mNextDeadline = computeDeadline(_mNextStep);
 		}
 		else
 		{
@@ -159,15 +184,13 @@ namespace Isatronia::Windows
 		return _mOverrunCount;
 	}
 
-	Framework::TimePoint FramePacer::computeDeadline(unsigned __int64 step) const
+	Framework::TimePoint FramePacer::computeDeadline(unsigned __int64 _STEP) const
 	{
-		static_assert(1 == Framework::Clock::period::num, "Expected unit numerator steady_clock period.");
-		constexpr unsigned __int64 ticksPerSecond = static_cast<unsigned __int64>(Framework::Clock::period::den);
 		const unsigned __int64 fps = static_cast<unsigned __int64>(_mTargetFps);
-		const unsigned __int64 wholeSeconds = step / fps;
-		const unsigned __int64 remSteps = step % fps;
-		const unsigned __int64 remTicks = (remSteps * ticksPerSecond + (fps / 2)) / fps;
-		const unsigned __int64 totalTicks = wholeSeconds * ticksPerSecond + remTicks;
+		const unsigned __int64 wholeSeconds = _STEP / fps;
+		const unsigned __int64 remSteps = _STEP % fps;
+		const unsigned __int64 remTicks = (remSteps * kTicksPerSecond + (fps / 2)) / fps;
+		const unsigned __int64 totalTicks = wholeSeconds * kTicksPerSecond + remTicks;
 		return _mEpoch + Framework::Duration(static_cast<Framework::Duration::rep>(totalTicks));
 	}
 }
