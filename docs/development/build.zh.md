@@ -6,7 +6,7 @@
 
 ## 预设与输出
 
-每个配置预设在 `out/<preset>/` 下生成构建目录，产物包括 `lib/<Config>/IsatroniaFrame.lib`、`bin/<Config>/IsatroniaDemoProject.exe`、`bin/<Config>/IsatroniaFrameTests.exe` 和 `bin/<Config>/IsatroniaTimingTests.exe`。
+每个配置预设在 `out/<preset>/` 下生成构建目录，产物包括 `lib/<Config>/IsatroniaFrame.lib`、`bin/<Config>/IsatroniaDemoProject.exe`、`bin/<Config>/IsatroniaFrameTests.exe`、`bin/<Config>/IsatroniaTimingTests.exe`、`bin/<Config>/IsatroniaBackendTests.exe` 和 `bin/<Config>/IsatroniaD3D12Parity.exe`。`IsatroniaFrame` 除现有库外还链接 `d3d12`、`dxgi` 和 `d3dcompiler`。
 
 每个架构均提供三种工作流预设：`*-debug` 构建 `Debug`，`*-release` 构建 `Release`（启用全程序优化 `/GL` 与 `/LTCG`、`/Gy`、`/Oi`、`/OPT:REF`、`/OPT:ICF`），`*-test` 复用 `Release` 并运行 `CTest`。
 
@@ -19,7 +19,7 @@ cmake --workflow --preset vs2026-x64-release
 cmake --workflow --preset vs2026-x64-test
 ```
 
-如需 32 位构建，请替换为 `vs2026-win32` 系列预设。逐条检查命令退出码。`CTest` 会执行[控制台测试](../../test/AseLoaderTests.cpp)（`IsatroniaFrameTests`）、`IsatroniaTimingTests` 以及两次[演示程序](../subsystems/demo/architecture.zh.md) `--smoke-test` 运行（`--backend=d2d` 与 `--backend=ddraw`）。每项测试均强制设置 `TIMEOUT 30`，预设通过 `--no-tests=error`（`noTestsAction: "error"`）要求必须发现测试。行为改变时补充针对性的回归用例。
+如需 32 位构建，请替换为 `vs2026-win32` 系列预设。逐条检查命令退出码。`CTest` 会执行[控制台测试](../../test/AseLoaderTests.cpp)（`IsatroniaFrameTests`）、`IsatroniaTimingTests`、`IsatroniaBackendTests`、`IsatroniaD3D12Parity` 以及三次[演示程序](../subsystems/demo/architecture.zh.md) `--smoke-test` 运行（`--backend=d3d12`、`--backend=d2d` 和 `--backend=ddraw`）。每项测试均强制设置 `TIMEOUT 30`，预设通过 `--no-tests=error`（`noTestsAction: "error"`）要求必须发现测试。行为改变时补充针对性的回归用例。
 
 ## 人工检查
 

@@ -4,6 +4,7 @@
 #include "Windows/DemoApp.h"
 #include "Isatronia/Platform/DDApp.h"
 #include "Isatronia/Platform/D2DApp.h"
+#include "Isatronia/Platform/D3D12App.h"
 #include "Isatronia/Platform/RenderingBackend.h"
 
 int APIENTRY WinMain(
@@ -13,31 +14,50 @@ int APIENTRY WinMain(
 	_In_ int nCmdShow
 )
 {
-	using namespace Isatronia::Windows;
 	using Isatronia::Rendering::BackendType;
 
-	const BackendType backend = RenderingBackend::ResolveBackend(
-		RenderingBackend::ParseCommandLine(GetCommandLineW()));
-	const bool smokeTest = wcsstr(GetCommandLineW(), L"--smoke-test") != nullptr;
+	const BackendType backend = Isatronia::Windows::RenderingBackend::ResolveBackend(
+		Isatronia::Windows::RenderingBackend::ParseCommandLine(GetCommandLineW()));
+	const bool smokeTest = nullptr != wcsstr(GetCommandLineW(), L"--smoke-test");
 
 	try
 	{
-		if ( backend == BackendType::D2D )
+		if (BackendType::D3D12 == backend)
 		{
-			DemoApp<D2DApp> app(hInstance);
+			DemoApp<Isatronia::Windows::D3D12App> app(hInstance);
 			app.setSmokeTest(smokeTest);
 			app.initialize();
 			return app.run();
 		}
-
-		DemoApp<DDApp> app(hInstance);
-		app.setSmokeTest(smokeTest);
-		app.initialize();
-		return app.run();
+		else if (BackendType::D2D == backend)
+		{
+			DemoApp<Isatronia::Windows::D2DApp> app(hInstance);
+			app.setSmokeTest(smokeTest);
+			app.initialize();
+			return app.run();
+		}
+		else if (BackendType::DDraw == backend)
+		{
+			DemoApp<Isatronia::Windows::DDApp> app(hInstance);
+			app.setSmokeTest(smokeTest);
+			app.initialize();
+			return app.run();
+		}
+		else
+		{
+			if (!smokeTest)
+			{
+				MessageBoxA(nullptr, "Unsupported rendering backend.", "IsatroniaDemoProject", MB_OK);
+			}
+			return 1;
+		}
 	}
-	catch ( ... )
+	catch (...)
 	{
-		MessageBoxA(nullptr, "Demo failed to start.", "IsatroniaDemoProject", MB_OK);
+		if (!smokeTest)
+		{
+			MessageBoxA(nullptr, "Demo failed to start.", "IsatroniaDemoProject", MB_OK);
+		}
 		return 1;
 	}
 }

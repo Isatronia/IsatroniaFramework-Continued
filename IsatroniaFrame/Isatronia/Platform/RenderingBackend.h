@@ -11,6 +11,7 @@
 
 #include "../Rendering/RenderTypes.h"
 #include <string>
+#include <vector>
 
 namespace Isatronia::Windows::RenderingBackend
 {
@@ -20,8 +21,14 @@ namespace Isatronia::Windows::RenderingBackend
 	/// Find --backend=... or /backend=... on the command line.
 	Isatronia::Rendering::BackendType ParseCommandLine(const wchar_t* cmdLine);
 
-	/// Resolve the effective backend; Auto currently falls back to DDraw.
-	Isatronia::Rendering::BackendType ResolveBackend(Isatronia::Rendering::BackendType requested);
+	/// Return true for backends implemented in this build (D3D12, D2D, DDraw).
+	bool IsBackendSupported(Isatronia::Rendering::BackendType _TYPE);
+
+	/// Build the candidate fallback chain for the requested backend.
+	std::vector<Isatronia::Rendering::BackendType> BuildFallbackChain(Isatronia::Rendering::BackendType _REQUESTED);
+
+	/// Resolve the effective backend; returns BuildFallbackChain(requested).front().
+	Isatronia::Rendering::BackendType ResolveBackend(Isatronia::Rendering::BackendType _REQUESTED);
 
 	/// Human-readable backend name.
 	const wchar_t* BackendName(Isatronia::Rendering::BackendType type);

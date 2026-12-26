@@ -7,10 +7,22 @@
 #include "Image.h"
 #include "../Exceptions/exceptions.h"
 
+#include <atomic>
+#include <utility>
+
 //#define __POSTERR(str) {MessageBoxA(0, str, L"Error", NULL);}
 
 namespace Isatronia::Resource
 {
+	namespace
+	{
+		unsigned __int64 AllocateImageRevision()
+		{
+			static std::atomic<unsigned __int64> nextRevision{ 1 };
+			return nextRevision.fetch_add(1, std::memory_order_relaxed);
+		}
+	}
+
 	// ---------------------------------------------------
 	// Methods
 	// ---------------------------------------------------
@@ -20,6 +32,7 @@ namespace Isatronia::Resource
 		mImage.swap(_I.mImage);
 		mImageInfo = _I.mImageInfo;
 		mIsLoaded = _I.mIsLoaded;
+		_mRevision = _I._mRevision;
 	}
 
 	// ---------------------------------------------------
@@ -44,6 +57,7 @@ namespace Isatronia::Resource
 	void Image::unloadImage()
 	{
 		mIsLoaded = false;
+		_mRevision = AllocateImageRevision();
 		return;
 	}
 
@@ -72,6 +86,11 @@ namespace Isatronia::Resource
 		return mImage;
 	}
 
+	unsigned __int64 Image::getRevision() const
+	{
+		return _mRevision;
+	}
+
 	bool Image::isLoaded()
 	{
 		return mIsLoaded;
@@ -95,6 +114,7 @@ namespace Isatronia::Resource
 	void Image::setLoadState(bool isLoaded)
 	{
 		mIsLoaded = isLoaded;
+		_mRevision = AllocateImageRevision();
 		return;
 	}
 
@@ -104,17 +124,21 @@ namespace Isatronia::Resource
 		mImageInfo = ImageInfo();
 		std::vector<RGBAInfo>().swap(mImage);
 		mIsLoaded = false;
+		_mRevision = AllocateImageRevision();
 		return;
 	}
 
 	void Image::finalize()
 	{
+		_mRevision = AllocateImageRevision();
 		return;
 	}
 
 	RGBAInfo& Image::operator[](size_t index)
 	{
-		if ( index < mImageInfo.getPixelCount() )
+		if ( 0 < mImageInfo.getPixelCount()
+			&& index < static_cast<size_t>(mImageInfo.getPixelCount())
+			&& index < mImage.size() )
 		{
 			return mImage[index];
 		}
@@ -133,6 +157,7 @@ namespace Isatronia::Resource
 				mImageInfo = *info;
 			}
 			mImage.swap(img);
+			_mRevision = AllocateImageRevision();
 		}
 		return;
 	}
@@ -145,17 +170,25 @@ namespace Isatronia::Resource
 			{
 				mImageInfo = *info;
 			}
-			mImage = img;
+			mImage = std::move(img);
+			_mRevision = AllocateImageRevision();
 		}
 		return;
 	}
 
 	void Image::setPixel(unsigned __int32 x, unsigned __int32 y, RGBAInfo& pixel)
 	{
-		if ( mImageInfo.getWidth() <= static_cast<__int32>( x ) || mImageInfo.getHeight() <= static_cast<__int32>( y ) )
+		if ( 0 < mImageInfo.getWidth()
+			&& 0 < mImageInfo.getHeight()
+			&& x < static_cast<unsigned __int32>(mImageInfo.getWidth())
+			&& y < static_cast<unsigned __int32>(mImageInfo.getHeight()) )
 		{
-			// TODO:
-			mImage[mImageInfo.getWidth() * y + x] = pixel;
+			const unsigned __int64 index = static_cast<unsigned __int64>(y) * static_cast<unsigned __int64>(mImageInfo.getWidth()) + static_cast<unsigned __int64>(x);
+			if ( index < static_cast<unsigned __int64>(mImage.size()) )
+			{
+				mImage[static_cast<size_t>(index)] = pixel;
+				_mRevision = AllocateImageRevision();
+			}
 		}
 		return;
 	}

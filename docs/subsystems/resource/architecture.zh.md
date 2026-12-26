@@ -8,6 +8,8 @@
 
 [Image](../../../IsatroniaFrame/Isatronia/Resource/Image.cpp) 保存元数据、RGBA 像素与加载标志。生成图像时，先将元数据与像素传给 `setImage`，再调用 `setLoadState(true)` 标记图像已就绪。`unloadImage` 只清除加载标志。
 
+`Image::getRevision() const` 返回取自进程级原子单调计数器的 `unsigned __int64` 版本号（跨越 `ImageManager::clear()` 与槽位替换持续递增），在 `initialize`、`setImage`、`setLoadState`、`unloadImage`、`setPixel` 和 `finalize` 时递增（移动构造时保留）。GPU 纹理缓存可借此版本号以 $O(1)$ 时间检测资源 ID 复用或像素替换。通过非 const 访问器（`info()`、`operator[]` 与 `getPixelRGBA()`）进行的直接修改会绕过版本号追踪，可能导致 GPU 缓存过期。
+
 ## 动画片段
 
 [Animation](../../../IsatroniaFrame/Isatronia/Resource/Animation.cpp) 持有按顺序排列的图像 ID，并以 `Framework::Duration` 而非整数毫秒保存帧时长。替换片段、调用动画的 `finalize` 或销毁动画时，都会释放片段中的图像。播放时应使用非空片段以及正帧率或正帧时长（不设 1 毫秒下限）；向 `setFrameRate(unsigned __int32)` 传入零或向 `setFrameDuration` 传入非正时长会抛出 `std::invalid_argument`。`getFrameDuration` 和 `getFrameRate` 暴露已配置的间隔。

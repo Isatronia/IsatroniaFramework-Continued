@@ -50,3 +50,26 @@ add_test(
     WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
 )
 set_tests_properties(IsatroniaTimingTests PROPERTIES TIMEOUT 30)
+
+add_test(
+    NAME IsatroniaDemoSmokeD3D12
+    COMMAND IsatroniaDemoProject --smoke-test --backend=d3d12
+    WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/IsatroniaDemoProject"
+)
+set_tests_properties(IsatroniaDemoSmokeD3D12 PROPERTIES TIMEOUT 30)
+
+add_test(
+    NAME IsatroniaBackendTests
+    COMMAND IsatroniaBackendTests
+    WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+)
+set_tests_properties(IsatroniaBackendTests PROPERTIES TIMEOUT 60)
+
+if(EXISTS "${CMAKE_SOURCE_DIR}/test/D3D12Parity.cpp")
+    add_test(
+        NAME IsatroniaD3D12Parity
+        COMMAND IsatroniaD3D12Parity
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+    )
+    set_tests_properties(IsatroniaD3D12Parity PROPERTIES TIMEOUT 60)
+endif()
