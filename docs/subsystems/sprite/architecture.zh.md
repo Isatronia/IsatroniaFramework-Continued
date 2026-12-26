@@ -12,7 +12,7 @@
 
 [Aseprite 适配器](../../../IsatroniaFrame/Isatronia/Sprite/AseSpriteLoader.cpp)接受 `.ase` 和 `.aseprite` 文件。它将[解码资源](../resource/architecture.zh.md)中的每个标签转换为采用固定缩放模式的动画。帧按索引升序排列，包含两个端点，忽略标签方向。范围重叠的片段各自持有独立图像。没有标签时，名为 `animation` 的单个片段覆盖全部帧。
 
-每个片段采用统一帧率。非正帧时长按 100 毫秒计。适配器先求出以毫秒计的整数平均时长，再用 1000 整除该数。平均时长超过 1000 毫秒时，所得帧率为零，会导致 `Animation::setFrameRate` 抛出 `std::invalid_argument`。
+每个片段采用统一帧时长。非正帧时长按 100 毫秒计。适配器将毫秒计的整数平均时长作为 `std::chrono::milliseconds` 直接传给 `Animation::setFrameDuration`，保留精确的毫秒间隔，包括超过 1000 毫秒的时长。
 
 ## 精灵配置
 

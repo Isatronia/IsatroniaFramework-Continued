@@ -6,6 +6,7 @@
 #include "../Resource/ImageInfo.h"
 #include "../Resource/RGBInfo.h"
 
+#include <chrono>
 #include <stdexcept>
 #include <utility>
 
@@ -74,7 +75,7 @@ namespace Isatronia::Sprite
 			{
 				Animation& animation = *AnimationManager::get(animationId);
 				animation.setClip(std::move(clip));
-				animation.setFrameRate(static_cast<unsigned __int32>(1000 / averageDuration));
+				animation.setFrameDuration(std::chrono::milliseconds(averageDuration));
 				createdAnimationIds.push_back(animationId);
 				result.animations[name] = animationId;
 				localImageIds.clear();

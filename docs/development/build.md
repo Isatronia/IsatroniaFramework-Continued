@@ -2,7 +2,7 @@
 
 English | [中文](build.zh.md)
 
-Use CMake 3.25+ (`CMakeLists.txt` and `CMakePresets.json`) with the Visual Studio 2026 generator (`Visual Studio 18 2026`), an MSVC C++20 toolset, and the Windows 10 SDK from the repository root. The `vs2026-x64` and `vs2026-win32` presets use the generator's default MSVC toolset (`v145`) without hardcoding a toolset version.
+Use CMake 4.2+ (`CMakeLists.txt` and `CMakePresets.json`) with the Visual Studio 2026 generator (`Visual Studio 18 2026`, introduced in CMake 4.2), an MSVC C++20 toolset, and the Windows 10 SDK from the repository root. The `vs2026-x64` and `vs2026-win32` presets use the generator's default MSVC toolset (`v145`) without hardcoding a toolset version.
 
 ## Presets and outputs
 

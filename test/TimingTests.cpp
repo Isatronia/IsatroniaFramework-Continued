@@ -9,11 +9,15 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <filesystem>
+#include <fstream>
 #include <functional>
 #include <iostream>
+#include <limits>
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 #include "../IsatroniaFrame/Isatronia/Framework/Timer.h"
@@ -25,6 +29,7 @@
 #include "../IsatroniaFrame/Isatronia/Rendering/IRenderingContext.h"
 #include "../IsatroniaFrame/Isatronia/Rendering/RenderTypes.h"
 #include "../IsatroniaFrame/Isatronia/Resource/Animation.h"
+#include "../IsatroniaFrame/Isatronia/Sprite/AseSpriteLoader.h"
 
 using Isatronia::Framework::Clock;
 using Isatronia::Framework::Duration;
@@ -39,12 +44,16 @@ using Isatronia::Physics::PhysicsActor2DManager;
 using Isatronia::Physics::PhysicsActorType;
 using Isatronia::Rendering::FramePresentStatus;
 using Isatronia::Rendering::FrameTimingRecord;
+using Isatronia::Rendering::RenderCommand2D;
+using Isatronia::Rendering::ScaleMode;
 using Isatronia::Resource::Animation;
 using Isatronia::Resource::AnimationManager;
 using Isatronia::Resource::Image;
 using Isatronia::Resource::ImageInfo;
 using Isatronia::Resource::ImageManager;
 using Isatronia::Resource::RGBAInfo;
+using Isatronia::Sprite::AseSpriteLoader;
+using Isatronia::Sprite::SpriteLoadResult;
 using Isatronia::Windows::App;
 using Isatronia::Windows::D2DApp;
 using Isatronia::Windows::DDApp;
@@ -109,6 +118,21 @@ namespace
 			mStopFlag.store(stopped);
 		}
 
+		size_t pendingCommandCountForTest() const
+		{
+			return mRenderingTargets.size();
+		}
+
+		size_t pendingDebugTextCountForTest() const
+		{
+			return mDebugTexts.size();
+		}
+
+		bool hasCachedBitmapForTest(size_t imageId) const
+		{
+			return mBitmapCache.end() != mBitmapCache.find(imageId);
+		}
+
 	protected:
 		void draw(const Timer&) override
 		{
@@ -131,6 +155,16 @@ namespace
 		void setStopFlagForTest(bool stopped)
 		{
 			mStopFlag.store(stopped);
+		}
+
+		size_t pendingCommandCountForTest() const
+		{
+			return mRenderingTargets.size();
+		}
+
+		size_t pendingDebugTextCountForTest() const
+		{
+			return mDebugTexts.size();
 		}
 
 	protected:
@@ -184,25 +218,152 @@ namespace
 		return epoch + Duration(static_cast<Duration::rep>(totalTicks));
 	}
 
+	unsigned __int64 FindFirstStepAfter(TimePoint epoch, unsigned __int32 targetFps, TimePoint now)
+	{
+		if (now < epoch)
+		{
+			return 1;
+		}
+		static_assert(1 == Clock::period::num, "Expected unit numerator steady_clock period.");
+		constexpr unsigned __int64 ticksPerSecond = static_cast<unsigned __int64>(Clock::period::den);
+		const unsigned __int64 fps = static_cast<unsigned __int64>(targetFps);
+		const unsigned __int64 elapsedTicks = static_cast<unsigned __int64>((now - epoch).count());
+		const unsigned __int64 wholeSeconds = elapsedTicks / ticksPerSecond;
+		const unsigned __int64 remTicks = elapsedTicks % ticksPerSecond;
+		unsigned __int64 step = wholeSeconds * fps + (remTicks * fps) / ticksPerSecond;
+		if (0 == step)
+		{
+			step = 1;
+		}
+		while (ComputeExpectedDeadline(epoch, targetFps, step) <= now)
+		{
+			++step;
+		}
+		while (1 < step && ComputeExpectedDeadline(epoch, targetFps, step - 1) > now)
+		{
+			--step;
+		}
+		return step;
+	}
+
 	bool NearFloat(float _A, float _B, float _TOL)
 	{
 		return std::fabs(_A - _B) <= _TOL;
 	}
 
-	size_t CreateSyntheticPixelImage(unsigned char red)
+	size_t CreateSyntheticPixelImage(unsigned char red, __int32 width = 1, __int32 height = 1)
 	{
 		const size_t imageId = ImageManager::alloc();
 		ObserverPtr<Image> image = ImageManager::get(imageId);
 		ImageInfo info;
-		info.setSize(POINT{ 1, 1 });
+		info.setSize(POINT{ width, height });
 		info.setColorDepth(32);
 		info.setBitCnt(4);
 		info.setRGBA(true);
+		const size_t pixelCount = static_cast<size_t>(width) * static_cast<size_t>(height);
 		std::vector<RGBAInfo> pixels;
-		pixels.emplace_back(red, static_cast<unsigned char>(0), static_cast<unsigned char>(0), static_cast<unsigned char>(255));
+		pixels.reserve(pixelCount);
+		for (size_t pixelIndex = 0; pixelIndex < pixelCount; ++pixelIndex)
+		{
+			pixels.emplace_back(red, static_cast<unsigned char>(0), static_cast<unsigned char>(0), static_cast<unsigned char>(255));
+		}
 		image->setImage(&info, std::move(pixels));
 		image->setLoadState(true);
 		return imageId;
+	}
+
+	template <typename TValue>
+	void AppendLittleEndian(std::vector<unsigned char>& buffer, TValue value)
+	{
+		const unsigned char* bytes = reinterpret_cast<const unsigned char*>(&value);
+		buffer.insert(buffer.end(), bytes, bytes + sizeof(TValue));
+	}
+
+	void WriteLittleEndian(std::vector<unsigned char>& buffer, size_t offset, unsigned __int32 value)
+	{
+		buffer[offset + 0] = static_cast<unsigned char>(value & 0xFFU);
+		buffer[offset + 1] = static_cast<unsigned char>((value >> 8) & 0xFFU);
+		buffer[offset + 2] = static_cast<unsigned char>((value >> 16) & 0xFFU);
+		buffer[offset + 3] = static_cast<unsigned char>((value >> 24) & 0xFFU);
+	}
+
+	void WriteLittleEndian16(std::vector<unsigned char>& buffer, size_t offset, unsigned __int16 value)
+	{
+		buffer[offset + 0] = static_cast<unsigned char>(value & 0xFFU);
+		buffer[offset + 1] = static_cast<unsigned char>((value >> 8) & 0xFFU);
+	}
+
+	bool WriteMinimalAseFile(const std::filesystem::path& filePath, unsigned __int16 durationMs)
+	{
+		// Minimal valid 32-bit 1x1 RGBA Aseprite file: 128-byte header + 16-byte frame + layer chunk + raw cel chunk.
+		std::vector<unsigned char> data(128, 0);
+		WriteLittleEndian16(data, 4, 0xA5E0U);  // file magic
+		WriteLittleEndian16(data, 6, 1U);       // frame count
+		WriteLittleEndian16(data, 8, 1U);       // width
+		WriteLittleEndian16(data, 10, 1U);      // height
+		WriteLittleEndian16(data, 12, 32U);     // color depth (32-bit RGBA)
+
+		const size_t frameStart = data.size();
+		data.resize(frameStart + 16, 0);
+		WriteLittleEndian16(data, frameStart + 4, 0xF1FAU);  // frame magic
+		WriteLittleEndian16(data, frameStart + 6, 2U);       // chunk count (layer + raw cel)
+		WriteLittleEndian16(data, frameStart + 8, durationMs);
+
+		// Layer chunk (0x2004): 6-byte header + 18-byte payload = 24 bytes.
+		const size_t layerStart = data.size();
+		AppendLittleEndian<unsigned __int32>(data, 24U);
+		AppendLittleEndian<unsigned __int16>(data, 0x2004U);
+		AppendLittleEndian<unsigned __int16>(data, 0x0001U);  // visible
+		AppendLittleEndian<unsigned __int16>(data, 0U);       // normal layer type
+		AppendLittleEndian<unsigned __int16>(data, 0U);       // child level
+		AppendLittleEndian<unsigned __int16>(data, 0U);       // default width
+		AppendLittleEndian<unsigned __int16>(data, 0U);       // default height
+		AppendLittleEndian<unsigned __int16>(data, 0U);       // normal blend mode
+		AppendLittleEndian<unsigned char>(data, 255U);        // opacity
+		data.push_back(0U);
+		data.push_back(0U);
+		data.push_back(0U);
+		AppendLittleEndian<unsigned __int16>(data, 0U);       // empty layer name
+		if (24 != data.size() - layerStart)
+		{
+			return false;
+		}
+
+		// Raw cel chunk (0x2005, celType=0): 6-byte header + 16-byte cel fields + 4-byte w/h + 4-byte RGBA = 30 bytes.
+		// Matches AseLoader::parseCelChunk: u16 layer, i16 x, i16 y, u8 opacity, u8 type, u8 z, +7 reserved, u16 w, u16 h.
+		const size_t celStart = data.size();
+		AppendLittleEndian<unsigned __int32>(data, 30U);
+		AppendLittleEndian<unsigned __int16>(data, 0x2005U);
+		AppendLittleEndian<unsigned __int16>(data, 0U);     // layer index
+		AppendLittleEndian<__int16>(data, 0);               // x
+		AppendLittleEndian<__int16>(data, 0);               // y
+		AppendLittleEndian<unsigned char>(data, 255U);      // opacity
+		AppendLittleEndian<unsigned char>(data, 0U);        // celType = raw uncompressed
+		AppendLittleEndian<unsigned char>(data, 0U);        // z-index
+		data.insert(data.end(), 7, 0U);                     // reserved bytes skipped by AseLoader
+		AppendLittleEndian<unsigned __int16>(data, 1U);     // cel width
+		AppendLittleEndian<unsigned __int16>(data, 1U);     // cel height
+		data.push_back(255U);                               // R
+		data.push_back(128U);                               // G
+		data.push_back(64U);                                // B
+		data.push_back(255U);                               // A
+		if (30 != data.size() - celStart)
+		{
+			return false;
+		}
+
+		const unsigned __int32 frameSize = static_cast<unsigned __int32>(data.size() - frameStart);
+		const unsigned __int32 fileSize = static_cast<unsigned __int32>(data.size());
+		WriteLittleEndian(data, frameStart, frameSize);
+		WriteLittleEndian(data, 0, fileSize);
+
+		std::ofstream output(filePath, std::ios::binary);
+		if (!output)
+		{
+			return false;
+		}
+		output.write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
+		return output.good();
 	}
 
 	void PrintTimingRecord(const char* backendName, const char* phaseName, const FrameTimingRecord& record)
@@ -222,6 +383,12 @@ namespace
 	template <typename TApp>
 	bool RunBackendTimingSuite(const char* backendName)
 	{
+		ImageManager::initialize();
+		CScopeExit imageCleanup([] ()
+		{
+			ImageManager::finalize();
+		});
+
 		TApp app(GetModuleHandleW(nullptr));
 
 		// Initial state before any frame presentation attempt.
@@ -230,8 +397,14 @@ namespace
 		TEST_CHECK(FramePresentStatus::NotPresented == initRec.status, "initial status should be NotPresented");
 		TEST_CHECK(0 == initRec.errorCode, "initial errorCode should be 0");
 
-		// Failure path before initialize().
+		// Pre-init failure discard path: queued commands and debug text must be cleared.
+		const size_t preInitId = CreateSyntheticPixelImage(11, 4, 4);
+		ObserverPtr<Image> preInitImage = ImageManager::get(preInitId);
+		TEST_CHECK(preInitImage.isValid(), "pre-init synthetic image should be valid");
+
 		app.beginFrame();
+		app.submit(RenderCommand2D{ preInitImage, RECT{ 0, 0, 4, 4 }, ScaleMode::Fixed });
+		app.drawDebugText(0, 0, L"pre-init stale");
 		app.present();
 		app.endFrame();
 		const FrameTimingRecord failRec = app.lastFrameTiming();
@@ -239,8 +412,11 @@ namespace
 		TEST_CHECK(1 == failRec.frameIndex, "pre-init failure frameIndex should be 1");
 		TEST_CHECK(FramePresentStatus::Failed == failRec.status, "pre-init failure status should be Failed");
 		TEST_CHECK(0 != failRec.errorCode, "pre-init failure errorCode should be non-zero");
+		TEST_CHECK(0 == app.pendingCommandCountForTest(), "pre-init failure must discard pending commands");
+		TEST_CHECK(0 == app.pendingDebugTextCountForTest(), "pre-init failure must discard pending debug texts");
 		TEST_CHECK(failRec.frameStartTime <= failRec.presentCallStartTime, "pre-init frameStartTime <= presentCallStartTime");
 		TEST_CHECK(failRec.presentCallStartTime <= failRec.presentCallEndTime, "pre-init presentCallStartTime <= presentCallEndTime");
+		ImageManager::release(preInitId);
 
 		// Initialize live backend window and rendering resources.
 		app.initialize();
@@ -284,6 +460,57 @@ namespace
 		TEST_CHECK(rec2.presentCallEndTime <= stopRec.frameStartTime, "stopped_fail should start after frame2 end");
 		TEST_CHECK(stopRec.frameStartTime <= stopRec.presentCallStartTime, "stopped_fail frameStartTime <= presentCallStartTime");
 		TEST_CHECK(stopRec.presentCallStartTime <= stopRec.presentCallEndTime, "stopped_fail presentCallStartTime <= presentCallEndTime");
+
+		// P1-01 lifecycle test: failed present discards Image A and stale debug text before Image A is released.
+		const size_t idA = CreateSyntheticPixelImage(100, 4, 4);
+		const size_t idB = CreateSyntheticPixelImage(200, 4, 4);
+		TEST_CHECK(idA != idB, "synthetic Image A and Image B must have distinct IDs");
+		ObserverPtr<Image> imageA = ImageManager::get(idA);
+		ObserverPtr<Image> imageB = ImageManager::get(idB);
+		TEST_CHECK(imageA.isValid() && imageB.isValid(), "Image A and Image B should be valid");
+
+		app.setStopFlagForTest(true);
+		app.beginFrame();
+		app.submit(RenderCommand2D{ imageA, RECT{ 0, 0, 4, 4 }, ScaleMode::Fixed });
+		app.drawDebugText(0, 0, L"stale-a");
+		app.present();
+		app.endFrame();
+		const FrameTimingRecord discardRec = app.lastFrameTiming();
+		PrintTimingRecord(backendName, "discard_a_fail", discardRec);
+		TEST_CHECK(FramePresentStatus::Failed == discardRec.status, "discard_a_fail status should be Failed");
+		TEST_CHECK(0 == app.pendingCommandCountForTest(), "discard_a_fail must discard Image A command");
+		TEST_CHECK(0 == app.pendingDebugTextCountForTest(), "discard_a_fail must discard stale debug text");
+
+		ImageManager::release(idA);
+
+		app.setStopFlagForTest(false);
+		app.beginFrame();
+		app.submit(RenderCommand2D{ imageB, RECT{ 0, 0, 4, 4 }, ScaleMode::Fixed });
+		app.present();
+		app.endFrame();
+		const FrameTimingRecord recoverRec = app.lastFrameTiming();
+		PrintTimingRecord(backendName, "recover_b", recoverRec);
+		TEST_CHECK(FramePresentStatus::Succeeded == recoverRec.status, "recover_b status should be Succeeded");
+		TEST_CHECK(0 == app.pendingCommandCountForTest(), "recover_b must consume Image B command");
+		TEST_CHECK(0 == app.pendingDebugTextCountForTest(), "recover_b must have zero pending debug texts");
+
+		if constexpr (std::is_same_v<TApp, CTestD2DApp>)
+		{
+			TEST_CHECK(false == app.hasCachedBitmapForTest(idA), "D2D must never cache discarded Image A");
+			TEST_CHECK(true == app.hasCachedBitmapForTest(idB), "D2D must cache rendered Image B");
+		}
+
+		// Null ObserverPtr<Image> guard (mIsValid == true with ptr == nullptr).
+		const ObserverPtr<Image> nullObserver = ObserverPtr<Image>(std::shared_ptr<Image>());
+		app.beginFrame();
+		app.submit(RenderCommand2D{ nullObserver, RECT{ 0, 0, 4, 4 }, ScaleMode::Fixed });
+		app.present();
+		app.endFrame();
+		const FrameTimingRecord nullGuardRec = app.lastFrameTiming();
+		PrintTimingRecord(backendName, "null_guard", nullGuardRec);
+		TEST_CHECK(FramePresentStatus::Succeeded == nullGuardRec.status, "null_guard status should be Succeeded");
+		TEST_CHECK(0 == app.pendingCommandCountForTest(), "null_guard must drain null command");
+		TEST_CHECK(0 == app.pendingDebugTextCountForTest(), "null_guard must leave zero debug texts");
 		return true;
 	}
 }
@@ -530,29 +757,210 @@ bool TestFramePacer()
 		TEST_CHECK(0 == pacer.overrunCount(), "exact pacing should record zero overruns");
 	}
 
-	// Single-frame overrun boundary: re-anchor without catch-up burst.
+	// P2-02: Skip Missed Frames regression tests at 60 FPS (all 5 required cases).
+	{
+		const unsigned __int64 oneMsTicks = static_cast<unsigned __int64>(std::chrono::duration_cast<Duration>(std::chrono::milliseconds(1)).count());
+
+		// Case 1: On-grid overrun at t0 + 250ms -> next deadline on original grid at step 16 (t0 + 266.667ms).
+		{
+			FramePacer pacer(60);
+			pacer.reset(t0);
+			TEST_CHECK(true == pacer.tryConsumeFrame(pacer.nextDeadline()), "60fps on-grid frame 1 should consume");
+
+			const TimePoint overrunTime = t0 + std::chrono::milliseconds(250);
+			const TimePoint expectedNext = ComputeExpectedDeadline(t0, 60, 16);
+			TEST_CHECK(true == pacer.tryConsumeFrame(overrunTime), "60fps on-grid overrun should consume once");
+			TEST_CHECK(1 == pacer.overrunCount(), "60fps on-grid overrunCount should be 1");
+			TEST_CHECK(false == pacer.tryConsumeFrame(overrunTime), "60fps on-grid overrun must not double-consume");
+			TEST_CHECK(pacer.nextDeadline() > overrunTime, "60fps on-grid nextDeadline must be strictly after overrunTime");
+			TEST_CHECK(1 >= AbsTickDiff(pacer.nextDeadline(), expectedNext), "60fps on-grid nextDeadline should match step 16");
+		}
+
+		// Case 2: Off-grid overrun at t0 + 255ms -> still step 16 (266.667ms), NOT re-anchored (271.667ms).
+		{
+			FramePacer pacer(60);
+			pacer.reset(t0);
+			TEST_CHECK(true == pacer.tryConsumeFrame(pacer.nextDeadline()), "60fps off-grid frame 1 should consume");
+
+			const TimePoint overrunTime = t0 + std::chrono::milliseconds(255);
+			const TimePoint expectedNext = ComputeExpectedDeadline(t0, 60, 16);
+			const TimePoint reanchoredNext = overrunTime + Duration(16666667);
+			TEST_CHECK(true == pacer.tryConsumeFrame(overrunTime), "60fps off-grid overrun should consume once");
+			TEST_CHECK(1 == pacer.overrunCount(), "60fps off-grid overrunCount should be 1");
+			TEST_CHECK(false == pacer.tryConsumeFrame(overrunTime), "60fps off-grid overrun must not double-consume");
+			TEST_CHECK(pacer.nextDeadline() > overrunTime, "60fps off-grid nextDeadline must be strictly after overrunTime");
+			TEST_CHECK(1 >= AbsTickDiff(pacer.nextDeadline(), expectedNext), "60fps off-grid nextDeadline should match step 16");
+			TEST_CHECK(oneMsTicks < AbsTickDiff(pacer.nextDeadline(), reanchoredNext), "60fps off-grid must differ from Reanchor by > 1ms");
+		}
+
+		// Case 3: Near-next-deadline overrun at t0 + 266ms -> still step 16 (266.667ms).
+		{
+			FramePacer pacer(60);
+			pacer.reset(t0);
+			TEST_CHECK(true == pacer.tryConsumeFrame(pacer.nextDeadline()), "60fps near-deadline frame 1 should consume");
+
+			const TimePoint overrunTime = t0 + std::chrono::milliseconds(266);
+			const TimePoint expectedNext = ComputeExpectedDeadline(t0, 60, 16);
+			TEST_CHECK(true == pacer.tryConsumeFrame(overrunTime), "60fps near-deadline overrun should consume once");
+			TEST_CHECK(1 == pacer.overrunCount(), "60fps near-deadline overrunCount should be 1");
+			TEST_CHECK(false == pacer.tryConsumeFrame(overrunTime), "60fps near-deadline overrun must not double-consume");
+			TEST_CHECK(pacer.nextDeadline() > overrunTime, "60fps near-deadline nextDeadline must be strictly after overrunTime");
+			TEST_CHECK(1 >= AbsTickDiff(pacer.nextDeadline(), expectedNext), "60fps near-deadline nextDeadline should match step 16");
+		}
+
+		// Case 4: Long stall at t0 + 10,005ms -> step 601 (t0 + 10,016.667ms).
+		{
+			FramePacer pacer(60);
+			pacer.reset(t0);
+			TEST_CHECK(true == pacer.tryConsumeFrame(pacer.nextDeadline()), "60fps long-stall frame 1 should consume");
+
+			const TimePoint overrunTime = t0 + std::chrono::milliseconds(10005);
+			const TimePoint expectedNext = ComputeExpectedDeadline(t0, 60, 601);
+			const TimePoint reanchoredNext = ComputeExpectedDeadline(overrunTime, 60, 1);
+			TEST_CHECK(true == pacer.tryConsumeFrame(overrunTime), "60fps long-stall overrun should consume once");
+			TEST_CHECK(1 == pacer.overrunCount(), "60fps long-stall overrunCount should be 1");
+			TEST_CHECK(false == pacer.tryConsumeFrame(overrunTime), "60fps long-stall overrun must not double-consume");
+			TEST_CHECK(pacer.nextDeadline() > overrunTime, "60fps long-stall nextDeadline must be strictly after overrunTime");
+			TEST_CHECK(1 >= AbsTickDiff(pacer.nextDeadline(), expectedNext), "60fps long-stall nextDeadline should match step 601");
+			TEST_CHECK(oneMsTicks < AbsTickDiff(pacer.nextDeadline(), reanchoredNext), "60fps long-stall must differ from Reanchor by > 1ms");
+		}
+
+		// Case 5: Multiple consecutive off-grid overruns (255ms, 517ms, 789ms) then on-grid to t0 + 1s.
+		{
+			FramePacer pacer(60);
+			pacer.reset(t0);
+			TEST_CHECK(true == pacer.tryConsumeFrame(pacer.nextDeadline()), "60fps multi-overrun frame 1 should consume");
+
+			const TimePoint overrunTimes[3] =
+			{
+				t0 + std::chrono::milliseconds(255),
+				t0 + std::chrono::milliseconds(517),
+				t0 + std::chrono::milliseconds(789)
+			};
+			for (size_t idx = 0; idx < 3; ++idx)
+			{
+				const TimePoint overrunTime = overrunTimes[idx];
+				const unsigned __int64 expectedStep = FindFirstStepAfter(t0, 60, overrunTime);
+				const TimePoint expectedNext = ComputeExpectedDeadline(t0, 60, expectedStep);
+				const TimePoint reanchoredNext = ComputeExpectedDeadline(overrunTime, 60, 1);
+				TEST_CHECK(true == pacer.tryConsumeFrame(overrunTime), "60fps consecutive overrun should consume once");
+				TEST_CHECK((idx + 1) == pacer.overrunCount(), "60fps overrunCount must count overrun events, not skipped frames");
+				TEST_CHECK(false == pacer.tryConsumeFrame(overrunTime), "60fps consecutive overrun must not double-consume");
+				TEST_CHECK(pacer.nextDeadline() > overrunTime, "60fps consecutive nextDeadline must be strictly after overrunTime");
+				TEST_CHECK(1 >= AbsTickDiff(pacer.nextDeadline(), expectedNext), "60fps consecutive nextDeadline must stay on t0 grid");
+				TEST_CHECK(pacer.nextDeadline() != reanchoredNext, "60fps consecutive nextDeadline must differ from Reanchor");
+			}
+
+			const TimePoint oneSecondTarget = t0 + std::chrono::seconds(1);
+			TimePoint lastDeadline = overrunTimes[2];
+			while (pacer.nextDeadline() <= oneSecondTarget + Duration(1))
+			{
+				const TimePoint deadline = pacer.nextDeadline();
+				TEST_CHECK(true == pacer.tryConsumeFrame(deadline), "60fps post-overrun on-grid frame should consume");
+				lastDeadline = deadline;
+			}
+			TEST_CHECK(1 >= AbsTickDiff(lastDeadline, oneSecondTarget), "60fps post-overrun 1s endpoint should land within 1 tick of t0 + 1s");
+			TEST_CHECK(3 == pacer.overrunCount(), "60fps on-grid continuation must not add overruns");
+		}
+	}
+
+	// P2-02: Skip Missed Frames regression tests at 144 FPS and 240 FPS.
+	const unsigned __int32 highRates[2] = { 144, 240 };
+	for (size_t rateIndex = 0; rateIndex < 2; ++rateIndex)
+	{
+		const unsigned __int32 fps = highRates[rateIndex];
+
+		// Off-grid overrun (t0 + 255ms).
+		{
+			FramePacer pacer(fps);
+			pacer.reset(t0);
+			TEST_CHECK(true == pacer.tryConsumeFrame(pacer.nextDeadline()), "high-fps off-grid frame 1 should consume");
+
+			const TimePoint overrunTime = t0 + std::chrono::milliseconds(255);
+			const unsigned __int64 expectedStep = FindFirstStepAfter(t0, fps, overrunTime);
+			const TimePoint expectedNext = ComputeExpectedDeadline(t0, fps, expectedStep);
+			const TimePoint reanchoredNext = ComputeExpectedDeadline(overrunTime, fps, 1);
+			TEST_CHECK(true == pacer.tryConsumeFrame(overrunTime), "high-fps off-grid overrun should consume once");
+			TEST_CHECK(1 == pacer.overrunCount(), "high-fps off-grid overrunCount should be 1");
+			TEST_CHECK(false == pacer.tryConsumeFrame(overrunTime), "high-fps off-grid overrun must not double-consume");
+			TEST_CHECK(pacer.nextDeadline() > overrunTime, "high-fps off-grid nextDeadline must be strictly after overrunTime");
+			TEST_CHECK(1 >= AbsTickDiff(pacer.nextDeadline(), expectedNext), "high-fps off-grid nextDeadline must stay on t0 grid");
+			TEST_CHECK(pacer.nextDeadline() != reanchoredNext, "high-fps off-grid nextDeadline must differ from Reanchor");
+		}
+
+		// Long stall (t0 + 10,005ms).
+		{
+			FramePacer pacer(fps);
+			pacer.reset(t0);
+			TEST_CHECK(true == pacer.tryConsumeFrame(pacer.nextDeadline()), "high-fps long-stall frame 1 should consume");
+
+			const TimePoint overrunTime = t0 + std::chrono::milliseconds(10005);
+			const unsigned __int64 expectedStep = FindFirstStepAfter(t0, fps, overrunTime);
+			const TimePoint expectedNext = ComputeExpectedDeadline(t0, fps, expectedStep);
+			const TimePoint reanchoredNext = ComputeExpectedDeadline(overrunTime, fps, 1);
+			TEST_CHECK(true == pacer.tryConsumeFrame(overrunTime), "high-fps long-stall overrun should consume once");
+			TEST_CHECK(1 == pacer.overrunCount(), "high-fps long-stall overrunCount should be 1");
+			TEST_CHECK(false == pacer.tryConsumeFrame(overrunTime), "high-fps long-stall overrun must not double-consume");
+			TEST_CHECK(pacer.nextDeadline() > overrunTime, "high-fps long-stall nextDeadline must be strictly after overrunTime");
+			TEST_CHECK(1 >= AbsTickDiff(pacer.nextDeadline(), expectedNext), "high-fps long-stall nextDeadline must stay on t0 grid");
+			TEST_CHECK(pacer.nextDeadline() != reanchoredNext, "high-fps long-stall nextDeadline must differ from Reanchor");
+		}
+
+		// Consecutive off-grid overruns (255ms, 517ms, 789ms) then stepping to t0 + 1s.
+		{
+			FramePacer pacer(fps);
+			pacer.reset(t0);
+			TEST_CHECK(true == pacer.tryConsumeFrame(pacer.nextDeadline()), "high-fps consecutive frame 1 should consume");
+
+			const TimePoint overrunTimes[3] =
+			{
+				t0 + std::chrono::milliseconds(255),
+				t0 + std::chrono::milliseconds(517),
+				t0 + std::chrono::milliseconds(789)
+			};
+			for (size_t idx = 0; idx < 3; ++idx)
+			{
+				const TimePoint overrunTime = overrunTimes[idx];
+				const unsigned __int64 expectedStep = FindFirstStepAfter(t0, fps, overrunTime);
+				const TimePoint expectedNext = ComputeExpectedDeadline(t0, fps, expectedStep);
+				const TimePoint reanchoredNext = ComputeExpectedDeadline(overrunTime, fps, 1);
+				TEST_CHECK(true == pacer.tryConsumeFrame(overrunTime), "high-fps consecutive overrun should consume once");
+				TEST_CHECK((idx + 1) == pacer.overrunCount(), "high-fps overrunCount must count events, not skipped frames");
+				TEST_CHECK(false == pacer.tryConsumeFrame(overrunTime), "high-fps consecutive overrun must not double-consume");
+				TEST_CHECK(pacer.nextDeadline() > overrunTime, "high-fps consecutive nextDeadline must be strictly after overrunTime");
+				TEST_CHECK(1 >= AbsTickDiff(pacer.nextDeadline(), expectedNext), "high-fps consecutive nextDeadline must stay on t0 grid");
+				TEST_CHECK(pacer.nextDeadline() != reanchoredNext, "high-fps consecutive nextDeadline must differ from Reanchor");
+			}
+
+			const TimePoint oneSecondTarget = t0 + std::chrono::seconds(1);
+			TimePoint lastDeadline = overrunTimes[2];
+			while (pacer.nextDeadline() <= oneSecondTarget + Duration(1))
+			{
+				const TimePoint deadline = pacer.nextDeadline();
+				TEST_CHECK(true == pacer.tryConsumeFrame(deadline), "high-fps post-overrun on-grid frame should consume");
+				lastDeadline = deadline;
+			}
+			TEST_CHECK(1 >= AbsTickDiff(lastDeadline, oneSecondTarget), "high-fps post-overrun 1s endpoint should land within 1 tick of t0 + 1s");
+			TEST_CHECK(3 == pacer.overrunCount(), "high-fps on-grid continuation must not add overruns");
+		}
+	}
+
+	// Independent reset() and setTargetFrameRate() re-anchor behavior.
 	{
 		FramePacer pacer(60);
 		pacer.reset(t0);
-		const TimePoint frame1Deadline = pacer.nextDeadline();
-		TEST_CHECK(true == pacer.tryConsumeFrame(frame1Deadline), "overrun test frame 1 should consume normally");
+		TEST_CHECK(true == pacer.tryConsumeFrame(t0 + std::chrono::milliseconds(255)), "pre-reset overrun should consume");
+		TEST_CHECK(1 == pacer.overrunCount(), "pre-reset overrunCount should be 1");
 
-		const TimePoint overrunTime = t0 + std::chrono::milliseconds(250);
-		TEST_CHECK(true == pacer.tryConsumeFrame(overrunTime), "overrun frame should consume once");
-		TEST_CHECK(1 == pacer.overrunCount(), "overrunCount should increment to 1");
-		TEST_CHECK(false == pacer.tryConsumeFrame(overrunTime), "overrun must not trigger immediate catch-up burst");
+		const TimePoint tReset = t0 + std::chrono::seconds(2);
+		pacer.reset(tReset);
+		TEST_CHECK(0 == pacer.overrunCount(), "reset() should clear overrunCount");
+		TEST_CHECK(1 >= AbsTickDiff(pacer.nextDeadline(), ComputeExpectedDeadline(tReset, 60, 1)), "reset() should re-anchor to tReset + 1/60s");
 
-		const TimePoint expectedReanchored = ComputeExpectedDeadline(overrunTime, 60, 1);
-		TEST_CHECK(1 >= AbsTickDiff(pacer.nextDeadline(), expectedReanchored), "overrun nextDeadline should re-anchor to overrunTime + 1/60s");
-
-		TimePoint lastDeadline = overrunTime;
-		for ( unsigned __int64 step = 1; step <= 60; ++step )
-		{
-			const TimePoint deadline = pacer.nextDeadline();
-			TEST_CHECK(true == pacer.tryConsumeFrame(deadline), "post-overrun pacing should consume cleanly");
-			lastDeadline = deadline;
-		}
-		TEST_CHECK(1 >= AbsTickDiff(lastDeadline, overrunTime + std::chrono::seconds(1)), "60th post-overrun frame should land within 1 tick of overrunTime + 1s");
+		const TimePoint tSwitch = tReset + std::chrono::milliseconds(500);
+		pacer.setTargetFrameRate(144, tSwitch);
+		TEST_CHECK(144 == pacer.targetFrameRate(), "setTargetFrameRate should update target FPS");
+		TEST_CHECK(1 >= AbsTickDiff(pacer.nextDeadline(), ComputeExpectedDeadline(tSwitch, 144, 1)), "setTargetFrameRate() should re-anchor to tSwitch + 1/144s");
 	}
 
 	// Pause/resume boundary: idempotent calls and no replay of paused frames.
@@ -628,6 +1036,139 @@ bool TestFramePacer()
 			threw = true;
 		}
 		TEST_CHECK(threw, "App::setFrameRate(0) should throw std::invalid_argument");
+		TEST_CHECK(240 == app.getFrameRate(), "App::setFrameRate(0) must leave previous rate unchanged");
+	}
+
+	// P2-03: max expressible FPS boundary tests for FramePacer and App.
+	{
+		const unsigned __int32 maxFps = FramePacer::maxTargetFrameRate();
+		const unsigned __int64 expectedMaxFps =
+			((std::numeric_limits<unsigned __int32>::max)() < static_cast<unsigned __int64>(Clock::period::den))
+				? static_cast<unsigned __int64>((std::numeric_limits<unsigned __int32>::max)())
+				: static_cast<unsigned __int64>(Clock::period::den);
+		TEST_CHECK(0 < maxFps, "maxTargetFrameRate() must be greater than zero");
+		TEST_CHECK(expectedMaxFps == static_cast<unsigned __int64>(maxFps), "maxTargetFrameRate() must match min(UINT32_MAX, Clock::period::den)");
+
+		FramePacer maxPacer(maxFps);
+		maxPacer.reset(t0);
+		TEST_CHECK(Duration(1) == maxPacer.frameInterval(), "maxTargetFrameRate frameInterval must be 1 tick");
+		const TimePoint d1 = maxPacer.nextDeadline();
+		TEST_CHECK(true == maxPacer.tryConsumeFrame(d1), "maxTargetFrameRate should consume frame at d1");
+		const TimePoint d2 = maxPacer.nextDeadline();
+		TEST_CHECK(d2 > d1, "maxTargetFrameRate nextDeadline must strictly advance");
+
+		const unsigned __int32 uint32Max = (std::numeric_limits<unsigned __int32>::max)();
+		const unsigned __int32 nextInvalidFps = (maxFps < uint32Max) ? (maxFps + 1U) : uint32Max;
+		const unsigned __int32 invalidRates[2] = { nextInvalidFps, uint32Max };
+		const size_t invalidRateCount = (maxFps < uint32Max) ? 2 : 0;
+
+		for (size_t idx = 0; idx < invalidRateCount; ++idx)
+		{
+			const unsigned __int32 badFps = invalidRates[idx];
+
+			threw = false;
+			try
+			{
+				FramePacer badPacer(badFps);
+				(void)badPacer;
+			}
+			catch (const std::invalid_argument&)
+			{
+				threw = true;
+			}
+			TEST_CHECK(threw, "FramePacer ctor with FPS > maxTargetFrameRate must throw std::invalid_argument");
+
+			FramePacer validPacer(144);
+			threw = false;
+			try
+			{
+				validPacer.setTargetFrameRate(badFps);
+			}
+			catch (const std::invalid_argument&)
+			{
+				threw = true;
+			}
+			TEST_CHECK(threw, "FramePacer::setTargetFrameRate with FPS > maxTargetFrameRate must throw std::invalid_argument");
+			TEST_CHECK(144 == validPacer.targetFrameRate(), "failed setTargetFrameRate must preserve previous targetFrameRate");
+
+			CTestApp app(GetModuleHandleW(nullptr));
+			app.setFrameRate(144);
+			threw = false;
+			try
+			{
+				app.setFrameRate(badFps);
+			}
+			catch (const std::invalid_argument&)
+			{
+				threw = true;
+			}
+			TEST_CHECK(threw, "App::setFrameRate with FPS > maxTargetFrameRate must throw std::invalid_argument");
+			TEST_CHECK(144 == app.getFrameRate(), "failed App::setFrameRate must preserve previous frameRate");
+		}
+	}
+
+	return true;
+}
+
+bool TestAseSpriteLoaderDurations()
+{
+	ImageManager::initialize();
+	AnimationManager::initialize();
+	CScopeExit managerCleanup([] ()
+	{
+		AnimationManager::finalize();
+		ImageManager::finalize();
+	});
+
+	struct DurationCase
+	{
+		unsigned __int16 inputMs;
+		__int64 expectedMs;
+	};
+
+	const DurationCase cases[4] =
+	{
+		{ 150U, 150 },
+		{ 300U, 300 },
+		{ 1500U, 1500 },
+		{ 0U, 100 }
+	};
+
+	AseSpriteLoader loader;
+	const std::filesystem::path tempDir = std::filesystem::temp_directory_path();
+	for (size_t idx = 0; idx < 4; ++idx)
+	{
+		const unsigned __int16 inputMs = cases[idx].inputMs;
+		const __int64 expectedMs = cases[idx].expectedMs;
+		const std::filesystem::path asePath = tempDir / ("IsatroniaFrame_duration_test_" + std::to_string(inputMs) + ".ase");
+		CScopeExit fileCleanup([&asePath] ()
+		{
+			std::error_code removeError;
+			std::filesystem::remove(asePath, removeError);
+		});
+
+		TEST_CHECK(WriteMinimalAseFile(asePath, inputMs), "failed to write minimal synthetic .ase file");
+
+		SpriteLoadResult result = loader.load(asePath);
+		CScopeExit resultCleanup([&result] ()
+		{
+			for (const auto& [clipName, animationId] : result.animations)
+			{
+				(void)clipName;
+				AnimationManager::release(animationId);
+			}
+		});
+
+		TEST_CHECK(!result.defaultClip.empty(), "AseSpriteLoader defaultClip must not be empty");
+		TEST_CHECK(result.animations.end() != result.animations.find(result.defaultClip), "defaultClip must exist in result.animations");
+
+		const size_t animationId = result.animations.at(result.defaultClip);
+		ObserverPtr<Animation> animation = AnimationManager::get(animationId);
+		TEST_CHECK(animation.isValid(), "loaded Ase animation should be valid");
+
+		const __int64 actualMs = std::chrono::duration_cast<std::chrono::milliseconds>(animation->getFrameDuration()).count();
+		std::cout << "ASE_DURATION input_ms=" << inputMs << " actual_ms=" << actualMs << std::endl;
+		TEST_CHECK(std::chrono::milliseconds(expectedMs) == animation->getFrameDuration(), "AseSpriteLoader must preserve exact duration (and map <= 0 to 100ms)");
 	}
 
 	return true;
@@ -655,6 +1196,7 @@ int main()
 		passed = TestAnimation() && passed;
 		passed = TestPhysics() && passed;
 		passed = TestFramePacer() && passed;
+		passed = TestAseSpriteLoaderDurations() && passed;
 		passed = TestBackendFrameTiming() && passed;
 		std::cout << ( passed ? "All timing tests passed." : "Timing tests failed." ) << std::endl;
 		return passed ? 0 : 1;
