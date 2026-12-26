@@ -28,14 +28,16 @@ transition G01 VERIFYING --reviewer audit
 transition G01 READY --evidence "AC-01 passed integrated tests"
 ```
 
-初始状态为 PROPOSED。经用户批准后进入 APPROVED。确认双语规范或豁免后进入 DOCUMENTED。在 IMPLEMENTING 前执行准备检查。子任务未分配时为 PENDING，已分配时为 ASSIGNED。依赖通过后才能开始。审查失败退回 IN_PROGRESS。仅为实际通过的检查提供通过证据。L2 要求独立审查，没有未解决的阻塞问题，审查者不得参与实施。审查最终暂存变更。集成审查期间已跟踪文件不得有未暂存差异。审查后内容改变须重新审查。
+创建时记录功能分支和 dev 的基准提交。初始状态为 PROPOSED。经用户批准后进入 APPROVED。按[工作流](workflow.zh.md)提交双语规范或确认豁免，再进入 DOCUMENTED。在 IMPLEMENTING 前执行[准备检查](tools.zh.md)。协调者按独立单元提交，普通提交不改变任务状态。
 
-进入 REVIEWING 时可使用 `--checkpoint` 提交已验证的部分，未开始的子任务继续等待。对应提交成功后目标返回 DOCUMENTED，重新执行准备检查。最终提交要求全部子任务已验证或经用户同意明确取消。提交后仅在父提交与暂存内容匹配时标记 DONE。手动恢复使用 `finish G01`。
+子任务未分配时为 PENDING，已分配时为 ASSIGNED。依赖通过后才能开始。审查失败退回 IN_PROGRESS。仅为实际通过的检查提供通过证据。
+
+全部子任务已验证或经用户同意明确取消后才可进入 REVIEWING。保持暂存区和已跟踪文件与 HEAD 一致。核对基准到功能分支顶端的完整差异和路径归属。审查绑定该顶端提交，之后的新提交须重新审查。合入 dev 后才可进入 DONE。手动恢复使用 `finish G01`，要求 dev 合并提交的两个父提交依次为原基准和已审查提交，且合并树与已审查树相同。
 
 ## 恢复
 
 原写入者停止后使用 `assign G01 T01 --owner replacement --writes src/parser.cpp`，由新写入者继续。
 
-使用 `resume G01` 检查 HEAD、工作区变更、文件归属、快照和过期证据。继续前重新确认写入者，调查未知修改。进入 BLOCKED 时提供 `--reason`，解决后返回记录的状态。仅用户取消时才能附理由进入 CANCELLED。集成失败退回 IMPLEMENTING，规范变化退回 DOCUMENTED。过期子任务标记 INVALIDATED 后重新开始。若 HEAD 独立移动，先核对差异，再用 `rebase G01 --reason "reviewed external changes"` 重设基准并使旧验证失效。验收条件改变后再次与用户确认。
+使用 `resume G01` 检查 HEAD、工作区变更、文件归属、快照和过期证据。继续前重新确认写入者，调查未知修改。进入 BLOCKED 时提供 `--reason`，解决后返回记录的状态。仅用户取消时才能附理由进入 CANCELLED。集成失败退回 IMPLEMENTING，规范变化退回 DOCUMENTED。过期子任务标记 INVALIDATED 后重新开始。若 dev 前移，将 dev 合入功能分支并解决冲突，再用 `rebase G01 --reason "reviewed external changes"` 重设基准并使旧验证失效。该任务命令不会重写 Git 历史。验收条件改变后再次与用户确认。
 
 仅在 DONE 后运行 `clean G01`。先保留长期决策和提交验证摘要。清理仅移除该已完成目标的已知临时记录。额外文件需单独检查。

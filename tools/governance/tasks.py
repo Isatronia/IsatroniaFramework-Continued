@@ -48,6 +48,33 @@ def head():
     return git("rev-parse", "HEAD").decode().strip()
 
 
+def dev():
+    return git("rev-parse", "--verify", "refs/heads/dev").decode().strip()
+
+
+def branch():
+    return git("branch", "--show-current").decode().strip()
+
+
+def baseline():
+    source = branch()
+    require(source and source not in ("dev", "master"), "Use a feature branch")
+    base = dev()
+    require(git("merge-base", base, "HEAD").decode().strip() == base,
+            "Merge dev into the feature branch first")
+    return source, base
+
+
+def confirm_base(goal):
+    require(baseline() == (goal["branch"], goal["base"]),
+            "Wrong branch or dev moved, reconcile the goal first")
+
+
+def dirty():
+    return bool(git("diff", "--cached", "--name-only", "HEAD")
+                or git("diff", "--name-only"))
+
+
 def digest(data):
     return hashlib.sha256(data).hexdigest()
 
@@ -175,19 +202,17 @@ def stale(items):
 
 
 def current_tree(goal, items):
-    require(head() == goal["base"], "HEAD changed; reconcile before continuing")
-    require(not git("diff", "--name-only"), "Unstaged tracked changes")
+    confirm_base(goal)
+    tip = head()
+    require(not dirty(), "Commit tracked changes before review")
     require(not stale(items), "Stale child evidence")
     require(not items or any(t["state"] == "VERIFIED" for t in items.values()),
             "No verified child")
     require(goal["level"] != "L2" or items, "L2 requires child tasks")
-    complete = {"VERIFIED", "CANCELLED"}
-    if goal.get("checkpoint"):
-        complete.update(("PENDING", "ASSIGNED"))
-    require(all(t["state"] in complete for t in items.values()), "Incomplete child")
+    require(all(t["state"] in ("VERIFIED", "CANCELLED") for t in items.values()), "Incomplete child")
     claims = owners()
-    changed = git("diff", "--cached", "--no-renames", "--name-only", "-z", "HEAD")
-    require(changed, "Stage changes before integration review")
+    changed = git("diff", "--no-renames", "--name-only", "-z", goal["base"], tip, "--")
+    require(changed, "No committed changes to integrate")
     for name in changed.decode().rstrip("\0").split("\0"):
         g, task = claims.get(name.casefold(), (None, None))
         require(g == goal["id"] and (task == g or items[task]["state"] == "VERIFIED"),
@@ -198,7 +223,7 @@ def current_tree(goal, items):
                 if Path(name).exists():
                     require(git("ls-files", "-z", "--", ":(literal)" + name),
                             f"Assigned file missing from index: {name}")
-    return digest(git("ls-files", "-s", "-z"))
+    return tip
 
 
 def check_ready(goal_id, level=None):
@@ -223,13 +248,13 @@ def finish(goal_id):
     with locked():
         path = WORK / ident(goal_id) / "current.md"
         goal, body = read(path)
-        require(goal["state"] == "READY" and git("rev-parse", "HEAD^").decode().strip() == goal["base"]
-                and not git("diff", "--cached", "--name-only", "HEAD")
-                and digest(git("ls-files", "-s", "-z")) == goal["index"],
-                "Commit does not match reviewed goal")
-        goal["base"] = head()
-        goal["state"] = "DOCUMENTED" if goal["checkpoint"] else "DONE"
-        return save(path, goal, body, goal["base"])
+        merged = dev()
+        parents = git("show", "-s", "--format=%P", merged).decode().split()
+        require(goal["state"] == "READY" and parents == [goal["base"], goal["index"]]
+                and git("rev-parse", merged + "^{tree}") == git("rev-parse", parents[1] + "^{tree}"),
+                "dev merge does not match reviewed goal")
+        goal.update(state="DONE", merge=merged)
+        return save(path, goal, body, merged)
 
 
 def independent(reviewer, items):
@@ -267,10 +292,9 @@ def transition(args, goal, items, record):
             record.update(evidence=args.evidence, reviewer=args.reviewer)
         if target == "IMPLEMENTING":
             snapshot(goal["id"])
-            require(head() == goal["base"], "HEAD moved")
+            confirm_base(goal)
             owners()
         if target == "REVIEWING":
-            goal["checkpoint"] = args.checkpoint
             goal["index"] = current_tree(goal, items)
         if target in ("VERIFYING", "READY"):
             require(goal["index"] == current_tree(goal, items), "Review is stale")
@@ -292,7 +316,8 @@ def run(args):
         require(not folder.exists() and args.title and args.criteria, "New ID, title and criteria required")
         require((args.level == "L2") != bool(args.writes), "Only L1 requires --writes on the goal")
         owners((key, key, paths(args.writes)))
-        record = dict(schema=1, id=key, state="PROPOSED", base=head(), level=args.level,
+        source, base = baseline()
+        record = dict(schema=1, id=key, state="PROPOSED", base=base, branch=source, level=args.level,
                       criteria=args.criteria, writes=args.writes, revision=0, history=[])
         return save(path, record, f"# {args.title}\n")
     goal, body = read(path)
@@ -302,9 +327,11 @@ def run(args):
         if action == "resume":
             report.update(head=head(), stale=stale(items), owners=owners(),
                           changes=git("status", "--porcelain").decode().splitlines())
-            report["head_changed"] = goal["base"] != report["head"]
-            report["index_changed"] = goal["state"] in {"REVIEWING", "VERIFYING", "READY"} and (
-                goal["index"] != digest(git("ls-files", "-s", "-z")) or bool(git("diff", "--name-only")))
+            report["base_changed"] = goal["base"] != dev()
+            report["branch_changed"] = goal.get("branch") != branch()
+            reviewing = goal["state"] in {"REVIEWING", "VERIFYING", "READY"}
+            report["head_changed"] = reviewing and goal["index"] != report["head"]
+            report["index_changed"] = reviewing and (report["head_changed"] or dirty())
             try:
                 snapshot(key)
                 report["snapshot"] = "valid"
@@ -321,6 +348,7 @@ def run(args):
                 directory.rmdir()
         return {"cleaned": key}
     require(goal["state"] not in ("DONE", "CANCELLED"), "Goal closed")
+    require(goal.get("branch") == branch(), "Switch to the goal branch")
     if action in ("assign", "add"):
         task = ident(args.value)
         require(goal["level"] == "L2" and task.casefold() != key.casefold() and goal["state"] in
@@ -342,13 +370,14 @@ def run(args):
                       state="ASSIGNED" if args.owner else "PENDING")
     elif action == "rebase":
         require(args.reason.strip(), "Explain reconciliation")
+        _, base = baseline()
         for task, child in items.items():
             if child["state"] == "VERIFIED" or (
                     child["state"] == "BLOCKED" and child["previous"] == "VERIFIED"):
                 child_path = folder / "tasks" / (task + ".md")
                 child["state"] = "INVALIDATED"
                 save(child_path, child, read(child_path)[1], args.reason)
-        goal.update(base=head(), state="PROPOSED")
+        goal.update(base=base, state="PROPOSED")
         record = goal
     else:
         record = goal
@@ -372,7 +401,6 @@ def main(argv):
         parser.add_argument("--" + arg, default="")
     parser.add_argument("--writes", nargs="+", default=[])
     parser.add_argument("--depends", nargs="+", default=[])
-    parser.add_argument("--checkpoint", action="store_true")
     parser.add_argument("--revision", type=int)
     try:
         args = parser.parse_args(argv)

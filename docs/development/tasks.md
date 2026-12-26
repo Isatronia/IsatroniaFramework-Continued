@@ -28,14 +28,16 @@ transition G01 VERIFYING --reviewer audit
 transition G01 READY --evidence "AC-01 passed integrated tests"
 ```
 
-Start in PROPOSED. Obtain user approval before APPROVED. Confirm the bilingual specification or exemption before DOCUMENTED. Run the preparation check before IMPLEMENTING. Children start PENDING without an owner or ASSIGNED with one. Start only after dependencies pass. Return failed reviews to IN_PROGRESS. Supply evidence only for actual passes. L2 requires independent review, no unresolved blocking findings and a reviewer distinct from implementers. Review the final staged changes. Keep tracked files free of unstaged differences during integration review. A change after review requires re-review.
+Creation records the feature branch and dev baseline commit. Start in PROPOSED. Obtain user approval before APPROVED. Commit the bilingual specification or confirm an exemption under the [workflow](workflow.md) before DOCUMENTED. Run the [preparation check](tools.md) before IMPLEMENTING. The coordinator commits independent units without advancing task state.
 
-Use `--checkpoint` when entering REVIEWING to commit a verified subset while untouched children wait. The matching commit returns the goal to DOCUMENTED for fresh preparation. A final commit requires all children verified or explicitly cancelled with user approval. The post-commit step marks DONE only after matching parent and staged content. Manual recovery uses `finish G01`.
+Children start PENDING without an owner or ASSIGNED with one. Start only after dependencies pass. Return failed reviews to IN_PROGRESS. Supply evidence only for actual passes.
+
+Enter REVIEWING only after all children are verified or explicitly cancelled with user approval. Keep the index and tracked files aligned with HEAD. Review the complete diff and path ownership from the baseline to the feature tip. Review binds that commit. Later commits require fresh review. DONE requires integration into dev. Manual recovery uses `finish G01` and requires the dev merge to have exactly the baseline and reviewed commit as parents, in that order, and the same tree as the reviewed commit.
 
 ## Recover
 
 After stopping an interrupted owner use `assign G01 T01 --owner replacement --writes src/parser.cpp` and continue as the replacement.
 
-Use `resume G01` to inspect HEAD, working changes, assignments, snapshot and stale evidence. Reconfirm owners and investigate unknown edits before continuing. Use BLOCKED with `--reason` and return to the recorded state when resolved. Use CANCELLED with a reason only on user cancellation. Return a failed integration to IMPLEMENTING or a changed specification to DOCUMENTED. Mark a stale child INVALIDATED, then restart it. If HEAD moved independently, reconcile first, then `rebase G01 --reason "reviewed external changes"` resets the baseline and invalidates old verification. Recheck acceptance with the user if criteria changed.
+Use `resume G01` to inspect HEAD, working changes, assignments, snapshot and stale evidence. Reconfirm owners and investigate unknown edits before continuing. Use BLOCKED with `--reason` and return to the recorded state when resolved. Use CANCELLED with a reason only on user cancellation. Return a failed integration to IMPLEMENTING or a changed specification to DOCUMENTED. Mark a stale child INVALIDATED, then restart it. If dev moves, merge dev into the feature branch, resolve conflicts and run `rebase G01 --reason "reviewed external changes"`. This task command resets the baseline and invalidates old verification without rewriting Git history. Recheck acceptance with the user if criteria changed.
 
 Use `clean G01` only after DONE. Preserve durable decisions and commit verification summaries first. This removes only the completed goal's known temporary records. Inspect additional files separately.

@@ -19,20 +19,21 @@ Invoke-Governance install-hooks
 
 count 统计当前项目 Markdown。links 和 reachability 都检查双语导航图。用 i18n check 或 docs check 一并检查长度与摘要。完成[审查](../guidelines/documentation.zh.md)后才可向 write 传入英文文件路径。需要机器输出时在命令前加 --json。检查失败返回非零退出码。
 
-## 准备提交
+## 准备集成
 
-遵循[工作流程](workflow.zh.md)。prepare 通过 --level 指定 L0、L1 或 L2。高于 L0 时提供 --goal G01。用 --docs 列出相关英文路径，省略时记录全部正式文档。必须包含所有变化的文档对。正式文档无变化时提供 --reason，在 Docs-Impact 行重复该理由。暂存验收过的文件并运行 verify。每个工作目录同时只有一份准备快照。基准改变后重新准备。
+每个克隆显式安装钩子。本地检查仍可绕过。审查分级和翻译质量需要判断。遵循[工作流程](workflow.zh.md)，在包含当前 dev 的本地任务分支工作。提交文档后用 --level L0、L1 或 L2 准备。高于 L0 时提供 --goal G01。用 --docs 指定相关英文路径，省略时记录全部正式文档。包含所有变动的文档对。正式事实未变时提供 --reason。规范改变或同步新基准后重新准备。每个工作目录同时只有一份准备快照。
+
+提交实施单元后运行适用测试。有目标记录时完成审查并进入 READY。在任务分支执行 verify 和 integrate。命令重新检查候选版本，记录所给结果与豁免，仅在 dev 未发生变化时推进它，并切换到 dev。协调者对本次新分支须传入 --delete-topic 及准确分支名以便自动清理，既有分支省略该选项。检查生成物路径时覆盖全部合入历史。L1/L2 执行 integrate 时还须提供 --goal G01。命令不执行网络操作。
 
 ```text
 prepare --level L0 --reason "Correct a README typo"
 verify
+integrate --target dev --verification "Checked the corrected link"
 ```
-
-每次克隆后显式安装钩子。本地钩子检查暂存区与提交信息，随后完成匹配的目标。本地检查仍可能被绕过。审查分级和翻译质量需要人或智能体判断。
 
 ## 钩子验证
 
-从根目录运行测试。提交测试使用临时仓库。钩子集成测试依赖 uv 和已经缓存的锁定包。提交失败时保留快照。若提交成功但提交后检查失败，先检查 HEAD，再恢复任务。不要为了修复清理步骤重复已成功的提交。
+从根目录运行测试。提交测试使用临时仓库。钩子集成测试依赖 uv 和已经缓存的锁定包。提交失败时保留快照。如果集成在 dev 前进后中断，先检查双亲再恢复任务。不要为了清理而重复合并。
 
 ```powershell
 uv run --project tools/governance --locked python -m unittest discover -s tools/governance/tests

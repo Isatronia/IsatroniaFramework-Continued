@@ -26,50 +26,83 @@ class Gates(unittest.TestCase):
         gov.git("add", ".")
         gov.git("commit", "-qm", "initial")
 
+        gov.git("branch", "dev")
+        gov.git("switch", "-qc", "feat/topic")
+
     def prepare(self):
         gov.run(["prepare", "--level", "L0", "--reason", "Typo"])
 
-    def test_changed_page_needs_no_exemption(self):
-        Path("docs/architecture.md").write_text("# New heading\n")
-        gov.run(["i18n", "write", "docs/architecture.md", "--reviewed"])
-        gov.run(["prepare", "--level", "L0", "--docs", "docs/architecture.md"])
+    def commit(self, name="README.md", text="text"):
+        Path(name).write_text(text)
+        gov.git("add", name)
+        gov.git("commit", "-qm", "docs: Change file")
+
+    def test_requires_committed_spec_and_detects_revisions(self):
+        path = "docs/architecture.md"
+        Path(path).write_text("# New heading\n")
+        gov.run(["i18n", "write", path, "--reviewed"])
+        with self.assertRaisesRegex(ValueError, "Commit formal"):
+            gov.run(["prepare", "--level", "L0"])
         gov.git("add", "docs")
+        gov.git("commit", "-qm", "docs: Update heading")
+        result = gov.run(["prepare", "--level", "L0", "--docs", path])
+        self.assertEqual(tasks.head(), result["documentation"])
+        self.commit()
+        self.commit("another.md")
         gates.verify()
+        self.commit(path, "# Changed again")
+        with self.assertRaisesRegex(ValueError, "Documents changed"):
+            gates.verify()
+
+    def test_temporary_output_cannot_hide_in_history(self):
+        self.prepare()
+        Path("out").mkdir()
+        self.commit("out/junk")
+        gov.git("rm", "-q", "out/junk")
+        self.commit()
+        with self.assertRaisesRegex(ValueError, "generated output"):
+            gates.verify()
+
+    def test_side_branch_history_is_also_checked(self):
+        self.prepare()
+        gov.git("switch", "-qc", "side")
+        Path("out").mkdir()
+        self.commit("out/generated")
+        gov.git("rm", "-q", "out/generated")
+        self.commit("side.txt")
+        gov.git("switch", "-q", "feat/topic")
+        gov.git("merge", "-q", "--no-ff", "--no-edit", "side")
+        with self.assertRaisesRegex(ValueError, "generated output"):
+            gates.verify()
 
     def test_empty_goal_cannot_skip_review(self):
         with self.assertRaises(ValueError):
             gov.run(["prepare", "--level", "L2", "--goal=", "--reason", "Test"])
 
-    def test_index_contents_override_unstaged_fix(self):
+    def test_drift_and_dirty_index_leave_goal_intact(self):
         self.prepare()
-        p = Path("docs/architecture.md")
-        p.write_text("# Wrong\n")
-        gov.git("add", ".")
-        p.write_text("# Map\n")
-        with self.assertRaisesRegex(ValueError, "Documents changed"):
+        self.commit()
+        Path("other").write_text("x")
+        gov.git("add", "other")
+        with self.assertRaisesRegex(ValueError, "Commit tracked"):
             gates.verify()
+        gov.git("commit", "-qm", "test: Record other")
+        gov.git("branch", "-f", "dev", "HEAD^")
+        with self.assertRaisesRegex(ValueError, "baseline|dev|prepare"):
+            gates.verify()
+        self.assertTrue(gov.snapshot_path().is_file())
 
-    def test_local_artwork_even_when_forced(self):
+    def test_exemption_and_explicit_branch_retention(self):
         self.prepare()
-        for path in ("a.PnG", "diagram.vsdx"):
-            Path(path).write_bytes(b"test")
-            gov.git("add", "-f", path)
-            with self.assertRaisesRegex(ValueError, "binary artwork"):
-                gates.verify()
-            gov.git("restore", "--staged", path)
-
-    def test_exemption_message_and_base(self):
-        self.prepare()
-        Path("README.md").write_text("word")
-        gov.git("add", ".")
-        gates.verify()
-        text = "docs: Fix spelling\n\nVerification: read diff"
-        with self.assertRaisesRegex(ValueError, "Docs-Impact"):
-            gates.message(text)
-        gates.message(text + "\nDocs-Impact: Typo")
-        gov.git("commit", "-qm", text)
-        with self.assertRaisesRegex(ValueError, "HEAD changed"):
-            gov.check_snapshot(None)
+        self.commit()
+        before = tasks.dev()
+        with self.assertRaisesRegex(ValueError, "Cleanup"):
+            gov.run("integrate --verification reviewed --target dev --delete-topic other".split())
+        self.assertEqual(before, tasks.dev())
+        gov.run("integrate --verification reviewed --target dev".split())
+        self.assertEqual("dev", tasks.branch())
+        self.assertIn(b"Docs-Impact: Typo", gov.git("log", "-1", "--format=%B"))
+        self.assertTrue(gov.ancestor("feat/topic", "dev"))
 
     def test_l2_preparation_through_finish(self):
         def task(args):
@@ -84,6 +117,7 @@ class Gates(unittest.TestCase):
         task("transition G01 IN_PROGRESS --task T01 --actor writer")
         Path("api.cpp").write_text("test")
         gov.git("add", "api.cpp")
+        gov.git("commit", "-qm", "refactor: Change API")
         with self.assertRaisesRegex(ValueError, "READY"):
             gates.verify()
         task("transition G01 IN_REVIEW --task T01 --actor writer")
@@ -92,7 +126,11 @@ class Gates(unittest.TestCase):
         task("transition G01 VERIFYING --reviewer independent")
         task("transition G01 READY --evidence passed")
         gates.verify()
-        gov.git("commit", "-qm", "refactor: Test")
-        gov.run(["post-commit"])
+        before = tasks.dev()
+        tip = tasks.head()
+        gov.run("integrate --goal G01 --target dev --verification tested --delete-topic feat/topic".split())
+        self.assertEqual("dev", tasks.branch())
+        self.assertEqual([before, tip], gov.git("show", "-s", "--format=%P").decode().split())
+        self.assertFalse(gov.git("branch", "--list", "feat/topic"))
         self.assertEqual("DONE", task("status G01")["goal"]["state"])
         task("clean G01")

@@ -1,6 +1,6 @@
 ---
 name: independent-review
-description: Independently review a child or staged integration, including evidence quality and slop checks.
+description: Independently review a child or committed integration candidate, including evidence quality and slop checks.
 ---
 # Review without editing
 
@@ -8,9 +8,9 @@ Check reviewer eligibility and use the [review policy](../../../docs/development
 
 ```powershell
 git status --short
-git diff HEAD
-git diff --cached --check
-git diff --cached
+git log --oneline dev..HEAD
+git diff --check dev HEAD
+git diff dev HEAD
 ```
 
 Inspect relevant untracked files separately. Trace each acceptance case through the implementation. Reproduce risky failures and confirm the recorded tests exercise the changed path. Check [C++ style](../cpp-style-instruction/SKILL.md) or [document pairs](../doc-review/SKILL.md) as applicable.
@@ -21,4 +21,4 @@ For each added block, identify the requirement or regression it addresses. Look 
 
 ## Report
 
-Give the review scope and revision, verdict, findings by severity, path and line, trigger, impact, evidence and required verification. Include untested criteria and residual risks. Return findings to the writer. Recheck corrected changes against the final staged contents.
+Give the review scope and revision, verdict, findings by severity, path and line, trigger, impact, evidence and required verification. Include untested criteria and residual risks. Return findings to the writer. Recheck corrected changes against the final committed tip.

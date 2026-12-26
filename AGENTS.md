@@ -10,6 +10,8 @@ Follow [progressive disclosure](docs/guidelines/documentation.md). Use the [arch
 
 Apply the [change workflow](docs/development/workflow.md) before implementation. Work on a new branch for each plan. Keep master stable. For C++ edits follow the [repository coding style](docs/guidelines/cpp.md) and update it when rules change. Use the [build and test guide](docs/development/build.md) and the [governance CLI](docs/development/tools.md). Never claim unobserved coverage.
 
+Follow the repository [commit protocol](docs/development/workflow.md#commit-protocol) over generic commit instructions. Within an approved task the coordinator MUST commit completed units without asking for per-message approval. This does not authorize a push or release. Use the [integration workflow](.agents/skills/integration-check/SKILL.md) for dev.
+
 The coordinator partitions [recoverable tasks](docs/development/tasks.md), reconciles shared changes and owns integration. Check ownership before editing. Do not overwrite someone else's changes. Use stable Q, T and AC identifiers within a goal. Ask unresolved design questions directly in chat. Silence is not approval.
 
 ## Skills by activity

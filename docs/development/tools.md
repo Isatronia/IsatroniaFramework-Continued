@@ -19,20 +19,21 @@ Invoke-Governance install-hooks
 
 Count reports current project Markdown. Links and reachability both validate the bilingual navigation graph. Use i18n check or docs check to include lengths and hashes. Supply English paths to write only after [review](../guidelines/documentation.md). Use --json before the command for machine output. Checks return a nonzero exit code on failure.
 
-## Preparing a commit
+## Preparing integration
 
-Follow the [workflow](workflow.md). Prepare with --level L0, L1 or L2. Include --goal G01 above L0. Use --docs followed by relevant English paths or omit to snapshot all formal pages. Include all changed pairs. With no formal change give --reason and repeat that text on the Docs-Impact line. Stage the accepted files and run verify. One active preparation per checkout. Repeat preparation after a baseline change.
+Install hooks explicitly per clone. Local checks are bypassable. Review level and translation quality require judgment. Follow the [workflow](workflow.md). Work on a local topic containing current dev. Prepare after the documentation commit with --level L0, L1 or L2. Include --goal G01 above L0. Use --docs with relevant English paths or omit to snapshot all formal pages. Include all changed pairs. Supply --reason when no formal fact changes. Prepare again after changing the specification or synchronizing a moving base. One active preparation per checkout.
+
+After committing implementation units, run applicable tests. For recorded goals advance through review to READY. Run verify and integrate from the topic branch. The command rechecks the candidate, records the supplied results and exemption, moves dev only if unchanged and switches to dev. For a new branch the coordinator supplies --delete-topic and its exact name to request automatic cleanup. Omit it for pre-existing branches. Verification checks generated paths throughout the merged history. For L1/L2 also pass --goal G01 to integrate. No network operation is performed.
 
 ```text
 prepare --level L0 --reason "Correct a README typo"
 verify
+integrate --target dev --verification "Checked the corrected link"
 ```
-
-Install hooks explicitly in each clone. The local hooks check the index and message, then finalize the matching goal. A local bypass remains possible. Review level and translation quality require human or agent judgment.
 
 ## Hook verification
 
-Run the suite from the root. It uses disposable repositories for commit tests. The hook integration test requires uv and its cached locked packages. A failed commit keeps the snapshot. If the commit succeeds but its post-commit check fails, inspect HEAD before using task recovery. Never repeat a successful commit to fix cleanup.
+Run the suite from the root. It uses disposable repositories for commit tests. The hook integration test requires uv and its cached locked packages. A failed commit keeps the snapshot. If integration stops after dev advances, inspect both parents before task recovery. Never repeat a successful merge to fix cleanup.
 
 ```powershell
 uv run --project tools/governance --locked python -m unittest discover -s tools/governance/tests

@@ -81,12 +81,18 @@ def hashes(files, scope):
             and (not scope or related(n) in scope)}
 
 
+def ancestor(old, new):
+    return subprocess.run(["git", "merge-base", "--is-ancestor", old, new]).returncode == 0
+
+
 def check_snapshot(goal_id, files=None):
+    import tasks
     if not snapshot_path().is_file():
         raise ValueError("Run prepare before implementation")
     record = json.loads(snapshot_path().read_text("utf8"))
-    if record["goal"] != goal_id or record["head"] != git("rev-parse", "HEAD").decode().strip():
-        raise ValueError("Goal or HEAD changed, repeat prepare")
+    if (record["goal"] != goal_id or record.get("branch") != tasks.branch()
+            or record["base"] != tasks.dev() or not ancestor(record["head"], "HEAD")):
+        raise ValueError("Goal, branch, dev or documentation history changed, repeat prepare")
     if record["hashes"] != hashes(working() if files is None else files, record["scope"]):
         raise ValueError("Documents changed, repeat prepare")
     return record
@@ -98,6 +104,9 @@ def run(args):
     if args[:1] == ["task"]:
         import tasks
         return tasks.main(args[1:])
+    if args[:1] == ["atomic"]:
+        import atomic
+        return atomic.run(args[1:])
     if args[:1] not in (["docs"], ["i18n"]):
         import gates
         return gates.run(args)
