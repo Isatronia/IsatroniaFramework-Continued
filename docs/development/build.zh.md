@@ -2,7 +2,7 @@
 
 [English](build.md) | 中文
 
-在仓库根目录使用 CMake 3.25+（`CMakeLists.txt` 与 `CMakePresets.json`）、Visual Studio 2026 生成器（`Visual Studio 18 2026`）、MSVC C++20 工具集和 Windows 10 SDK。`vs2026-x64` 与 `vs2026-win32` 预设使用生成器的默认 MSVC 工具集（`v145`），不硬编码工具集版本。
+在仓库根目录使用 CMake 4.2+（`CMakeLists.txt` 与 `CMakePresets.json`）、Visual Studio 2026 生成器（`Visual Studio 18 2026`，自 CMake 4.2 起支持）、MSVC C++20 工具集和 Windows 10 SDK。`vs2026-x64` 与 `vs2026-win32` 预设使用生成器的默认 MSVC 工具集（`v145`），不硬编码工具集版本。
 
 ## 预设与输出
 

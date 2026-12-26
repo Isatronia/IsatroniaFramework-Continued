@@ -18,6 +18,8 @@ English | [中文](architecture.zh.md)
 
 Records increment `frameIndex` per presentation attempt, keep timestamps monotonic within each frame (`frameStartTime <= presentCallStartTime <= presentCallEndTime`) and across consecutive frames (`prev.presentCallEndTime <= next.frameStartTime`), and distinguish succeeded from failed presentations. `D2DApp` records the result during `present()` (covering `EndDraw` or unavailable render target / stopped state). `DDApp` records immediate failure during `present()` when the surface is unavailable, unlocked or stopped, and finalizes successful or failed `Unlock`, `Flip` or `Blt` outcomes during `endFrame()`.
 
+Each `present()` attempt consumes or discards all pending `RenderCommand2D` commands and debug text entries belonging to that frame regardless of success or failure. `DDApp::endFrame()` and `stopRendering()` likewise discard pending commands and debug text on failure or stop paths, so failed frames never leak stale `ObserverPtr<Image>` commands into subsequent frames.
+
 ## Capability queries
 
 Use `supports` to check optional features. [D2DApp](../../../IsatroniaFrame/Isatronia/Platform/D2DApp.h) reports hardware acceleration and alpha blending. [DDApp](../../../IsatroniaFrame/Isatronia/Platform/DDApp.h) reports no optional capabilities. These are backend declarations, not hardware measurements. See [Windows platform](../platform/architecture.md) for runtime selection.
