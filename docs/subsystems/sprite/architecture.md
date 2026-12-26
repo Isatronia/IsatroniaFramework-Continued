@@ -12,7 +12,7 @@ Registration uses an exclusive lock. Loading holds a shared lock through the loa
 
 The [Aseprite adapter](../../../IsatroniaFrame/Isatronia/Sprite/AseSpriteLoader.cpp) accepts `.ase` and `.aseprite`. It turns each tag in the [decoded resource](../resource/architecture.md) into a fixed-scale animation. Frames run in increasing order, including both endpoints, regardless of tag direction. Overlapping ranges get separate images. Without tags, one clip named `animation` spans all frames.
 
-Each clip uses a single rate. Nonpositive frame durations count as 100 ms. The adapter divides 1000 by the integer mean duration in milliseconds, using integer division. A mean above 1000 ms yields zero and falls outside the playback requirements.
+Each clip uses a single rate. Nonpositive frame durations count as 100 ms. The adapter divides 1000 by the integer mean duration in milliseconds, using integer division. A mean above 1000 ms yields zero and causes `Animation::setFrameRate` to throw `std::invalid_argument`.
 
 ## Sprite configuration
 

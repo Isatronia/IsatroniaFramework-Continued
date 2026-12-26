@@ -10,11 +10,11 @@ An [Image](../../../IsatroniaFrame/Isatronia/Resource/Image.cpp) holds metadata,
 
 ## Animation clips
 
-An [Animation](../../../IsatroniaFrame/Isatronia/Resource/Animation.cpp) owns an ordered sequence of image IDs. Replacing the clip, finalizing the animation or destroying it releases the clip's images. Use a nonempty clip and a positive frame rate that yields at least one millisecond per frame.
+An [Animation](../../../IsatroniaFrame/Isatronia/Resource/Animation.cpp) owns an ordered sequence of image IDs and stores its frame duration as `Framework::Duration` instead of integer milliseconds. Replacing the clip, finalizing the animation or destroying it releases the clip's images. Use a nonempty clip and a positive frame rate or positive duration (no 1 ms floor); passing zero to `setFrameRate(unsigned __int32)` or a non-positive duration to `setFrameDuration` throws `std::invalid_argument`. `getFrameDuration` and `getFrameRate` expose the configured interval.
 
-`getCurrentImage` advances playback on demand. When elapsed time exceeds the frame interval, it advances by whole intervals, wraps within the clip and restarts the timing reference. `getImageByIndex` wraps the supplied index without advancing playback.
+`getCurrentImage` (including an optional controllable `TimePoint` overload) advances playback on demand. It accumulates elapsed time, advances by whole frame intervals, wraps within the clip and preserves the sub-frame remainder. `resetPlayback` resets the frame index, accumulated remainder and timer origin. `getImageByIndex` wraps the supplied index without advancing playback.
 
-In a [clip file](../../../rcs/chara/idle.ifclip), put `path` before `anim`. A relative base path starts at the process working directory. The loader takes comma-separated frame names with a lowercase `.bmp` extension and loads them through [BitmapLoader](../../../IsatroniaFrame/Isatronia/Resource/Bitmap.cpp). The `framerate` field supplies frames per second.
+In a [clip file](../../../rcs/chara/idle.ifclip), put `path` before `anim`. A relative base path starts at the process working directory. The loader takes comma-separated frame names with a lowercase `.bmp` extension and loads them through [BitmapLoader](../../../IsatroniaFrame/Isatronia/Resource/Bitmap.cpp). The `framerate` field supplies frames per second; `AnimationLoader::load` falls back to default 30 FPS if parsing fails or the value is non-positive.
 
 ## Aseprite decoding
 
