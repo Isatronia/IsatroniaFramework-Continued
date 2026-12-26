@@ -23,7 +23,6 @@
 #include <thread>
 #include <vector>
 
-#include "../IsatroniaFrame/Isatronia/Platform/D2DApp.h"
 #include "../IsatroniaFrame/Isatronia/Platform/D3D12App.h"
 #include "../IsatroniaFrame/Isatronia/Platform/DDApp.h"
 #include "../IsatroniaFrame/Isatronia/Platform/RenderingBackend.h"
@@ -113,20 +112,6 @@ namespace
 				mhMainWnd = nullptr;
 				mDestroying = false;
 			}
-		}
-
-	protected:
-		void draw(const Framework::Timer&) override
-		{
-		}
-	};
-
-	class CTestD2DApp : public Windows::D2DApp
-	{
-	public:
-		explicit CTestD2DApp(HINSTANCE hInstance)
-			: Windows::D2DApp(hInstance)
-		{
 		}
 
 	protected:
@@ -321,7 +306,7 @@ namespace
 
 		// IsBackendSupported.
 		__BACKEND_CHECK(true == RenderingBackend::IsBackendSupported(Rendering::BackendType::D3D12), "D3D12 must be supported");
-		__BACKEND_CHECK(true == RenderingBackend::IsBackendSupported(Rendering::BackendType::D2D), "D2D must be supported");
+		__BACKEND_CHECK(false == RenderingBackend::IsBackendSupported(Rendering::BackendType::D2D), "D2D must be unsupported");
 		__BACKEND_CHECK(true == RenderingBackend::IsBackendSupported(Rendering::BackendType::DDraw), "DDraw must be supported");
 		__BACKEND_CHECK(false == RenderingBackend::IsBackendSupported(Rendering::BackendType::OpenGL), "OpenGL must be unsupported");
 		__BACKEND_CHECK(false == RenderingBackend::IsBackendSupported(Rendering::BackendType::Auto), "Auto must be unsupported");
@@ -335,7 +320,7 @@ namespace
 		};
 		const ChainCase cases[6] = {
 			{ Rendering::BackendType::D3D12, Rendering::BackendType::D3D12 },
-			{ Rendering::BackendType::D2D, Rendering::BackendType::D2D },
+			{ Rendering::BackendType::D2D, Rendering::BackendType::DDraw },
 			{ Rendering::BackendType::DDraw, Rendering::BackendType::DDraw },
 			{ Rendering::BackendType::Auto, Rendering::BackendType::DDraw },
 			{ Rendering::BackendType::OpenGL, Rendering::BackendType::DDraw },
@@ -372,18 +357,6 @@ namespace
 				return false;
 			}
 			d3d12App.stopRendering();
-		}
-
-		// Live backendType() and supports() for D2DApp.
-		{
-			CTestD2DApp d2dApp(hInstance);
-			__BACKEND_CHECK(Rendering::BackendType::D2D == d2dApp.backendType(), "D2DApp backendType mismatch");
-			__BACKEND_CHECK(true == d2dApp.supports(Rendering::BackendCapability::HardwareAcceleration), "D2D HardwareAcceleration");
-			__BACKEND_CHECK(true == d2dApp.supports(Rendering::BackendCapability::AlphaBlending), "D2D AlphaBlending");
-			__BACKEND_CHECK(false == d2dApp.supports(Rendering::BackendCapability::ShaderSupport), "D2D ShaderSupport must be false");
-			__BACKEND_CHECK(false == d2dApp.supports(Rendering::BackendCapability::D3D12Support), "D2D D3D12Support must be false");
-			__BACKEND_CHECK(false == d2dApp.supports(Rendering::BackendCapability::MSAA), "D2D MSAA must be false");
-			__BACKEND_CHECK(false == d2dApp.supports(Rendering::BackendCapability::FrameBufferFetch), "D2D FrameBufferFetch must be false");
 		}
 
 		// Live backendType() and supports() for DDApp.
