@@ -48,6 +48,7 @@
 #include "ImageInfo.h"
 #include "Resource.h"
 #include "RGBInfo.h"
+#include "WICImageLoader.h"
 
 //------------------------------------------------------------
 // Sprite

@@ -1,5 +1,5 @@
 add_library(IsatroniaFrame STATIC
-    # Source files (.cpp) - 34 files
+    # Source files (.cpp) - 35 files
     Isatronia/Exceptions/Exception.cpp
     Isatronia/Exceptions/ImageException.cpp
     Isatronia/Exceptions/RuntimeException.cpp
@@ -30,12 +30,13 @@ add_library(IsatroniaFrame STATIC
     Isatronia/Resource/ImageInfo.cpp
     Isatronia/Resource/Resource.cpp
     Isatronia/Resource/RGBInfo.cpp
+    Isatronia/Resource/WICImageLoader.cpp
     Isatronia/Sprite/AseSpriteLoader.cpp
     Isatronia/Sprite/IfspriteSpriteLoader.cpp
     Isatronia/Sprite/Sprite.cpp
     Isatronia/Sprite/SpriteLoader.cpp
 
-    # Header files (.h) - 42 files
+    # Header files (.h) - 43 files
     Isatronia/Common/IsatroniaCommon.h
     Isatronia/Exceptions/Exception.h
     Isatronia/Exceptions/exceptions.h
@@ -74,6 +75,7 @@ add_library(IsatroniaFrame STATIC
     Isatronia/Resource/Resource.h
     Isatronia/Resource/ResourceFactory.h
     Isatronia/Resource/RGBInfo.h
+    Isatronia/Resource/WICImageLoader.h
     Isatronia/Sprite/AseSpriteLoader.h
     Isatronia/Sprite/IfspriteSpriteLoader.h
     Isatronia/Sprite/Sprite.h
@@ -144,4 +146,5 @@ target_link_libraries(IsatroniaFrame
     PRIVATE
         gdi32
         ole32
+        windowscodecs
 )
