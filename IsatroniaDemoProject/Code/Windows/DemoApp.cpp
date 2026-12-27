@@ -7,7 +7,6 @@
 #include "DemoApp.h"
 
 #include "Isatronia/Platform/DDApp.h"
-#include "Isatronia/Platform/D2DApp.h"
 #include "Isatronia/Platform/D3D12App.h"
 #include "Isatronia/Resource/Image.h"
 #include "Isatronia/Resource/ImageInfo.h"
@@ -73,5 +72,4 @@ void DemoApp<Backend>::draw(const Isatronia::Framework::Timer& timer)
 }
 
 template class DemoApp<Isatronia::Windows::DDApp>;
-template class DemoApp<Isatronia::Windows::D2DApp>;
 template class DemoApp<Isatronia::Windows::D3D12App>;

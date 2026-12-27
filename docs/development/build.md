@@ -6,7 +6,7 @@ Use CMake 4.2+ (`CMakeLists.txt` and `CMakePresets.json`) with the Visual Studio
 
 ## Presets and outputs
 
-Each configure preset writes its build tree under `out/<preset>/`, producing `lib/<Config>/IsatroniaFrame.lib`, `bin/<Config>/IsatroniaDemoProject.exe`, `bin/<Config>/IsatroniaFrameTests.exe`, `bin/<Config>/IsatroniaTimingTests.exe`, `bin/<Config>/IsatroniaBackendTests.exe`, and `bin/<Config>/IsatroniaD3D12Parity.exe`. `IsatroniaFrame` links `d3d12`, `dxgi`, and `d3dcompiler` alongside existing libraries.
+Each configure preset writes its build tree under `out/<preset>/`, producing `lib/<Config>/IsatroniaFrame.lib`, `bin/<Config>/IsatroniaDemoProject.exe`, `bin/<Config>/IsatroniaFrameTests.exe`, `bin/<Config>/IsatroniaTimingTests.exe`, and `bin/<Config>/IsatroniaBackendTests.exe`. `IsatroniaFrame` links `d3d12`, `dxgi`, and `d3dcompiler` alongside DirectDraw (`ddraw`, `dxguid`) and core Win32 libraries (`user32`, `gdi32`, `ole32`), and no longer links `d2d1`, `dwrite`, or `windowscodecs`.
 
 Three workflow presets cover each architecture: `*-debug` builds `Debug`, `*-release` builds `Release` (with whole-program optimization `/GL` and `/LTCG`, `/Gy`, `/Oi`, `/OPT:REF`, `/OPT:ICF`), and `*-test` reuses `Release` and runs `CTest`.
 
@@ -19,7 +19,7 @@ cmake --workflow --preset vs2026-x64-release
 cmake --workflow --preset vs2026-x64-test
 ```
 
-Substitute `vs2026-win32` presets for 32-bit builds. Check exit codes after each command. `CTest` runs the [console tests](../../test/AseLoaderTests.cpp) (`IsatroniaFrameTests`), `IsatroniaTimingTests`, `IsatroniaBackendTests`, `IsatroniaD3D12Parity`, plus three [demo](../subsystems/demo/architecture.md) `--smoke-test` runs (`--backend=d3d12`, `--backend=d2d`, and `--backend=ddraw`). Each test enforces `TIMEOUT 30`, and presets require discovered tests via `--no-tests=error` (`noTestsAction: "error"`). Add focused regression cases for changed behavior.
+Substitute `vs2026-win32` presets for 32-bit builds. Check exit codes after each command. `CTest` registers 5 tests: the [console tests](../../test/AseLoaderTests.cpp) (`IsatroniaFrameTests`), `IsatroniaTimingTests`, `IsatroniaBackendTests`, and two [demo](../subsystems/demo/architecture.md) `--smoke-test` runs (`IsatroniaDemoSmokeD3D12` with `--backend=d3d12` and `IsatroniaDemoSmokeDDraw` with `--backend=ddraw`). `IsatroniaBackendTests` enforces `TIMEOUT 60`, while the other 4 tests (`IsatroniaFrameTests`, `IsatroniaTimingTests`, `IsatroniaDemoSmokeD3D12`, `IsatroniaDemoSmokeDDraw`) enforce `TIMEOUT 30`. Presets require discovered tests via `--no-tests=error` (`noTestsAction: "error"`). Add focused regression cases for changed behavior.
 
 ## Manual check
 

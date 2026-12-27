@@ -21,7 +21,7 @@ namespace Isatronia::Windows::RenderingBackend
 	/// Find --backend=... or /backend=... on the command line.
 	Isatronia::Rendering::BackendType ParseCommandLine(const wchar_t* cmdLine);
 
-	/// Return true for backends implemented in this build (D3D12, D2D, DDraw).
+	/// Return true for backends implemented in this build.
 	bool IsBackendSupported(Isatronia::Rendering::BackendType _TYPE);
 
 	/// Build the candidate fallback chain for the requested backend.

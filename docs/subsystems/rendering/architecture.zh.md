@@ -16,7 +16,7 @@
 
 `RenderTypes.h` 定义 `FramePresentStatus`（`NotPresented`、`Succeeded`、`Failed`）和 `FrameTimingRecord`（`frameIndex`、`frameStartTime`、`presentCallStartTime`、`presentCallEndTime`、`status`、`errorCode`）。初始未呈现状态的 `frameIndex` 为 0，状态为 `FramePresentStatus::NotPresented`。`errorCode` 为 `__int32`（成功时为 `0`，失败时为 `HRESULT` 错误码）。这些时间戳使用 `Framework::Clock`（`steady_clock`）记录宿主软件 API 的调用时刻，而非物理显示扫描输出或光子发射时间。
 
-记录会在每次呈现尝试时递增 `frameIndex`，保持单帧内（`frameStartTime <= presentCallStartTime <= presentCallEndTime`）和连续帧之间（`prev.presentCallEndTime <= next.frameStartTime`）的时间戳单调不减，并区分成功与失败的呈现。`D3D12App` 在 `present()` 期间记录结果（涵盖设备不可用或已停止状态以及 `Present(1, 0)` 垂直同步调用结果）。`D2DApp` 在 `present()` 期间记录结果（涵盖 `EndDraw` 或渲染目标不可用/已停止状态）。`DDApp` 在表面不可用、未锁定或已停止时于 `present()` 期间立即记录失败，并在 `endFrame()` 期间最终确定 `Unlock`、`Flip` 或 `Blt` 的成功或失败结果。
+记录会在每次呈现尝试时递增 `frameIndex`，保持单帧内（`frameStartTime <= presentCallStartTime <= presentCallEndTime`）和连续帧之间（`prev.presentCallEndTime <= next.frameStartTime`）的时间戳单调不减，并区分成功与失败的呈现。`D3D12App` 在 `present()` 期间记录结果（涵盖设备不可用或已停止状态以及 `Present(1, 0)` 垂直同步调用结果）。`DDApp` 在表面不可用、未锁定或已停止时于 `present()` 期间立即记录失败，并在 `endFrame()` 期间最终确定 `Unlock`、`Flip` 或 `Blt` 的成功或失败结果。
 
 无论成功或失败，每次 `present()` 尝试都会消费或丢弃属于该帧的所有待处理 `RenderCommand2D` 命令和调试文本条目。`D3D12App::stopRendering()`、`DDApp::endFrame()` 与 `DDApp::stopRendering()`（以及 `D3D12App` 中失败或停止的呈现路径）同样会丢弃待处理命令和调试文本，因此失败帧或已停止帧绝不会将过期的 `ObserverPtr<Image>` 命令泄漏到后续帧。
 
@@ -26,4 +26,4 @@ Direct3D 12 2D 管线将职责拆分为 `D3D12Device`（`IsatroniaFrame/Isatroni
 
 ## 能力查询
 
-用 `supports` 查询可选能力。`D3D12App`（`IsatroniaFrame/Isatronia/Platform/D3D12App.h`）声明支持 `HardwareAcceleration`、`AlphaBlending`、`ShaderSupport` 和 `D3D12Support`，[D2DApp](../../../IsatroniaFrame/Isatronia/Platform/D2DApp.h) 声明支持硬件加速和透明度混合，[DDApp](../../../IsatroniaFrame/Isatronia/Platform/DDApp.h) 未声明任何可选能力。查询结果来自后端声明，不能用于判断硬件实测性能。运行时选择规则见 [Windows 平台](../platform/architecture.zh.md)。
+用 `supports` 查询可选能力。`D3D12App`（`IsatroniaFrame/Isatronia/Platform/D3D12App.h`）声明支持 `HardwareAcceleration`、`AlphaBlending`、`ShaderSupport` 和 `D3D12Support`，[DDApp](../../../IsatroniaFrame/Isatronia/Platform/DDApp.h) 未声明任何可选能力。查询结果来自后端声明，不能用于判断硬件实测性能。Direct2D 已退役；运行时选择与旧版 `d2d` 回退规则见 [Windows 平台](../platform/architecture.zh.md)。

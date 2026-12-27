@@ -16,9 +16,9 @@
 
 ## 后端选择
 
-[RenderingBackend.cpp](../../../IsatroniaFrame/Isatronia/Platform/RenderingBackend.cpp) 接受 `--backend=` 和 `/backend=`，参数值不区分大小写。显式指定 `d3d12`、`d2d` 和 `ddraw` 会分别解析为 Direct3D 12、Direct2D 和 DirectDraw。
+[RenderingBackend.cpp](../../../IsatroniaFrame/Isatronia/Platform/RenderingBackend.cpp) 接受 `--backend=` 和 `/backend=`，参数值不区分大小写。显式指定 `d3d12` 和 `ddraw` 会分别解析为 Direct3D 12 和 DirectDraw。Direct2D（`D2DApp`）已在 `NVIDIA GeForce RTX 2070` 完成硬件一致性验证（`G03`，提交 `b54c3a8`）后退役。
 
-`IsBackendSupported` 与 `BuildFallbackChain` 为非显式请求（`Auto`）以及当前不受支持或未知的请求（包括目前的 `OpenGL`）构成可扩展的回退链；目前这些请求均解析为 `DDraw`，为未来的 `D3D12 -> OpenGL -> DDraw` 回退链预留空间。当显式指定的受支持后端（`d3d12`、`d2d` 或 `ddraw`）初始化失败时，应用会明确报错失败，且不得静默回退到其他后端。
+`IsBackendSupported` 与 `BuildFallbackChain` 为非显式请求（`Auto`）、已退役请求（旧版 `--backend=d2d`）、不受支持的请求（`OpenGL`）以及未知请求构成可扩展的回退链；目前这些请求均回退到 `DDraw`，为未来的 `D3D12 -> OpenGL -> DDraw` 回退链预留空间。当显式指定的受支持后端（`d3d12` 或 `ddraw`）初始化失败时，应用会明确报错失败，且不得静默回退到其他后端。
 
 `D3D12App`（`IsatroniaFrame/Isatronia/Platform/D3D12App.h`）管理 Win32 窗口，并通过 `D3D12Device` 与渲染管线驱动交换链生命周期、垂直同步呈现、窗口尺寸调整与销毁。初始化失败时，`D3D12App::initialize()` 会清理已创建的局部资源并抛出 `std::runtime_error`，且不弹出模态对话框。
 

@@ -17,13 +17,12 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
-#include <type_traits>
 #include <vector>
 
 #include "../IsatroniaFrame/Isatronia/Framework/Timer.h"
 #include "../IsatroniaFrame/Isatronia/Physics/IFPhysics.h"
 #include "../IsatroniaFrame/Isatronia/Platform/App.h"
-#include "../IsatroniaFrame/Isatronia/Platform/D2DApp.h"
+#include "../IsatroniaFrame/Isatronia/Platform/D3D12App.h"
 #include "../IsatroniaFrame/Isatronia/Platform/DDApp.h"
 #include "../IsatroniaFrame/Isatronia/Platform/FramePacer.h"
 #include "../IsatroniaFrame/Isatronia/Rendering/IRenderingContext.h"
@@ -44,6 +43,7 @@ using Isatronia::Physics::PhysicsActor2DManager;
 using Isatronia::Physics::PhysicsActorType;
 using Isatronia::Rendering::FramePresentStatus;
 using Isatronia::Rendering::FrameTimingRecord;
+using Isatronia::Rendering::ReadbackImage;
 using Isatronia::Rendering::RenderCommand2D;
 using Isatronia::Rendering::ScaleMode;
 using Isatronia::Resource::Animation;
@@ -55,7 +55,7 @@ using Isatronia::Resource::RGBAInfo;
 using Isatronia::Sprite::AseSpriteLoader;
 using Isatronia::Sprite::SpriteLoadResult;
 using Isatronia::Windows::App;
-using Isatronia::Windows::D2DApp;
+using Isatronia::Windows::D3D12App;
 using Isatronia::Windows::DDApp;
 using Isatronia::Windows::FramePacer;
 
@@ -105,32 +105,30 @@ namespace
 		}
 	};
 
-	class CTestD2DApp : public D2DApp
+	class CTestD3D12App : public D3D12App
 	{
 	public:
-		explicit CTestD2DApp(HINSTANCE hInstance)
-			: D2DApp(hInstance)
+		explicit CTestD3D12App(HINSTANCE hInstance)
+			: D3D12App(hInstance)
 		{
+			mClientWidth = 160;
+			mClientHeight = 120;
 		}
 
-		void setStopFlagForTest(bool stopped)
+		void reinitializeForTest()
 		{
-			mStopFlag.store(stopped);
-		}
-
-		size_t pendingCommandCountForTest() const
-		{
-			return mRenderingTargets.size();
-		}
-
-		size_t pendingDebugTextCountForTest() const
-		{
-			return mDebugTexts.size();
-		}
-
-		bool hasCachedBitmapForTest(size_t imageId) const
-		{
-			return mBitmapCache.end() != mBitmapCache.find(imageId);
+			if (nullptr != mhMainWnd && IsWindow(mhMainWnd))
+			{
+				mDestroying = true;
+				DestroyWindow(mhMainWnd);
+				mhMainWnd = nullptr;
+				mDestroying = false;
+			}
+			else
+			{
+				mhMainWnd = nullptr;
+			}
+			initialize();
 		}
 
 	protected:
@@ -251,7 +249,13 @@ namespace
 		return std::fabs(_A - _B) <= _TOL;
 	}
 
-	size_t CreateSyntheticPixelImage(unsigned char red, __int32 width = 1, __int32 height = 1)
+	size_t CreateSyntheticRgbaImage(
+		unsigned char red,
+		unsigned char green,
+		unsigned char blue,
+		unsigned char alpha,
+		__int32 width = 1,
+		__int32 height = 1)
 	{
 		const size_t imageId = ImageManager::alloc();
 		ObserverPtr<Image> image = ImageManager::get(imageId);
@@ -265,11 +269,64 @@ namespace
 		pixels.reserve(pixelCount);
 		for (size_t pixelIndex = 0; pixelIndex < pixelCount; ++pixelIndex)
 		{
-			pixels.emplace_back(red, static_cast<unsigned char>(0), static_cast<unsigned char>(0), static_cast<unsigned char>(255));
+			pixels.emplace_back(red, green, blue, alpha);
 		}
 		image->setImage(&info, std::move(pixels));
 		image->setLoadState(true);
 		return imageId;
+	}
+
+	size_t CreateSyntheticPixelImage(unsigned char red, __int32 width = 1, __int32 height = 1)
+	{
+		return CreateSyntheticRgbaImage(red, 0, 0, 255, width, height);
+	}
+
+	bool ReadbackPixelEquals(
+		const ReadbackImage& img,
+		unsigned __int32 x,
+		unsigned __int32 y,
+		unsigned __int8 r,
+		unsigned __int8 g,
+		unsigned __int8 b,
+		unsigned __int8 a)
+	{
+		if (x >= img.width || y >= img.height)
+		{
+			return false;
+		}
+		const size_t offset = (static_cast<size_t>(y) * static_cast<size_t>(img.width) + static_cast<size_t>(x)) * 4u;
+		if (offset + 3u >= img.rgbaPixels.size())
+		{
+			return false;
+		}
+		return r == img.rgbaPixels[offset + 0]
+			&& g == img.rgbaPixels[offset + 1]
+			&& b == img.rgbaPixels[offset + 2]
+			&& a == img.rgbaPixels[offset + 3];
+	}
+
+	bool ReadbackRectAllBlack(
+		const ReadbackImage& img,
+		unsigned __int32 x0,
+		unsigned __int32 y0,
+		unsigned __int32 x1,
+		unsigned __int32 y1)
+	{
+		if (x0 >= x1 || y0 >= y1 || x1 > img.width || y1 > img.height)
+		{
+			return false;
+		}
+		for (unsigned __int32 y = y0; y < y1; ++y)
+		{
+			for (unsigned __int32 x = x0; x < x1; ++x)
+			{
+				if (!ReadbackPixelEquals(img, x, y, 0, 0, 0, 255))
+				{
+					return false;
+				}
+			}
+		}
+		return true;
 	}
 
 	template <typename TValue>
@@ -494,12 +551,6 @@ namespace
 		TEST_CHECK(0 == app.pendingCommandCountForTest(), "recover_b must consume Image B command");
 		TEST_CHECK(0 == app.pendingDebugTextCountForTest(), "recover_b must have zero pending debug texts");
 
-		if constexpr (std::is_same_v<TApp, CTestD2DApp>)
-		{
-			TEST_CHECK(false == app.hasCachedBitmapForTest(idA), "D2D must never cache discarded Image A");
-			TEST_CHECK(true == app.hasCachedBitmapForTest(idB), "D2D must cache rendered Image B");
-		}
-
 		// Null ObserverPtr<Image> guard (mIsValid == true with ptr == nullptr).
 		const ObserverPtr<Image> nullObserver = ObserverPtr<Image>(std::shared_ptr<Image>());
 		app.beginFrame();
@@ -511,6 +562,173 @@ namespace
 		TEST_CHECK(FramePresentStatus::Succeeded == nullGuardRec.status, "null_guard status should be Succeeded");
 		TEST_CHECK(0 == app.pendingCommandCountForTest(), "null_guard must drain null command");
 		TEST_CHECK(0 == app.pendingDebugTextCountForTest(), "null_guard must leave zero debug texts");
+		return true;
+	}
+
+	bool RunD3D12TimingSuite()
+	{
+		ImageManager::initialize();
+		CScopeExit imageCleanup([] ()
+		{
+			ImageManager::finalize();
+		});
+
+		CTestD3D12App app(GetModuleHandleW(nullptr));
+		CScopeExit stopCleanup([&app] ()
+		{
+			app.stopRendering();
+		});
+
+		// Initial state before any frame presentation attempt.
+		const FrameTimingRecord initRec = app.lastFrameTiming();
+		TEST_CHECK(0 == initRec.frameIndex, "D3D12 initial frameIndex should be 0");
+		TEST_CHECK(FramePresentStatus::NotPresented == initRec.status, "D3D12 initial status should be NotPresented");
+		TEST_CHECK(0 == initRec.errorCode, "D3D12 initial errorCode should be 0");
+
+		// Phase 1: pre-init failure must discard queued command and debug text.
+		const size_t preInitId = CreateSyntheticRgbaImage(0, 255, 0, 255, 16, 16);
+		ObserverPtr<Image> preInitImage = ImageManager::get(preInitId);
+		TEST_CHECK(preInitImage.isValid(), "D3D12 pre-init synthetic image should be valid");
+
+		app.beginFrame();
+		app.submit(RenderCommand2D{ preInitImage, RECT{ 10, 10, 26, 26 }, ScaleMode::Fixed });
+		app.drawDebugText(0, 0, L"pre-init stale");
+		app.present();
+		app.endFrame();
+		const FrameTimingRecord failRec = app.lastFrameTiming();
+		PrintTimingRecord("D3D12", "init_fail", failRec);
+		TEST_CHECK(1 == failRec.frameIndex, "D3D12 init_fail frameIndex should be 1");
+		TEST_CHECK(FramePresentStatus::Failed == failRec.status, "D3D12 init_fail status should be Failed");
+		TEST_CHECK(0 != failRec.errorCode, "D3D12 init_fail errorCode should be non-zero");
+		TEST_CHECK(failRec.frameStartTime <= failRec.presentCallStartTime, "D3D12 init_fail frameStartTime <= presentCallStartTime");
+		TEST_CHECK(failRec.presentCallStartTime <= failRec.presentCallEndTime, "D3D12 init_fail presentCallStartTime <= presentCallEndTime");
+		ImageManager::release(preInitId);
+
+		// Initialize live D3D12 window and rendering resources.
+		app.initialize();
+		TEST_CHECK(true == app.isInitialized(), "D3D12 app should be initialized");
+
+		// Phase 2: frame1 readback confirms pre-init green command and debug text were discarded.
+		app.requestNextFrameReadback();
+		app.beginFrame();
+		app.present();
+		app.endFrame();
+		const FrameTimingRecord rec1 = app.lastFrameTiming();
+		PrintTimingRecord("D3D12", "frame1", rec1);
+		TEST_CHECK(FramePresentStatus::Succeeded == rec1.status, "D3D12 frame1 status should be Succeeded");
+		TEST_CHECK(0 == rec1.errorCode, "D3D12 frame1 errorCode should be 0");
+		TEST_CHECK(2 == rec1.frameIndex, "D3D12 frame1 frameIndex should be 2");
+		TEST_CHECK(failRec.presentCallEndTime <= rec1.frameStartTime, "D3D12 frame1 should start after init_fail end");
+		TEST_CHECK(rec1.frameStartTime <= rec1.presentCallStartTime, "D3D12 frame1 frameStartTime <= presentCallStartTime");
+		TEST_CHECK(rec1.presentCallStartTime <= rec1.presentCallEndTime, "D3D12 frame1 presentCallStartTime <= presentCallEndTime");
+
+		ReadbackImage rbFrame1;
+		TEST_CHECK(true == app.takeLastReadback(rbFrame1), "D3D12 frame1 readback should succeed");
+		TEST_CHECK(160 == rbFrame1.width && 120 == rbFrame1.height, "D3D12 frame1 readback dimensions should be 160x120");
+		TEST_CHECK(true == ReadbackPixelEquals(rbFrame1, 12, 12, 0, 0, 0, 255), "D3D12 frame1 pixel (12,12) must remain opaque black");
+		TEST_CHECK(true == ReadbackRectAllBlack(rbFrame1, 0, 0, 64, 16), "D3D12 frame1 rect [0,64)x[0,16) must remain opaque black");
+
+		// Phase 3: frame2.
+		app.beginFrame();
+		app.present();
+		app.endFrame();
+		const FrameTimingRecord rec2 = app.lastFrameTiming();
+		PrintTimingRecord("D3D12", "frame2", rec2);
+		TEST_CHECK(FramePresentStatus::Succeeded == rec2.status, "D3D12 frame2 status should be Succeeded");
+		TEST_CHECK(0 == rec2.errorCode, "D3D12 frame2 errorCode should be 0");
+		TEST_CHECK(3 == rec2.frameIndex, "D3D12 frame2 frameIndex should be 3");
+		TEST_CHECK(rec1.presentCallEndTime <= rec2.frameStartTime, "D3D12 frame2 should start after frame1 end");
+		TEST_CHECK(rec2.frameStartTime <= rec2.presentCallStartTime, "D3D12 frame2 frameStartTime <= presentCallStartTime");
+		TEST_CHECK(rec2.presentCallStartTime <= rec2.presentCallEndTime, "D3D12 frame2 presentCallStartTime <= presentCallEndTime");
+
+#ifdef _DEBUG
+		TEST_CHECK(
+			app.hasInfoQueue() && app.debugLayerErrorCount().has_value() && 0 == *app.debugLayerErrorCount(),
+			"D3D12 debug layer must report zero errors before stopRendering()");
+#endif
+
+		// Phase 4: stopped_fail via public stopRendering().
+		app.stopRendering();
+		app.beginFrame();
+		app.present();
+		app.endFrame();
+		const FrameTimingRecord stopRec = app.lastFrameTiming();
+		PrintTimingRecord("D3D12", "stopped_fail", stopRec);
+		TEST_CHECK(4 == stopRec.frameIndex, "D3D12 stopped_fail frameIndex should be 4");
+		TEST_CHECK(FramePresentStatus::Failed == stopRec.status, "D3D12 stopped_fail status should be Failed");
+		TEST_CHECK(0 != stopRec.errorCode, "D3D12 stopped_fail errorCode should be non-zero");
+		TEST_CHECK(rec2.presentCallEndTime <= stopRec.frameStartTime, "D3D12 stopped_fail should start after frame2 end");
+		TEST_CHECK(stopRec.frameStartTime <= stopRec.presentCallStartTime, "D3D12 stopped_fail frameStartTime <= presentCallStartTime");
+		TEST_CHECK(stopRec.presentCallStartTime <= stopRec.presentCallEndTime, "D3D12 stopped_fail presentCallStartTime <= presentCallEndTime");
+
+		// Phase 5: discard_a_fail while stopped; release Image A before reinitializing.
+		const size_t idA = CreateSyntheticRgbaImage(255, 0, 0, 255, 16, 16);
+		const size_t idB = CreateSyntheticRgbaImage(0, 0, 255, 255, 16, 16);
+		TEST_CHECK(idA != idB, "D3D12 synthetic Image A and Image B must have distinct IDs");
+		ObserverPtr<Image> imageA = ImageManager::get(idA);
+		ObserverPtr<Image> imageB = ImageManager::get(idB);
+		TEST_CHECK(imageA.isValid() && imageB.isValid(), "D3D12 Image A and Image B should be valid");
+
+		app.beginFrame();
+		app.submit(RenderCommand2D{ imageA, RECT{ 10, 10, 26, 26 }, ScaleMode::Fixed });
+		app.drawDebugText(0, 0, L"stale-a");
+		app.present();
+		app.endFrame();
+		const FrameTimingRecord discardRec = app.lastFrameTiming();
+		PrintTimingRecord("D3D12", "discard_a_fail", discardRec);
+		TEST_CHECK(5 == discardRec.frameIndex, "D3D12 discard_a_fail frameIndex should be 5");
+		TEST_CHECK(FramePresentStatus::Failed == discardRec.status, "D3D12 discard_a_fail status should be Failed");
+		TEST_CHECK(0 != discardRec.errorCode, "D3D12 discard_a_fail errorCode should be non-zero");
+		TEST_CHECK(stopRec.presentCallEndTime <= discardRec.frameStartTime, "D3D12 discard_a_fail should start after stopped_fail end");
+		TEST_CHECK(discardRec.frameStartTime <= discardRec.presentCallStartTime, "D3D12 discard_a_fail frameStartTime <= presentCallStartTime");
+		TEST_CHECK(discardRec.presentCallStartTime <= discardRec.presentCallEndTime, "D3D12 discard_a_fail presentCallStartTime <= presentCallEndTime");
+		ImageManager::release(idA);
+
+		// Phase 6: recover_b after reinitializeForTest() verifies A discarded and B rendered.
+		app.reinitializeForTest();
+		TEST_CHECK(true == app.isInitialized(), "D3D12 app should be initialized after reinitializeForTest()");
+
+		app.requestNextFrameReadback();
+		app.beginFrame();
+		app.submit(RenderCommand2D{ imageB, RECT{ 40, 40, 56, 56 }, ScaleMode::Fixed });
+		app.present();
+		app.endFrame();
+		const FrameTimingRecord recoverRec = app.lastFrameTiming();
+		PrintTimingRecord("D3D12", "recover_b", recoverRec);
+		TEST_CHECK(6 == recoverRec.frameIndex, "D3D12 recover_b frameIndex should be 6");
+		TEST_CHECK(FramePresentStatus::Succeeded == recoverRec.status, "D3D12 recover_b status should be Succeeded");
+		TEST_CHECK(0 == recoverRec.errorCode, "D3D12 recover_b errorCode should be 0");
+		TEST_CHECK(discardRec.presentCallEndTime <= recoverRec.frameStartTime, "D3D12 recover_b should start after discard_a_fail end");
+		TEST_CHECK(recoverRec.frameStartTime <= recoverRec.presentCallStartTime, "D3D12 recover_b frameStartTime <= presentCallStartTime");
+		TEST_CHECK(recoverRec.presentCallStartTime <= recoverRec.presentCallEndTime, "D3D12 recover_b presentCallStartTime <= presentCallEndTime");
+
+		ReadbackImage rbRecover;
+		TEST_CHECK(true == app.takeLastReadback(rbRecover), "D3D12 recover_b readback should succeed");
+		TEST_CHECK(160 == rbRecover.width && 120 == rbRecover.height, "D3D12 recover_b readback dimensions should be 160x120");
+		TEST_CHECK(true == ReadbackPixelEquals(rbRecover, 12, 12, 0, 0, 0, 255), "D3D12 recover_b discarded A pixel (12,12) must be opaque black");
+		TEST_CHECK(true == ReadbackRectAllBlack(rbRecover, 0, 0, 64, 16), "D3D12 recover_b rect [0,64)x[0,16) must remain opaque black");
+		TEST_CHECK(true == ReadbackPixelEquals(rbRecover, 42, 42, 0, 0, 255, 255), "D3D12 recover_b rendered B pixel (42,42) must be opaque blue");
+
+		// Phase 7: null ObserverPtr<Image> guard.
+		const ObserverPtr<Image> nullObserver = ObserverPtr<Image>(std::shared_ptr<Image>());
+		app.beginFrame();
+		app.submit(RenderCommand2D{ nullObserver, RECT{ 0, 0, 4, 4 }, ScaleMode::Fixed });
+		app.present();
+		app.endFrame();
+		const FrameTimingRecord nullGuardRec = app.lastFrameTiming();
+		PrintTimingRecord("D3D12", "null_guard", nullGuardRec);
+		TEST_CHECK(7 == nullGuardRec.frameIndex, "D3D12 null_guard frameIndex should be 7");
+		TEST_CHECK(FramePresentStatus::Succeeded == nullGuardRec.status, "D3D12 null_guard status should be Succeeded");
+		TEST_CHECK(0 == nullGuardRec.errorCode, "D3D12 null_guard errorCode should be 0");
+		TEST_CHECK(recoverRec.presentCallEndTime <= nullGuardRec.frameStartTime, "D3D12 null_guard should start after recover_b end");
+		TEST_CHECK(nullGuardRec.frameStartTime <= nullGuardRec.presentCallStartTime, "D3D12 null_guard frameStartTime <= presentCallStartTime");
+		TEST_CHECK(nullGuardRec.presentCallStartTime <= nullGuardRec.presentCallEndTime, "D3D12 null_guard presentCallStartTime <= presentCallEndTime");
+
+#ifdef _DEBUG
+		TEST_CHECK(
+			app.hasInfoQueue() && app.debugLayerErrorCount().has_value() && 0 == *app.debugLayerErrorCount(),
+			"D3D12 debug layer must report zero errors after recover_b and null_guard");
+#endif
 		return true;
 	}
 }
@@ -1176,7 +1394,7 @@ bool TestAseSpriteLoaderDurations()
 
 bool TestBackendFrameTiming()
 {
-	if ( !RunBackendTimingSuite<CTestD2DApp>("D2D") )
+	if ( !RunD3D12TimingSuite() )
 	{
 		return false;
 	}
