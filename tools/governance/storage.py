@@ -1,6 +1,7 @@
 """Local release-cycle state shared by all worktrees. Mutations require lock()."""
 from contextlib import contextmanager
 import os
+import hashlib
 from pathlib import Path
 import re
 import subprocess
@@ -70,6 +71,19 @@ def save_cycle(data):
     _write(_directory() / "cycle.yaml", yaml.safe_dump(data).encode())
 
 
+def register(key):
+    data = cycle()
+    data["records"].append(key)
+    save_cycle(data)
+
+
+def retire(key):
+    data = cycle()
+    if key in data["records"]:
+        data["records"].remove(key)
+        save_cycle(data)
+
+
 def cycle():
     path = _safe(_directory() / "cycle.yaml")
     data = yaml.safe_load(path.read_bytes())
@@ -80,6 +94,8 @@ def cycle():
     if any(not re.fullmatch("G" + NUMBER, str(k)) or not re.fullmatch("[A-Z]", str(v))
            for k, v in data["suffix"].items()):
         raise ValueError("Invalid correction counters")
+    if "records" not in data:
+        data["records"] = sorted(folder.name for folder in root().iterdir())
     return data
 
 
@@ -151,6 +167,7 @@ def _initialize():
             if _safe(path).exists() and path.read_bytes() != raw:
                 raise ValueError(f"Conflicting migration: {path}")
             _write(path, raw)
+    data["records"] = sorted(sources)
     save_cycle(data)
 
 
@@ -202,11 +219,22 @@ def allocate(key):
     return expected
 
 
+def inventory():
+    files = {}
+    for path in root().rglob("*"):
+        if _safe(path).is_file():
+            files[path.relative_to(root()).as_posix()] = hashlib.sha256(path.read_bytes()).hexdigest()
+    return files
+
+
 def reset(tag):
     """After the release transaction only. The journal survives interrupted cleanup."""
     data = cycle()
     if data.get("release", {}).get("tag") != tag:
         raise ValueError("Missing release journal")
+    saved = data["release"]["files"]
+    if any(saved.get(name) != digest for name, digest in inventory().items()):
+        raise ValueError("Records changed during release, inspect before recovery")
     for folder in root().iterdir():
         _safe(folder)
         children = _safe(folder / "tasks")
@@ -217,4 +245,4 @@ def reset(tag):
             children.rmdir()
         _safe(folder / "current.md").unlink(missing_ok=True)
         folder.rmdir()
-    save_cycle(dict(schema=1, tag=tag, last=0, suffix={}))
+    save_cycle(dict(schema=1, tag=tag, last=0, suffix={}, records=[]))
