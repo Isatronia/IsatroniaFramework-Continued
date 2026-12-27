@@ -2,19 +2,30 @@
 
 English | [中文](tasks.zh.md)
 
-Run [governance](tools.md) task from the repository root. L0 needs no record. Under the Git common directory, governance/work/G01/current.md holds the L1 goal. L2 adds tasks/T01.md per child. All worktrees share these paths. Read YAML state, ownership, revision, evidence and history before editing prose. Keep records short and paths stable. Stop concurrent writers before editing. Check legacy .agents/work records during migration. Only existing proposals may transition from PROPOSED after approval.
+Run [governance](tools.md) task from the repository root. L0 needs no record. Under the Git common directory, governance/work/G01/current.md holds the L1 goal. L2 adds tasks/T01.md per child. All worktrees share these paths. Read YAML state, ownership, revision, evidence and history before editing prose. Keep records short and paths stable. Stop concurrent writers before editing. Check legacy .agents/work records during migration.
 
 ## Create and assign
 
-Clarify requirements before allocating a Goal. Discussion questions are provisional. After user approval create an APPROVED goal on its branch with the dev baseline. Number main goals upwards from G01 within the [release cycle](workflow.md). Never reuse an allocated number in that cycle. Task T01, Question Q01 and Acceptance Criterion AC01 each start afresh per goal. Use stable uppercase prefixes and positive decimal numbers padded to at least two digits without extra zeros or separators. Qualify references like G01/T01. Put specific constraints in optional Constraints, link standing rules and keep durable decisions in Agent Notes.
+Clarify requirements before allocating a Goal. Discussion questions are provisional. A formal proposal reserves its number immediately in PROPOSED. Number main goals upwards from G01 within the [release cycle](workflow.md). Never reuse an allocated number in that cycle. Task T01, Question Q01 and Acceptance Criterion AC01 each start afresh per goal. Use stable uppercase prefixes and positive decimal numbers padded to at least two digits without extra zeros or separators. Qualify references like G01/T01. Put specific constraints in optional Constraints, link standing rules and keep durable decisions in Agent Notes.
 
 ```text
-create AUTO --approved --level L2 --title "Sprite loading" --criteria "AC01 reject malformed input"
-add G01 T01 --title "Check bounds" --owner parser --writes src/parser.cpp --criteria AC01
+propose AUTO --level L2 --title "Sprite loading" --criteria "AC01 reject malformed input"
+add G01 T01 --title "Check bounds" --criteria AC01
+revise G01 --criteria "AC01 reject invalid bounds" --reason "Clarify input"
 status G01
 ```
 
-The coordinator assigns exact paths including both ends of renames, using --writes at creation for L1. Use --depends T01 for prerequisites. One active writer per path per worktree. Overlap elsewhere warns. Stop an owner before reassignment. Only the owner advances a child via --actor. Identities and approvals are declarations. Updates serialize and optional --revision rejects stale writes.
+Propose from any worktree. Add only unassigned children. Give a reason when revising the title or criteria and preserve IDs. Proposals reserve no branch or files and cannot enter implementation. Cancel with transition G01 CANCELLED --reason withdrawn. Open proposals block release.
+
+After explicit user approval, create and switch to a clean topic at the current dev tip, then bind it as below. Supply --writes at approval for L1. For an already approved plan without an ID use create AUTO --approved directly. Legacy branch-bound proposals retain their transition path.
+
+```text
+transition G01 APPROVED --approved
+assign G01 T01 --owner parser --writes src/parser.cpp
+status G01
+```
+
+The coordinator assigns exact paths including both ends of renames, using --writes at direct creation for L1. Use --depends T01 for prerequisites. One active writer per path per worktree. Overlap elsewhere warns. Stop an owner before reassignment. Only the owner advances a child via --actor. Identities and approvals are declarations. Updates serialize and optional --revision rejects stale writes.
 
 ## Advance
 
