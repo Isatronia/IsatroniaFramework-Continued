@@ -69,15 +69,26 @@ function(isatronia_register_gtest_target)
         set(ARG_WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
     endif()
 
-    set(_escaped_labels "${ARG_MODULE}\\;${ARG_LEVEL}")
+    set(_test_list_var "_isatronia_tests_${ARG_TARGET}")
     gtest_discover_tests(${ARG_TARGET}
         WORKING_DIRECTORY "${ARG_WORKING_DIRECTORY}"
         TEST_PREFIX "${ARG_MODULE}."
+        TEST_LIST "${_test_list_var}"
         PROPERTIES
-            LABELS "${_escaped_labels}"
             TIMEOUT ${ARG_TIMEOUT}
             ${ARG_PROPERTIES}
     )
+
+    # Apply separate module and level labels after gtest_discover_tests includes
+    # its generated test list (CMake's GoogleTest.cmake bracket-quotes LABELS,
+    # collapsing ';' into a single label string).
+    set(_labels_file "${CMAKE_CURRENT_BINARY_DIR}/${ARG_TARGET}_labels.cmake")
+    file(WRITE "${_labels_file}"
+        "if(DEFINED ${_test_list_var})\n"
+        "    set_tests_properties(\${${_test_list_var}} PROPERTIES LABELS \"${ARG_MODULE};${ARG_LEVEL}\" TIMEOUT ${ARG_TIMEOUT})\n"
+        "endif()\n"
+    )
+    set_property(DIRECTORY APPEND PROPERTY TEST_INCLUDE_FILES "${_labels_file}")
 
     _isatronia_attributes_to_json(_attrs_json "${ARG_ATTRIBUTES}")
     _isatronia_json_escape(_esc_target "${ARG_TARGET}")
@@ -147,71 +158,3 @@ function(isatronia_write_test_manifest)
         CONTENT "${_content}"
     )
 endfunction()
-
-# Legacy registrations retained during T02; replaced by GoogleTest targets in T03.
-set(_isatronia_required_test_assets
-    "${CMAKE_SOURCE_DIR}/rcs/chara/chara.ase"
-    "${CMAKE_SOURCE_DIR}/rcs/sprites/charaSprite.ifsprite"
-)
-
-set(_isatronia_missing_test_assets "")
-foreach(_asset_path IN LISTS _isatronia_required_test_assets)
-    if(NOT EXISTS "${_asset_path}")
-        list(APPEND _isatronia_missing_test_assets "${_asset_path}")
-    endif()
-endforeach()
-
-if(_isatronia_missing_test_assets)
-    string(JOIN "\n  - " _isatronia_missing_list ${_isatronia_missing_test_assets})
-    message(WARNING
-        "Missing test assets (/rcs/ is ignored by Git and must be provisioned locally). "
-        "IsatroniaFrameTests will still be registered and will fail at runtime until these files are present:\n"
-        "  - ${_isatronia_missing_list}"
-    )
-    unset(_isatronia_missing_list)
-endif()
-
-unset(_isatronia_missing_test_assets)
-unset(_isatronia_required_test_assets)
-
-add_test(
-    NAME IsatroniaFrameTests
-    COMMAND IsatroniaFrameTests
-    WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
-)
-set_tests_properties(IsatroniaFrameTests PROPERTIES TIMEOUT 30)
-
-add_test(
-    NAME IsatroniaDemoSmokeDDraw
-    COMMAND IsatroniaDemoProject --smoke-test --backend=ddraw
-    WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/IsatroniaDemoProject"
-)
-set_tests_properties(IsatroniaDemoSmokeDDraw PROPERTIES TIMEOUT 30)
-
-add_test(
-    NAME IsatroniaTimingTests
-    COMMAND IsatroniaTimingTests
-    WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
-)
-set_tests_properties(IsatroniaTimingTests PROPERTIES TIMEOUT 30)
-
-add_test(
-    NAME IsatroniaDemoSmokeD3D12
-    COMMAND IsatroniaDemoProject --smoke-test --backend=d3d12
-    WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/IsatroniaDemoProject"
-)
-set_tests_properties(IsatroniaDemoSmokeD3D12 PROPERTIES TIMEOUT 30)
-
-add_test(
-    NAME IsatroniaBackendTests
-    COMMAND IsatroniaBackendTests
-    WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
-)
-set_tests_properties(IsatroniaBackendTests PROPERTIES TIMEOUT 60)
-
-add_test(
-    NAME IsatroniaWicTests
-    COMMAND IsatroniaWicTests
-    WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
-)
-set_tests_properties(IsatroniaWicTests PROPERTIES TIMEOUT 30)
