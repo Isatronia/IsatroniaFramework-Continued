@@ -12,6 +12,7 @@
 #include <queue>
 #include <functional>
 
+#include "FramePacer.h"
 #include "../Framework/Timer.h"
 #include "../Resource/Image.h"
 #include "../Exceptions/Exception.h"
@@ -50,8 +51,9 @@ namespace Isatronia::Windows {
 		__int32 mClientWidth;
 		__int32 mClientHeight;
 		__int32 mClientBPP;
-		__int32 mFrameGap;
+		FramePacer mFramePacer;
 		bool mSmokeTest;
+		bool mDestroying;
 
 		//------------------------------------------------------------------------------
 		// Abstract rendering context (set by subclass in initialize)
@@ -74,6 +76,9 @@ namespace Isatronia::Windows {
 		HWND				getMainWnd();
 		float				getAspectRatio();
 		void				setSmokeTest(bool enabled);
+		void				setFrameRate(unsigned __int32 framerate);
+		unsigned __int32	getFrameRate() const;
+		const FramePacer&	getFramePacer() const;
 
 		__int32 run();
 
@@ -82,8 +87,7 @@ namespace Isatronia::Windows {
 
 	protected:
 
-		void setFrameRate(__int32 framerate);
-		__int32 getFrameRate();
+		void setPaused(bool paused);
 
 		virtual bool initMainWindow();
 		bool createCommandObjects();

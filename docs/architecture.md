@@ -7,6 +7,7 @@ This Windows 2D engine builds `IsatroniaFrame` as a static library separately fr
 ## Development
 
 - [Build and verify](development/build.md)
+- [Testing contract](development/testing.md)
 - [Documentation rules](guidelines/documentation.md)
 - [Change review and commits](development/workflow.md)
 - [Governance CLI](development/tools.md)

@@ -26,6 +26,7 @@ namespace Isatronia::Physics
 		void initialize();
 
 		void PhysicsTick();
+		void PhysicsTick(Framework::TimePoint now);
 
 		void setBroadPhaseDetector(PhysicsActorType, std::unique_ptr<Detectors::IBroadPhaseDetector2D>);
 		void registActor(Framework::ObserverPtr<PhysicsActor2D>);
@@ -39,6 +40,9 @@ namespace Isatronia::Physics
 		inline void setWorldSize(const RECT _R) { mWorldSize.setBounds(_R); }
 		inline const IFAABB2D& getWorldSize() { return mWorldSize; };
 		inline void signTimer() { mTimer.sign(); return; };
+		inline void signTimer(Framework::TimePoint now) { mTimer.sign(now); return; };
+		inline void resetTimer() { mTimer.reset(); return; };
+		inline void resetTimer(Framework::TimePoint now) { mTimer.reset(now); return; };
 	private:
 		inline Framework::ObserverPtr<PhysicsActor2D> getActorObsp(size_t id) { return PA2DManager::get(id); };
 

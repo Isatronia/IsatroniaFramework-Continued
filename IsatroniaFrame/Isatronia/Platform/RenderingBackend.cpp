@@ -64,18 +64,37 @@ namespace Isatronia::Windows::RenderingBackend
 		return ParseBackendType(std::wstring(line.substr(start, length)));
 	}
 
-	Isatronia::Rendering::BackendType ResolveBackend(Isatronia::Rendering::BackendType requested)
+	bool IsBackendSupported(Isatronia::Rendering::BackendType _TYPE)
 	{
-		switch (requested)
+		switch (_TYPE)
 		{
-		case Isatronia::Rendering::BackendType::D2D:
-			return Isatronia::Rendering::BackendType::D2D;
 		case Isatronia::Rendering::BackendType::D3D12:
+		case Isatronia::Rendering::BackendType::DDraw:
+			return true;
+		case Isatronia::Rendering::BackendType::D2D:
 		case Isatronia::Rendering::BackendType::OpenGL:
 		case Isatronia::Rendering::BackendType::Auto:
 		default:
-			return Isatronia::Rendering::BackendType::DDraw;
+			return false;
 		}
+	}
+
+	std::vector<Isatronia::Rendering::BackendType> BuildFallbackChain(
+		Isatronia::Rendering::BackendType _REQUESTED)
+	{
+		if (IsBackendSupported(_REQUESTED))
+		{
+			return { _REQUESTED };
+		}
+
+		// Legacy d2d, Auto, OpenGL, and unknown backends fall back to DDraw.
+		// Future expansion: expand fallback chain to D3D12 -> OpenGL -> DDraw.
+		return { Isatronia::Rendering::BackendType::DDraw };
+	}
+
+	Isatronia::Rendering::BackendType ResolveBackend(Isatronia::Rendering::BackendType _REQUESTED)
+	{
+		return BuildFallbackChain(_REQUESTED).front();
 	}
 
 	const wchar_t* BackendName(Isatronia::Rendering::BackendType type)

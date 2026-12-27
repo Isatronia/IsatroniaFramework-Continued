@@ -5,6 +5,8 @@
 // Licensed under the MIT License.
 //--------------------------------------------------------------------------------------
 #pragma once
+#include <chrono>
+#include <stdexcept>
 #include <vector>
 
 #include "Image.h"
@@ -22,29 +24,32 @@ namespace Isatronia::Resource
 		Animation(Animation&&) noexcept;
 		~Animation();
 
-	public:
 		const std::vector<size_t>& getClip();
 		void setClip(std::vector<size_t>&& clip);
-		float getFrameRate();
+		float getFrameRate() const;
 		void setFrameRate(unsigned __int32 frameRate);
-
+		Framework::Duration getFrameDuration() const;
+		void setFrameDuration(Framework::Duration frameDuration);
+		void resetPlayback();
+		void resetPlayback(Framework::TimePoint now);
 
 		Isatronia::Framework::ObserverPtr<Image> getCurrentImage();
+		Isatronia::Framework::ObserverPtr<Image> getCurrentImage(Framework::TimePoint now);
 		Isatronia::Framework::ObserverPtr<Image> getImageByIndex(const size_t index);
 
-		
-		virtual void initialize()override;
-		virtual void finalize()override;
+		virtual void initialize() override;
+		virtual void finalize() override;
 
 	protected:
 		void deleteClip();
 
 	private:
-		Framework::Timer mTimer;
-		unsigned __int32 mFrameGap;
+		Framework::Timer _mTimer;
+		Framework::Duration _mFrameDuration;
+		Framework::Duration _mAccumulated;
 		// 存放Image的id
-		std::vector<size_t> mAnimClip;
-		unsigned __int32 mIndex;
+		std::vector<size_t> _mAnimClip;
+		unsigned __int32 _mIndex;
 	};
 
 	

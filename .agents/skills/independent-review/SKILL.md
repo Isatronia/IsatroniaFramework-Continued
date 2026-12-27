@@ -13,7 +13,7 @@ git diff --check dev HEAD
 git diff dev HEAD
 ```
 
-Inspect relevant untracked files separately. Trace each acceptance case through the implementation. Reproduce risky failures and confirm the recorded tests exercise the changed path. Check [C++ style](../cpp-style-instruction/SKILL.md) or [document pairs](../doc-review/SKILL.md) as applicable.
+Inspect relevant untracked files separately. For a goal group compare each correction with its own starting commit and review the combined change from dev for regressions. Trace each acceptance case through the implementation. Reproduce risky failures and confirm the recorded tests exercise the changed path. Check [C++ style](../cpp-style-instruction/SKILL.md) or [document pairs](../doc-review/SKILL.md) as applicable.
 
 ## Slop check
 

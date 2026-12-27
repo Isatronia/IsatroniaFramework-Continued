@@ -1,5 +1,5 @@
 add_library(IsatroniaFrame STATIC
-    # Source files (.cpp) - 30 files
+    # Source files (.cpp) - 35 files
     Isatronia/Exceptions/Exception.cpp
     Isatronia/Exceptions/ImageException.cpp
     Isatronia/Exceptions/RuntimeException.cpp
@@ -16,9 +16,13 @@ add_library(IsatroniaFrame STATIC
     Isatronia/Physics/QuadTree.cpp
     Isatronia/Physics/RigidBody.cpp
     Isatronia/Platform/App.cpp
-    Isatronia/Platform/D2DApp.cpp
+    Isatronia/Platform/D3D12App.cpp
     Isatronia/Platform/DDApp.cpp
+    Isatronia/Platform/FramePacer.cpp
     Isatronia/Platform/RenderingBackend.cpp
+    Isatronia/Rendering/D3D12Device.cpp
+    Isatronia/Rendering/D3D12Frame.cpp
+    Isatronia/Rendering/D3D12Renderer.cpp
     Isatronia/Resource/Animation.cpp
     Isatronia/Resource/AseLoader.cpp
     Isatronia/Resource/Bitmap.cpp
@@ -26,12 +30,13 @@ add_library(IsatroniaFrame STATIC
     Isatronia/Resource/ImageInfo.cpp
     Isatronia/Resource/Resource.cpp
     Isatronia/Resource/RGBInfo.cpp
+    Isatronia/Resource/WICImageLoader.cpp
     Isatronia/Sprite/AseSpriteLoader.cpp
     Isatronia/Sprite/IfspriteSpriteLoader.cpp
     Isatronia/Sprite/Sprite.cpp
     Isatronia/Sprite/SpriteLoader.cpp
 
-    # Header files (.h) - 38 files
+    # Header files (.h) - 43 files
     Isatronia/Common/IsatroniaCommon.h
     Isatronia/Exceptions/Exception.h
     Isatronia/Exceptions/exceptions.h
@@ -53,9 +58,13 @@ add_library(IsatroniaFrame STATIC
     Isatronia/Physics/QuadTree.h
     Isatronia/Physics/RigidBody.h
     Isatronia/Platform/App.h
-    Isatronia/Platform/D2DApp.h
+    Isatronia/Platform/D3D12App.h
     Isatronia/Platform/DDApp.h
+    Isatronia/Platform/FramePacer.h
     Isatronia/Platform/RenderingBackend.h
+    Isatronia/Rendering/D3D12Device.h
+    Isatronia/Rendering/D3D12Frame.h
+    Isatronia/Rendering/D3D12Renderer.h
     Isatronia/Rendering/IRenderingContext.h
     Isatronia/Rendering/RenderTypes.h
     Isatronia/Resource/Animation.h
@@ -66,6 +75,7 @@ add_library(IsatroniaFrame STATIC
     Isatronia/Resource/Resource.h
     Isatronia/Resource/ResourceFactory.h
     Isatronia/Resource/RGBInfo.h
+    Isatronia/Resource/WICImageLoader.h
     Isatronia/Sprite/AseSpriteLoader.h
     Isatronia/Sprite/IfspriteSpriteLoader.h
     Isatronia/Sprite/Sprite.h
@@ -83,29 +93,58 @@ target_compile_options(IsatroniaFrame
         $<$<CXX_COMPILER_ID:MSVC>:/W3 /sdl>
 )
 
-target_include_directories(IsatroniaFrame PUBLIC
-    "${CMAKE_CURRENT_SOURCE_DIR}"
-    "${CMAKE_CURRENT_SOURCE_DIR}/Isatronia"
-    "${CMAKE_CURRENT_SOURCE_DIR}/Isatronia/Common"
-    "${CMAKE_CURRENT_SOURCE_DIR}/Isatronia/Exceptions"
-    "${CMAKE_CURRENT_SOURCE_DIR}/Isatronia/Framework"
-    "${CMAKE_CURRENT_SOURCE_DIR}/Isatronia/I18n"
-    "${CMAKE_CURRENT_SOURCE_DIR}/Isatronia/Physics"
-    "${CMAKE_CURRENT_SOURCE_DIR}/Isatronia/Platform"
-    "${CMAKE_CURRENT_SOURCE_DIR}/Isatronia/Rendering"
-    "${CMAKE_CURRENT_SOURCE_DIR}/Isatronia/Resource"
-    "${CMAKE_CURRENT_SOURCE_DIR}/Isatronia/Sprite"
+set(_isatronia_sprite_hlsl "${CMAKE_CURRENT_SOURCE_DIR}/Isatronia/Rendering/Sprite.hlsl")
+set(_isatronia_generated_dir "${CMAKE_CURRENT_BINARY_DIR}/generated")
+set(_isatronia_sprite_shader_header "${_isatronia_generated_dir}/SpriteShaderSource.h")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_isatronia_sprite_hlsl}")
+file(READ "${_isatronia_sprite_hlsl}" _isatronia_sprite_hlsl_source)
+string(FIND "${_isatronia_sprite_hlsl_source}" ")ISATRONIA_HLSL\"" _isatronia_delim_pos)
+if(NOT _isatronia_delim_pos EQUAL -1)
+    message(FATAL_ERROR "Sprite.hlsl contains raw-string delimiter ')ISATRONIA_HLSL\"'.")
+endif()
+set(_isatronia_sprite_shader_tmp "${_isatronia_sprite_shader_header}.tmp")
+file(MAKE_DIRECTORY "${_isatronia_generated_dir}")
+file(WRITE "${_isatronia_sprite_shader_tmp}"
+"// Auto-generated from Isatronia/Rendering/Sprite.hlsl. Do not edit.
+#pragma once
+
+namespace Isatronia::Rendering::Shaders
+{
+    inline constexpr const char kSpriteHlslSource[] = R\"ISATRONIA_HLSL(
+${_isatronia_sprite_hlsl_source}
+)ISATRONIA_HLSL\";
+}
+")
+configure_file("${_isatronia_sprite_shader_tmp}" "${_isatronia_sprite_shader_header}" COPYONLY)
+file(REMOVE "${_isatronia_sprite_shader_tmp}")
+
+target_include_directories(IsatroniaFrame
+    PUBLIC
+        "${CMAKE_CURRENT_SOURCE_DIR}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/Isatronia"
+        "${CMAKE_CURRENT_SOURCE_DIR}/Isatronia/Common"
+        "${CMAKE_CURRENT_SOURCE_DIR}/Isatronia/Exceptions"
+        "${CMAKE_CURRENT_SOURCE_DIR}/Isatronia/Framework"
+        "${CMAKE_CURRENT_SOURCE_DIR}/Isatronia/I18n"
+        "${CMAKE_CURRENT_SOURCE_DIR}/Isatronia/Physics"
+        "${CMAKE_CURRENT_SOURCE_DIR}/Isatronia/Platform"
+        "${CMAKE_CURRENT_SOURCE_DIR}/Isatronia/Rendering"
+        "${CMAKE_CURRENT_SOURCE_DIR}/Isatronia/Resource"
+        "${CMAKE_CURRENT_SOURCE_DIR}/Isatronia/Sprite"
+    PRIVATE
+        "${CMAKE_CURRENT_BINARY_DIR}/generated"
 )
 
 target_link_libraries(IsatroniaFrame
     PUBLIC
         user32
-        d2d1
-        dwrite
-        windowscodecs
         ddraw
         dxguid
+        d3d12
+        dxgi
+        d3dcompiler
     PRIVATE
         gdi32
         ole32
+        windowscodecs
 )

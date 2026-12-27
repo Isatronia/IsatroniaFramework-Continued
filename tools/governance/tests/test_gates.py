@@ -9,6 +9,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import gov
 import tasks
 import gates
+import release
+import storage
 
 
 class Gates(unittest.TestCase):
@@ -107,9 +109,10 @@ class Gates(unittest.TestCase):
     def test_l2_preparation_through_finish(self):
         def task(args):
             return tasks.main(args.split())
-        task("create G01 --title Test --criteria AC1")
-        task("add G01 T01 --title Test --criteria AC1 --owner writer --writes api.cpp")
-        task("transition G01 APPROVED")
+        task("create G01 --approved --title Test --criteria AC01")
+        with self.assertRaisesRegex(ValueError, "active goal"):
+            self.prepare()
+        task("add G01 T01 --title Test --criteria AC01 --owner writer --writes api.cpp")
         task("transition G01 DOCUMENTED")
         gov.run("prepare --level L2 --goal G01 --reason refactor".split())
         task("transition G01 IMPLEMENTING")
@@ -121,10 +124,10 @@ class Gates(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "READY"):
             gates.verify()
         task("transition G01 IN_REVIEW --task T01 --actor writer")
-        task("transition G01 VERIFIED --task T01 --actor writer --reviewer independent --evidence AC1")
+        task("transition G01 VERIFIED --task T01 --actor writer --reviewer independent --evidence AC01")
         task("transition G01 REVIEWING")
         task("transition G01 VERIFYING --reviewer independent")
-        task("transition G01 READY --evidence passed")
+        task("transition G01 READY --evidence passed --outcome Tested")
         gates.verify()
         before = tasks.dev()
         tip = tasks.head()
@@ -133,4 +136,33 @@ class Gates(unittest.TestCase):
         self.assertEqual([before, tip], gov.git("show", "-s", "--format=%P").decode().split())
         self.assertFalse(gov.git("branch", "--list", "feat/topic"))
         self.assertEqual("DONE", task("status G01")["goal"]["state"])
+        self.assertIn(b"Goal: G01\nGoal-Title: Test\nOutcome: Tested\nGoal-Verification: passed",
+                      gov.git("log", "-1", "--format=%B"))
         task("clean G01")
+
+    def test_correction_summaries_and_group_finish(self):
+        def task(args):
+            return tasks.main(args.split())
+
+        def complete(goal, outcome):
+            task(f"transition {goal} DOCUMENTED")
+            gov.run(f"prepare --level L1 --goal {goal} --reason refactor".split())
+            task(f"transition {goal} IMPLEMENTING")
+            self.commit("api.cpp", outcome)
+            task(f"transition {goal} REVIEWING")
+            task(f"transition {goal} VERIFYING")
+            task(f"transition {goal} READY --outcome {outcome} --evidence passed")
+
+        task("create G01 --approved --title Main --level L1 --criteria AC01 --writes api.cpp")
+        complete("G01", "Added")
+        task("create G01+ --inherit --title Fix --level L1 --criteria AC01 --writes api.cpp")
+        with self.assertRaises(ValueError):
+            gates.verify()
+        complete("G01A", "Fixed")
+        gov.run("integrate --goal G01A --target dev --verification tested".split())
+        body = gov.git("log", "-1", "--format=%B")
+        for goal, title, outcome in (("G01", "Main", "Added"), ("G01A", "Fix", "Fixed")):
+            self.assertEqual("DONE", task("status "+goal)["goal"]["state"])
+            self.assertIn(f"Goal: {goal}\nGoal-Title: {title}\nOutcome: {outcome}\n".encode(), body)
+        with storage.lock():
+            release.check_closed(tasks.dev())

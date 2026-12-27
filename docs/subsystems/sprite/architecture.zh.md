@@ -12,16 +12,16 @@
 
 [Aseprite 适配器](../../../IsatroniaFrame/Isatronia/Sprite/AseSpriteLoader.cpp)接受 `.ase` 和 `.aseprite` 文件。它将[解码资源](../resource/architecture.zh.md)中的每个标签转换为采用固定缩放模式的动画。帧按索引升序排列，包含两个端点，忽略标签方向。范围重叠的片段各自持有独立图像。没有标签时，名为 `animation` 的单个片段覆盖全部帧。
 
-每个片段采用统一帧率。非正帧时长按 100 毫秒计。适配器先求出以毫秒计的整数平均时长，再用 1000 整除该数。平均时长超过 1000 毫秒时，所得帧率为零，不符合播放要求。
+每个片段采用统一帧时长。非正帧时长按 100 毫秒计。适配器将毫秒计的整数平均时长作为 `std::chrono::milliseconds` 直接传给 `Animation::setFrameDuration`，保留精确的毫秒间隔，包括超过 1000 毫秒的时长。
 
 ## 精灵配置
 
 [`.ifsprite` 文件](../../../rcs/sprites/charaSprite.ifsprite)从以下两种形式中选择一种。混用或两者都缺失会触发错误。相对路径从进程工作目录起算。示例中的绝对路径依赖本机目录。
 
 - `sprite` 将加载交给 Aseprite 适配器，使用适配器的缩放模式，忽略配置中的 `mode`。
-- 每个 `clip <name>` 指向一个[片段文件](../resource/architecture.zh.md)。[配置加载器](../../../IsatroniaFrame/Isatronia/Sprite/IfspriteSpriteLoader.cpp)识别 `fixed`（默认）、`repeat` 和表示拉伸的字面拼写 `strech`。
+- 每个 `clip <name>` 指向一个[片段文件](../resource/architecture.zh.md)，支持混合 BMP、JPEG 和 PNG 的 `.ifclip` 条目。[配置加载器](../../../IsatroniaFrame/Isatronia/Sprite/IfspriteSpriteLoader.cpp)识别 `fixed`（默认）、`repeat` 和表示拉伸的字面拼写 `strech`。重复的片段键会释放先前的动画 ID；任何加载失败都会在重新抛出前，回滚所有已加载的动画与图像。
 
-两种形式都接受 `#RRGGBBAA` 格式的 `TransparentKeyRGB`，值无效时抛出异常。Aseprite 适配器将配置的色键传给解码器。对于命名片段，配置加载器对已加载图像应用相同的四通道规则。
+两种形式都接受 `#RRGGBBAA` 格式的 `TransparentKeyRGB`，值无效时抛出异常。Aseprite 适配器将配置的色键传给解码器。对于命名片段，配置加载器对所有已加载帧应用相同的四通道匹配规则；若有像素发生变化，会通过 `setLoadState(true)` 刷新该 `Image` 的版本号。
 
 ## 播放与释放
 

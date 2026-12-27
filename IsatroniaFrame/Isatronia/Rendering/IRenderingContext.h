@@ -28,7 +28,7 @@ namespace Isatronia::Rendering {
 		FrameBufferFetch,
 	};
 
-	/// Abstract rendering context.  Each concrete backend (DDApp, D2DApp, D3DApp)
+	/// Abstract rendering context.  Each concrete backend (DDApp, D3D12App)
 	/// implements this interface.
 	class IRenderingContext
 	{
@@ -53,8 +53,14 @@ namespace Isatronia::Rendering {
 		/// Return the native window handle for the current platform.
 		virtual void* nativeWindowHandle() const = 0;
 
+		/// Return the concrete backend type implemented by this rendering context.
+		virtual BackendType backendType() const = 0;
+
 		/// Query whether the backend supports a given capability.
 		virtual bool supports(BackendCapability cap) const = 0;
+
+		/// Return the host software timing record from the most recent frame presentation attempt.
+		virtual FrameTimingRecord lastFrameTiming() const = 0;
 	};
 
 } // namespace Isatronia::Rendering

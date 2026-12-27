@@ -6,6 +6,8 @@
 //--------------------------------------------------------------------------------------
 #include "App.h"
 
+#include <thread>
+
 
 
 namespace Isatronia::Windows
@@ -21,6 +23,7 @@ namespace Isatronia::Windows
 	App* App::mApp = nullptr;
 
 	App::App(HINSTANCE hInstance)
+		: mFramePacer(CLIENT_FRAMERATE)
 	{
 		mhAppInst = hInstance;
 		mhMainWnd = NULL;
@@ -35,8 +38,8 @@ namespace Isatronia::Windows
 		mClientWidth = CLIENT_WIDTH;
 		mClientHeight = CLIENT_HEIGHT;
 		mClientBPP = CLIENT_BPP;
-		mFrameGap = static_cast<__int32>( 1000 / CLIENT_FRAMERATE );
 		mSmokeTest = false;
+		mDestroying = false;
 		mRenderingContext = nullptr;
 		assert(nullptr == mApp);
 		mApp = this;
@@ -45,7 +48,16 @@ namespace Isatronia::Windows
 
 	App::~App()
 	{
-		return;
+		mDestroying = true;
+		if (nullptr != mhMainWnd && IsWindow(mhMainWnd))
+		{
+			DestroyWindow(mhMainWnd);
+			mhMainWnd = nullptr;
+		}
+		if (this == mApp)
+		{
+			mApp = nullptr;
+		}
 	}
 
 	LRESULT App::msgProc(HWND hwnd, UINT mMessage, WPARAM wParam, LPARAM lParam)
@@ -54,19 +66,8 @@ namespace Isatronia::Windows
 		switch ( mMessage )
 		{
 		case WM_ACTIVATE:
-			if ( LOWORD(wParam) == WA_INACTIVE )
-			{
-				// when the Window is inactive, pause the game.
-				mAppPaused = true;
-				mTimer.stop();
-			}
-			else
-			{
-				mAppPaused = false;
-				mTimer.start();
-			}
+			setPaused(WA_INACTIVE == LOWORD(wParam));
 			return 0;
-			break;
 		case WM_COMMAND:
 		{
 		}
@@ -78,7 +79,7 @@ namespace Isatronia::Windows
 				PostQuitMessage(0);
 				break;
 			case VK_F2:
-				mAppPaused = !mAppPaused;
+				setPaused(!mAppPaused);
 				break;
 			default:
 				break;
@@ -98,7 +99,10 @@ namespace Isatronia::Windows
 		}
 		break;
 		case WM_DESTROY:
-			PostQuitMessage(0);
+			if (!mDestroying)
+			{
+				PostQuitMessage(0);
+			}
 			break;
 		default:
 			return DefWindowProc(hwnd, mMessage, wParam, lParam);
@@ -137,18 +141,22 @@ namespace Isatronia::Windows
 
 	__int32 App::run()
 	{
-		// TODO: 在此处添加实现代码.
 		MSG mMessage = { 0 };
 		bool frameRendered = false;
 
-		mTimer.reset();
+		const Framework::TimePoint loopStart = Framework::Clock::now();
+		mTimer.reset(loopStart);
+		mFramePacer.reset(loopStart);
+		if (mAppPaused)
+		{
+			mTimer.stop(loopStart);
+			mFramePacer.pause(loopStart);
+		}
 
-		ULONGLONG t1 = GetTickCount64(), t2 = GetTickCount64();
-
-		while ( mMessage.message != WM_QUIT )
+		while (WM_QUIT != mMessage.message)
 		{
 			// If there are Window messages then process them.
-			if ( PeekMessage(&mMessage, 0, 0, 0, PM_REMOVE) )
+			if (PeekMessage(&mMessage, 0, 0, 0, PM_REMOVE))
 			{
 				TranslateMessage(&mMessage);
 				DispatchMessage(&mMessage);
@@ -156,22 +164,35 @@ namespace Isatronia::Windows
 			// Otherwise, do animation/game stuff.
 			else
 			{
-				t1 = GetTickCount64();
-				if ( t1 - t2 > mFrameGap )
+				if (mAppPaused)
 				{
-					if ( !mAppPaused )
+					Sleep(10);
+				}
+				else
+				{
+					const Framework::TimePoint now = Framework::Clock::now();
+					if (mFramePacer.tryConsumeFrame(now))
 					{
+						mTimer.frameBegin(now);
 						update(mTimer);
+						mTimer.sign(now);
 						frameRendered = true;
 					}
 					else
 					{
-						Sleep(10);
+						const Framework::Duration remaining = mFramePacer.timeUntilNextFrame(now);
+						if (std::chrono::milliseconds(2) < remaining)
+						{
+							Sleep(1);
+						}
+						else
+						{
+							std::this_thread::yield();
+						}
 					}
-					t2 = GetTickCount64();
 				}
 
-				if ( mSmokeTest && frameRendered )
+				if (mSmokeTest && frameRendered)
 				{
 					PostQuitMessage(0);
 					frameRendered = false;
@@ -216,14 +237,39 @@ namespace Isatronia::Windows
 
 
 
-	void App::setFrameRate(__int32 framerate)
+	void App::setFrameRate(unsigned __int32 framerate)
 	{
-		mFrameGap = static_cast<__int32>( 1000 / framerate );
+		mFramePacer.setTargetFrameRate(framerate);
 	}
 
-	__int32 App::getFrameRate()
+	unsigned __int32 App::getFrameRate() const
 	{
-		return static_cast<__int32>( 1000 / mFrameGap );
+		return mFramePacer.targetFrameRate();
+	}
+
+	const FramePacer& App::getFramePacer() const
+	{
+		return mFramePacer;
+	}
+
+	void App::setPaused(bool paused)
+	{
+		if (mAppPaused == paused)
+		{
+			return;
+		}
+		const Framework::TimePoint now = Framework::Clock::now();
+		mAppPaused = paused;
+		if (mAppPaused)
+		{
+			mTimer.stop(now);
+			mFramePacer.pause(now);
+		}
+		else
+		{
+			mTimer.start(now);
+			mFramePacer.resume(now);
+		}
 	}
 
 	bool App::initMainWindow()

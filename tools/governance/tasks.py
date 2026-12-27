@@ -1,18 +1,18 @@
-"""Local, recoverable coordination records. All paths are relative to the repo root."""
+"""Local, recoverable coordination records. Claims use repository-relative paths."""
 import argparse
 import hashlib
 import os
 import re
 import subprocess
+import sys
 import tempfile
-from contextlib import contextmanager
 from pathlib import Path, PureWindowsPath
 
 import yaml
 
 import documents
+import storage
 
-WORK = Path(".agents/work")
 GOAL = {
     "PROPOSED": {"APPROVED"},
     "APPROVED": {"DOCUMENTED"},
@@ -20,7 +20,7 @@ GOAL = {
     "IMPLEMENTING": {"DOCUMENTED", "REVIEWING"},
     "REVIEWING": {"IMPLEMENTING", "DOCUMENTED", "VERIFYING"},
     "VERIFYING": {"IMPLEMENTING", "DOCUMENTED", "READY"},
-    "READY": {"IMPLEMENTING", "DOCUMENTED", "REVIEWING"},
+    "READY": set(),
 }
 CHILD = {
     "PENDING": set(),
@@ -86,12 +86,18 @@ def safe(path):
 
 
 def ident(value):
-    require(value and re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]{0,63}", value)
-            and not reserved(value), f"Invalid ID: {value}")
+    return storage.goal_id(value)
+
+
+def criteria(value):
+    tokens = re.findall(r"(?<![A-Za-z0-9_])AC[-_]*[0-9]+[A-Za-z0-9_-]*", value)
+    require(tokens and value.strip().startswith(tokens[0]), "Start criteria with AC01-style IDs")
+    for token in tokens:
+        storage.local_id(token, "AC")
     return value
 
 
-def paths(names):
+def paths(names, *, local=True):
     for name in names:
         require(name and "\\" not in name and not PureWindowsPath(name).drive
                 and not any(part in ("", ".", "..") or reserved(part)
@@ -99,22 +105,9 @@ def paths(names):
                 and name.split("/")[0].casefold() != ".git"
                 and not (name.casefold() + "/").startswith(".agents/work/"),
                 f"Invalid file path: {name}")
-        require(not safe(Path(name)).is_dir(), f"Claim files, not directories: {name}")
+        if local:
+            require(not safe(Path(name)).is_dir(), f"Claim files, not directories: {name}")
     return names
-
-
-@contextmanager
-def locked():
-    safe(WORK).mkdir(parents=True, exist_ok=True)
-    with safe(WORK / ".lock").open("a+b") as stream:
-        if os.name == "nt":
-            import msvcrt
-            stream.seek(0)
-            msvcrt.locking(stream.fileno(), msvcrt.LK_LOCK, 1)
-        else:
-            import fcntl
-            fcntl.flock(stream, fcntl.LOCK_EX)
-        yield  # Closing the descriptor releases the OS lock, even after a crash.
 
 
 def check_length(path, raw):
@@ -134,10 +127,9 @@ def read(path):
     start, header, body = raw.split("---\n", 2)
     data = yaml.safe_load(header)
     require(not start and isinstance(data, dict) and data.get("schema") == 1
-            and data.get("id") == (path.parent.name if path.name == "current.md"
-                                   and path.parent.parent == WORK else path.stem),
+            and data.get("id") == (path.parent.name if path.name == "current.md" else path.stem),
             f"Invalid record: {path}")
-    paths(data["writes"])
+    paths(data["writes"], local=False)
     return data, body
 
 
@@ -164,33 +156,46 @@ def save(path, record, body, reason=""):
 
 
 def children(folder):
-    return {ident(p.stem): read(p)[0] for p in safe(folder / "tasks").glob("*.md")}
+    return {storage.local_id(p.stem, "T"): read(p)[0] for p in safe(folder / "tasks").glob("*.md")}
 
 
-def owners(extra=None):
+def owners(extra=None, new_branch=None):
+    here = storage.worktree()
     claims = {}
-    for path in WORK.glob("*/current.md"):
+    active_branches = set()
+    for path in storage.root().glob("*/current.md"):
         folder = path.parent
         goal = read(path)[0]
         if goal["state"] in ("DONE", "CANCELLED"):
             continue
+        active_branches.add(goal["branch"])
+        if goal["state"] == "READY":
+            continue
         for item in [goal, *children(folder).values()]:
             if item["state"] != "CANCELLED":
-                claims[(folder.name, item["id"])] = item["writes"]
+                claims[(folder.name, item["id"])] = (goal.get("worktree", here), item["writes"])
     if extra:
-        claims[extra[:2]] = extra[2]
+        claims[extra[:2]] = (here, extra[2])
     used = {}
-    for key, files in claims.items():
+    remote = {}
+    for key, (tree, files) in claims.items():
         for name in files:
             norm = name.casefold()
+            if tree != here:
+                remote[norm] = key
+                continue
             require(norm not in used, f"Duplicate claim: {name} by {key} and {used.get(norm)}")
             used[norm] = key
+    for name in used.keys() & remote.keys():
+        print(f"Warning: {name} also assigned in another worktree to {remote[name]}", file=sys.stderr)
+    if new_branch:
+        require(new_branch not in active_branches, "Use a separate branch for each main goal")
     return used
 
 
 def fingerprint(record):
     return {name: digest(Path(name).read_bytes()) if Path(name).exists() else None
-            for name in record["writes"]}
+            for name in paths(record["writes"])}
 
 
 def stale(items):
@@ -210,16 +215,27 @@ def current_tree(goal, items):
             "No verified child")
     require(goal["level"] != "L2" or items, "L2 requires child tasks")
     require(all(t["state"] in ("VERIFIED", "CANCELLED") for t in items.values()), "Incomplete child")
-    claims = owners()
-    changed = git("diff", "--no-renames", "--name-only", "-z", goal["base"], tip, "--")
+    if goal["state"] != "READY":
+        owners()
+    claims = {name.casefold() for t in [goal, *items.values()]
+              if t is goal or t["state"] == "VERIFIED" for name in t["writes"]}
+    start = goal.get("start", goal["base"])
+    require(git("merge-base", start, tip).decode().strip() == start, "Review baseline missing")
+    def delta(before, after):
+        raw = git("diff", "--no-renames", "--name-only", "-z", before, after, "--")
+        return set(raw.decode().split("\0")) - {""}
+
+    changed = delta(start, tip)
+    original_base = goal.get("start_base", goal["base"])
+    if original_base != goal["base"]:
+        # Exclude only upstream changes reproduced exactly on the reconciled topic.
+        changed -= delta(original_base, goal["base"]) - delta(goal["base"], tip)
     require(changed, "No committed changes to integrate")
-    for name in changed.decode().rstrip("\0").split("\0"):
-        g, task = claims.get(name.casefold(), (None, None))
-        require(g == goal["id"] and (task == g or items[task]["state"] == "VERIFIED"),
-                f"No verified assignment for {name}")
+    for name in sorted(changed):
+        require(name.casefold() in claims, f"No verified assignment for {name}")
     for t in [goal, *items.values()]:
         if t["state"] == "VERIFIED" or t is goal:
-            for name in t["writes"]:
+            for name in paths(t["writes"]):
                 if Path(name).exists():
                     require(git("ls-files", "-z", "--", ":(literal)" + name),
                             f"Assigned file missing from index: {name}")
@@ -227,16 +243,8 @@ def current_tree(goal, items):
 
 
 def check_ready(goal_id, level=None):
-    with locked():
-        folder = WORK / ident(goal_id)
-        goal = read(folder / "current.md")[0]
-        require(goal["state"] == "READY" and (not level or goal["level"] == level),
-                "Goal is not READY at the required level")
-        items = children(folder)
-        if goal["level"] == "L2":
-            independent(goal.get("reviewer"), items)
-        require(goal.get("evidence") and current_tree(goal, items) == goal["index"], "Review is stale")
-        return goal
+    import groups
+    return groups.check_ready(goal_id, level)
 
 
 def snapshot(goal_id):
@@ -245,16 +253,8 @@ def snapshot(goal_id):
 
 
 def finish(goal_id):
-    with locked():
-        path = WORK / ident(goal_id) / "current.md"
-        goal, body = read(path)
-        merged = dev()
-        parents = git("show", "-s", "--format=%P", merged).decode().split()
-        require(goal["state"] == "READY" and parents == [goal["base"], goal["index"]]
-                and git("rev-parse", merged + "^{tree}") == git("rev-parse", parents[1] + "^{tree}"),
-                "dev merge does not match reviewed goal")
-        goal.update(state="DONE", merge=merged)
-        return save(path, goal, body, merged)
+    import groups
+    return groups.finish(goal_id)
 
 
 def independent(reviewer, items):
@@ -266,6 +266,11 @@ def independent(reviewer, items):
 def transition(args, goal, items, record):
     state, target = record["state"], args.value
     graph = CHILD if args.task else GOAL
+    if not args.task and state == "READY":
+        require(target == "CANCELLED", "Use a corrective goal after READY")
+    if not args.task and target == "CANCELLED":
+        import groups
+        groups.cancel(goal)
     if args.task and not (state == "PENDING" and target == "CANCELLED" and not args.actor):
         require(goal["state"] == "IMPLEMENTING" and args.actor == identity(record["owner"]),
                 "Child requires its owner during IMPLEMENTING")
@@ -304,22 +309,54 @@ def transition(args, goal, items, record):
                 goal["reviewer"] = args.reviewer or "self"
             else:
                 require(args.evidence.strip(), "Integration evidence required")
-                goal["evidence"] = args.evidence
+                require(args.outcome.strip() and len(args.outcome.splitlines()) == 1,
+                        "One-line outcome required")
+                goal.update(evidence=args.evidence, outcome=args.outcome.strip())
     record["state"] = target
 
 
+def create(args):
+    import groups
+    source, base = baseline()
+    require(args.title.strip() and len(args.title.splitlines()) == 1, "One-line title required")
+    require((args.level == "L2") != bool(args.writes), "Only L1 requires --writes on the goal")
+    criteria(args.criteria)
+    for question in args.questions:
+        storage.local_id(question, "Q")
+    require(len(set(args.questions)) == len(args.questions), "Duplicate question")
+    correction = re.fullmatch(r"(G[0-9]+)[A-Z+]", args.goal)
+    require(args.approved or (correction and args.inherit), "Approval required")
+    record = dict(schema=1, state="APPROVED", approval="user" if args.approved else "inherited",
+                  title=args.title, base=base, branch=source, worktree=storage.worktree(),
+                  level=args.level, criteria=args.criteria, questions=args.questions,
+                  writes=args.writes, revision=0, history=[])
+    if correction:
+        group = groups.records(correction[1])
+        require(group and all(item["state"] == "READY" for item in group),
+                "Earlier goals must be READY or cancelled")
+        previous = group[-1]
+        confirm_base(previous)
+        require(previous["worktree"] == record["worktree"] and groups.checked_tip(group) == head()
+                and not dirty(), "Create a correction on the reviewed worktree and tip")
+        require(previous["level"] != "L2" or args.level == "L2", "Cannot lower review level")
+        record.update(primary=correction[1], start=head(), start_base=base)
+    owners((args.goal, args.goal, paths(args.writes)), None if correction else source)
+    key = storage.allocate(args.goal)
+    path = safe(storage.root() / key / "current.md")
+    require(not path.parent.exists(), "Goal already exists")
+    record["id"] = key
+    result = save(path, record, f"# {args.title}\n")
+    storage.register(key)
+    return result
+
+
 def run(args):
-    action, key = args.command, ident(args.goal)
-    folder = safe(WORK / key)
-    path = folder / "current.md"
+    action = args.command
     if action == "create":
-        require(not folder.exists() and args.title and args.criteria, "New ID, title and criteria required")
-        require((args.level == "L2") != bool(args.writes), "Only L1 requires --writes on the goal")
-        owners((key, key, paths(args.writes)))
-        source, base = baseline()
-        record = dict(schema=1, id=key, state="PROPOSED", base=base, branch=source, level=args.level,
-                      criteria=args.criteria, writes=args.writes, revision=0, history=[])
-        return save(path, record, f"# {args.title}\n")
+        return create(args)
+    key = ident(args.goal)
+    folder = safe(storage.root() / key)
+    path = folder / "current.md"
     goal, body = read(path)
     items = children(folder)
     if action in ("status", "resume"):
@@ -340,6 +377,12 @@ def run(args):
         return report
     if action == "clean":
         require(goal["state"] == "DONE", "Only clean completed goals")
+        if goal.get("outcome"):
+            import groups
+            require(all(item["state"] in ("DONE", "CANCELLED")
+                        for item in groups.records_with_cancelled(goal.get("primary", key))),
+                    "Finish the entire group before cleanup")
+        storage.retire(key)
         for task in items:
             (folder / "tasks" / (task + ".md")).unlink()
         path.unlink()
@@ -348,14 +391,16 @@ def run(args):
                 directory.rmdir()
         return {"cleaned": key}
     require(goal["state"] not in ("DONE", "CANCELLED"), "Goal closed")
+    require(goal.get("worktree", storage.worktree()) == storage.worktree(), "Wrong worktree")
     require(goal.get("branch") == branch(), "Switch to the goal branch")
     if action in ("assign", "add"):
-        task = ident(args.value)
+        task = storage.local_id(args.value, "T")
         require(goal["level"] == "L2" and task.casefold() != key.casefold() and goal["state"] in
                 ("PROPOSED", "APPROVED", "DOCUMENTED", "IMPLEMENTING"), "Cannot assign now")
         path = safe(folder / "tasks" / (task + ".md"))
         if action == "add":
             require(not path.exists() and args.title and args.criteria, "New child, title and criteria required")
+            criteria(args.criteria)
             require(set(args.depends) <= items.keys(), "Unknown dependency")
             record = dict(schema=1, id=task, depends=args.depends, criteria=args.criteria,
                           authors=[], revision=0, history=[])
@@ -370,19 +415,23 @@ def run(args):
                       state="ASSIGNED" if args.owner else "PENDING")
     elif action == "rebase":
         require(args.reason.strip(), "Explain reconciliation")
+        import groups
+        require(groups.records(key)[-1]["id"] == key, "Reconcile the latest effective goal")
         _, base = baseline()
+        require(goal["state"] != "READY" or base != goal["base"],
+                "Use a corrective goal after READY")
         for task, child in items.items():
             if child["state"] == "VERIFIED" or (
                     child["state"] == "BLOCKED" and child["previous"] == "VERIFIED"):
                 child_path = folder / "tasks" / (task + ".md")
                 child["state"] = "INVALIDATED"
                 save(child_path, child, read(child_path)[1], args.reason)
-        goal.update(base=base, state="PROPOSED")
+        goal.update(base=base, state="PROPOSED" if goal["state"] == "PROPOSED" else "APPROVED")
         record = goal
     else:
         record = goal
         if args.task:
-            path = folder / "tasks" / (ident(args.task) + ".md")
+            path = folder / "tasks" / (storage.local_id(args.task, "T") + ".md")
             record, body = read(path)
         transition(args, goal, items, record)
     return save(path, record, body, args.reason)
@@ -402,16 +451,21 @@ def main(argv):
     parser.add_argument("--writes", nargs="+", default=[])
     parser.add_argument("--depends", nargs="+", default=[])
     parser.add_argument("--revision", type=int)
+    approval = parser.add_mutually_exclusive_group()
+    approval.add_argument("--approved", action="store_true")
+    approval.add_argument("--inherit", action="store_true")
+    parser.add_argument("--outcome", default="")
+    parser.add_argument("--questions", nargs="+", default=[])
     try:
         args = parser.parse_args(argv)
         args.owner = args.owner or ""
         if args.command == "finish":
             return finish(args.goal)
-        with locked():
+        with storage.lock():
             if args.revision is not None:
-                folder = WORK / ident(args.goal)
+                folder = storage.root() / ident(args.goal)
                 child = args.value if args.command == "assign" else args.task
-                path = folder / "tasks" / (ident(child) + ".md") if child else folder / "current.md"
+                path = folder / "tasks" / (storage.local_id(child, "T") + ".md") if child else folder / "current.md"
                 require(read(path)[0]["revision"] == args.revision, "Stale revision")
             return run(args)
     except (argparse.ArgumentError, KeyError, TypeError, OSError, yaml.YAMLError,

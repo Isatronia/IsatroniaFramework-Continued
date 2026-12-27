@@ -7,11 +7,12 @@
 //
 // Description:
 // Platform-neutral rendering types.  No platform-specific headers.
-// All rendering backends (DDraw, D2D, D3D12) consume these same types.
+// All rendering backends consume these shared types.
 //--------------------------------------------------------------------------------------
 #pragma once
 
 #include "../Framework/IFMemory.h"
+#include "../Framework/Timer.h"
 #include "../Resource/Image.h"
 #include <string>
 
@@ -21,7 +22,7 @@ namespace Isatronia::Rendering {
 	enum class BackendType
 	{
 		DDraw,
-		D2D,
+		D2D, // Legacy backend identifier for command-line compatibility.
 		D3D12,
 		OpenGL,
 		Auto
@@ -49,6 +50,26 @@ namespace Isatronia::Rendering {
 		__int32 x = 0;
 		__int32 y = 0;
 		std::wstring text;
+	};
+
+	/// Host software presentation outcome for a frame timing record.
+	enum class FramePresentStatus
+	{
+		NotPresented,
+		Succeeded,
+		Failed
+	};
+
+	/// Software API timing record captured using Framework::Clock (steady_clock).
+	/// These timestamps measure host API calls, NOT physical display scanout or photon emission time.
+	struct FrameTimingRecord
+	{
+		unsigned __int64 frameIndex = 0;
+		Framework::TimePoint frameStartTime{};
+		Framework::TimePoint presentCallStartTime{};
+		Framework::TimePoint presentCallEndTime{};
+		FramePresentStatus status = FramePresentStatus::NotPresented;
+		__int32 errorCode = 0;
 	};
 
 } // namespace Isatronia::Rendering

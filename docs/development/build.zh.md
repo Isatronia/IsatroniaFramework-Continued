@@ -2,15 +2,15 @@
 
 [English](build.md) | 中文
 
-在仓库根目录使用 CMake 3.25+（`CMakeLists.txt` 与 `CMakePresets.json`）、Visual Studio 2026 生成器（`Visual Studio 18 2026`）、MSVC C++20 工具集和 Windows 10 SDK。`vs2026-x64` 与 `vs2026-win32` 预设使用生成器的默认 MSVC 工具集（`v145`），不硬编码工具集版本。
+在仓库根目录使用 CMake 4.2+（`CMakeLists.txt` 与 `CMakePresets.json`）、Visual Studio 2026 生成器（`Visual Studio 18 2026`，自 CMake 4.2 起支持）、MSVC C++20 工具集和 Windows 10 SDK。`vs2026-x64` 与 `vs2026-win32` 预设使用生成器的默认 MSVC 工具集（`v145`），不硬编码工具集版本。
 
 ## 预设与输出
 
-每个配置预设在 `out/<preset>/` 下生成构建目录，产物包括 `lib/<Config>/IsatroniaFrame.lib`、`bin/<Config>/IsatroniaDemoProject.exe` 和 `bin/<Config>/IsatroniaFrameTests.exe`。
+构建目录为 `out/<preset>/`，包括 `lib/<Config>/IsatroniaFrame.lib` 和 `bin/<Config>/IsatroniaDemoProject.exe`。`IsatroniaFrame` 公开链接 `d3d12`、`dxgi`、`d3dcompiler`、DirectDraw（`ddraw`、`dxguid`）和 `user32`，私有链接 `gdi32`、`ole32` 和 `windowscodecs`（不再链接 `d2d1` 或 `dwrite`）。
 
 每个架构均提供三种工作流预设：`*-debug` 构建 `Debug`，`*-release` 构建 `Release`（启用全程序优化 `/GL` 与 `/LTCG`、`/Gy`、`/Oi`、`/OPT:REF`、`/OPT:ICF`），`*-test` 复用 `Release` 并运行 `CTest`。
 
-美术资源目录（`/rcs/` 与 `/IsatroniaDemoProject/rcs/`）被 Git 忽略，因此在运行测试前必须在仓库根目录本地放置 `rcs/chara/chara.ase` 与 `rcs/sprites/charaSprite.ifsprite`，否则测试运行会失败并阻塞验证。
+Git 忽略根目录与 Demo 下的 `rcs/`。完整验证前在仓库根目录提供 `rcs/chara/chara.ase` 和 `rcs/sprites/charaSprite.ifsprite`。迁移前控制台 ASE 测试依赖这些文件，迁移后仅 System 依赖真实资源。
 
 ```powershell
 cmake --workflow --preset vs2026-x64-debug
@@ -19,7 +19,21 @@ cmake --workflow --preset vs2026-x64-release
 cmake --workflow --preset vs2026-x64-test
 ```
 
-如需 32 位构建，请替换为 `vs2026-win32` 系列预设。逐条检查命令退出码。`CTest` 会执行[控制台测试](../../test/AseLoaderTests.cpp)（`IsatroniaFrameTests`）以及两次[演示程序](../subsystems/demo/architecture.zh.md) `--smoke-test` 运行（`--backend=d2d` 与 `--backend=ddraw`）。每项测试均强制设置 `TIMEOUT 30`，预设通过 `--no-tests=error`（`noTestsAction: "error"`）要求必须发现测试。行为改变时补充针对性的回归用例。
+32 位使用 `vs2026-win32` 系列。逐条检查退出码。保留预设的空集失败策略。行为变更须补充针对性回归测试。
+
+## 测试迁移验收
+
+按[测试契约](testing.zh.md)核对两个架构。迁移前的四个测试程序和两次 Demo 启动共六项，尚无分层标签。保留后端套件 60 秒、其余 30 秒的超时基线，拆分时检查每项超时。
+
+启用测试时通过 FetchContent 获取固定版本并验证哈希，仅测试目标链接 GoogleTest。首次配置允许联网，关闭 GMock。用全新构建目录验证以下禁用路径无需获取 GoogleTest 即可构建引擎和 Demo。筛选示例要求先完成迁移并构建 x64 Release 测试。
+
+```powershell
+cmake --preset vs2026-x64 -B out/no-tests -DBUILD_TESTING=OFF
+cmake --build out/no-tests --config Release
+ctest --preset vs2026-x64-test --show-only=json-v1
+ctest --preset vs2026-x64-test -L "^Unit$" -L "^Framework$"
+ctest --preset vs2026-x64-test -L "^System$"
+```
 
 ## 人工检查
 

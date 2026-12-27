@@ -77,15 +77,32 @@ namespace Isatronia::Sprite
 			const std::vector<size_t>& clip = animation.getClip();
 			for ( size_t clipIndex = 0; clipIndex < clip.size(); ++clipIndex )
 			{
-				Resource::Image& image = *Resource::ImageManager::get(clip[clipIndex]);
+				Framework::ObserverPtr<Resource::Image> imgPtr = Resource::ImageManager::get(clip[clipIndex]);
+				if ( nullptr == imgPtr.get() )
+				{
+					throw std::runtime_error("Failed to resolve image for transparent key application.");
+				}
+				Resource::Image& image = *imgPtr.get();
 				const std::vector<Resource::RGBAInfo>& pixels = image.getImage();
-				for ( size_t pixelIndex = 0; pixelIndex < pixels.size(); ++pixelIndex )
+				const __int32 expectedCount = image.getImageInfo().getPixelCount();
+				const size_t pixelCount = pixels.size();
+				if ( 0 > expectedCount || static_cast<size_t>(expectedCount) != pixelCount )
+				{
+					throw std::runtime_error("Image pixel buffer size does not match image metadata.");
+				}
+				bool modified = false;
+				for ( size_t pixelIndex = 0; pixelIndex < pixelCount; ++pixelIndex )
 				{
 					Resource::RGBAInfo& pixel = image[pixelIndex];
 					if ( isTransparentKey(pixel, options) )
 					{
 						pixel = Resource::RGBAInfo(0, 0, 0, 0);
+						modified = true;
 					}
+				}
+				if ( modified )
+				{
+					image.setLoadState(true);
 				}
 			}
 			return;
@@ -121,11 +138,11 @@ namespace Isatronia::Sprite
 			while ( std::getline(file, line) )
 			{
 				auto [key, v] = Framework::SplitKeyValue(line);
-				auto keys = Framework::SplitString(key, ' ');
+				auto keys = Framework::SplitString(Framework::Strip(key), ' ');
 				std::string val = Framework::MakeString(Framework::Strip(v));
 				if ( 1 == keys.size() )
 				{
-					if ( "mode" == key )
+					if ( "mode" == keys[0] )
 					{
 						if ( "fixed" == val )
 						{
@@ -143,14 +160,18 @@ namespace Isatronia::Sprite
 						}
 						continue;
 					}
-					if ( "TransparentKeyRGB" == key )
+					if ( "TransparentKeyRGB" == keys[0] )
 					{
 						parseTransparentKey(val, configOptions.transparentKey);
 						configOptions.hasTransparentKey = true;
 						continue;
 					}
-					if ( "sprite" == key )
+					if ( "sprite" == keys[0] )
 					{
+						if ( hasClip )
+						{
+							throw std::runtime_error("Ifsprite config cannot mix sprite and clip keys.");
+						}
 						hasSprite = true;
 						spritePath = val;
 						continue;
@@ -171,7 +192,25 @@ namespace Isatronia::Sprite
 							AnimationManager::setLoader(std::make_unique<Resource::AnimationLoader>());
 						}
 						auto [animid, anim] = AnimationManager::load(val);
-						loadedAnimations[keys[1]] = animid;
+						auto existing = loadedAnimations.find(keys[1]);
+						if ( loadedAnimations.end() != existing )
+						{
+							const size_t previousAnimId = existing->second;
+							existing->second = animid;
+							AnimationManager::release(previousAnimId);
+						}
+						else
+						{
+							try
+							{
+								loadedAnimations.emplace(keys[1], animid);
+							}
+							catch ( ... )
+							{
+								AnimationManager::release(animid);
+								throw;
+							}
+						}
 						continue;
 					}
 					continue;
@@ -180,7 +219,7 @@ namespace Isatronia::Sprite
 		}
 		catch ( ... )
 		{
-			for ( auto [name, animId] : loadedAnimations )
+			for ( const auto& [name, animId] : loadedAnimations )
 			{
 				AnimationManager::release(animId);
 			}
@@ -189,7 +228,7 @@ namespace Isatronia::Sprite
 
 		if ( hasSprite && hasClip )
 		{
-			for ( auto [name, animId] : loadedAnimations )
+			for ( const auto& [name, animId] : loadedAnimations )
 			{
 				AnimationManager::release(animId);
 			}
@@ -215,9 +254,25 @@ namespace Isatronia::Sprite
 
 		if ( configOptions.hasTransparentKey )
 		{
-			for ( auto [name, animId] : loadedAnimations )
+			try
 			{
-				applyTransparentKey(*AnimationManager::get(animId), configOptions);
+				for ( const auto& [name, animId] : loadedAnimations )
+				{
+					Framework::ObserverPtr<Resource::Animation> animPtr = AnimationManager::get(animId);
+					if ( nullptr == animPtr.get() )
+					{
+						throw std::runtime_error("Failed to resolve animation for transparent key application.");
+					}
+					applyTransparentKey(*animPtr.get(), configOptions);
+				}
+			}
+			catch ( ... )
+			{
+				for ( const auto& [name, animId] : loadedAnimations )
+				{
+					AnimationManager::release(animId);
+				}
+				throw;
 			}
 		}
 
