@@ -39,3 +39,11 @@ integrate --target dev --verification "Checked the corrected link"
 uv run --project tools/governance --locked python -m unittest discover -s tools/governance/tests
 git config --local --get core.hooksPath
 ```
+
+## 本地发布
+
+目标组准备与集成使用最后一个有效目标。明确授权[发布](workflow.zh.md)后，确保所有工作树均未检出 master。在已验证的 dev 上使用实际下一版本及结果执行以下命令。发布中断后先检查引用，再用同一标签重试。不执行推送。
+
+```text
+release --tag v1.2.3 --verification "Release checks passed"
+```
