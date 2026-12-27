@@ -39,3 +39,11 @@ Run the suite from the root. It uses disposable repositories for commit tests. T
 uv run --project tools/governance --locked python -m unittest discover -s tools/governance/tests
 git config --local --get core.hooksPath
 ```
+
+## Local release
+
+Use the latest effective goal for group preparation and integration. For an explicitly authorized [release](workflow.md), leave master unchecked out in all worktrees. Run the following on validated dev with the actual next version and results. Inspect refs before retrying an interrupted release with the same tag. No push occurs.
+
+```text
+release --tag v1.2.3 --verification "Release checks passed"
+```

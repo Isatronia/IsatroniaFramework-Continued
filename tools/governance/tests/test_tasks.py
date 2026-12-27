@@ -10,6 +10,8 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import tasks
+import storage
+import gates
 
 
 def git(*args):
@@ -30,11 +32,11 @@ class TaskTests(unittest.TestCase):
         git("config", "core.hooksPath", ".git/disabled")
         git("commit", "--allow-empty", "-m", "init")
         git("switch", "-c", "feat/loading")
-        command("create G01 --title Loading --criteria AC-01")
-        command("add G01 T01 --title Parse --criteria AC-01 --owner worker --writes a.cpp")
+        command("create G01 --approved --title Loading --criteria AC01")
+        command("add G01 T01 --title Parse --criteria AC01 --owner worker --writes a.cpp")
 
     def advance(self):
-        for state in ("APPROVED", "DOCUMENTED", "IMPLEMENTING"):
+        for state in ("DOCUMENTED", "IMPLEMENTING"):
             command("transition G01 " + state)
 
     def verified(self):
@@ -52,7 +54,7 @@ class TaskTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             command("transition G01 VERIFYING --reviewer worker")
         command("transition G01 VERIFYING --reviewer audit")
-        command("transition G01 READY --evidence test")
+        command("transition G01 READY --outcome Implemented --evidence test")
         self.assertEqual("READY", tasks.check_ready("G01", "L2")["state"])
         with self.assertRaises(ValueError):
             command("clean G01")
@@ -60,12 +62,17 @@ class TaskTests(unittest.TestCase):
             command("finish G01")
         git("switch", "dev")
         git("merge", "--no-ff", "feat/loading", "-m", "Integrate")
+        with self.assertRaisesRegex(ValueError, "Missing integration summary"):
+            command("finish G01")
+        goal = command("status G01")["goal"]
+        self.assertEqual("READY", goal["state"])
+        git("commit", "--amend", "-m", "Integrate\n\n" + gates.goal_summary(goal))
         command("finish G01")
         command("clean G01")
-        self.assertFalse(Path(".agents/work/G01").exists())
+        self.assertFalse((storage.root() / "G01").exists())
 
     def test_atomic_commit_keeps_implementing_and_waits_for_pending_child(self):
-        command("add G01 T02 --title Verify --criteria AC-02 --depends T01")
+        command("add G01 T02 --title Verify --criteria AC02 --depends T01")
         self.verified()
         with self.assertRaises(ValueError):
             command("transition G01 REVIEWING")
@@ -125,7 +132,7 @@ class TaskTests(unittest.TestCase):
         self.verified()
         command("transition G01 REVIEWING")
         command("transition G01 VERIFYING --reviewer audit")
-        command("transition G01 READY --evidence passed")
+        command("transition G01 READY --outcome Implemented --evidence passed")
         git("switch", "dev")
         git("merge", "--ff-only", "feat/loading")
         with self.assertRaisesRegex(ValueError, "dev merge"):
@@ -141,22 +148,22 @@ class TaskTests(unittest.TestCase):
 
     def test_guards_reject_bad_paths_overlapping_writes_and_illegal_transitions(self):
         for line in ["create ../x --title bad", "transition G01 READY", "clean ../G01",
-                     "add G01 T02 --owner other --writes A.cpp --title X --criteria AC-02",
+                     "add G01 T02 --owner other --writes A.cpp --title X --criteria AC02",
                      "assign G01 T01 --owner other --writes ../../outside",
                      "transition G01 APPROVED --revision 0",
-                     "create G02 --title X --criteria AC-01 --level L1 --writes a.cpp"]:
+                     "create G02 --approved --title X --criteria AC01 --level L1 --writes a.cpp"]:
             with self.subTest(line=line), self.assertRaises(ValueError):
                 command(line)
 
     def test_dependency_and_owner_checks(self):
-        command("add G01 T02 --title Next --criteria AC-02 --owner other --writes b.cpp --depends T01")
+        command("add G01 T02 --title Next --criteria AC02 --owner other --writes b.cpp --depends T01")
         self.advance()
         for task in ("T01", "T02"):
             with self.assertRaises(ValueError):
                 command("transition G01 IN_PROGRESS --actor other --task " + task)
 
     def test_coordinator_can_cancel_pending_child_only_with_reason(self):
-        command("add G01 T02 --title Next --criteria AC-02")
+        command("add G01 T02 --title Next --criteria AC02")
         with self.assertRaises(ValueError):
             command("transition G01 CANCELLED --task T02")
         result = command("transition G01 CANCELLED --task T02 --reason withdrawn")
@@ -174,7 +181,7 @@ class TaskTests(unittest.TestCase):
                 command(f"transition G01 VERIFIED --task T01 --actor worker --evidence valid --reviewer '{reviewer}'")
 
     def test_overlong_record_cannot_be_saved_or_read_after_manual_edit(self):
-        path = Path(".agents/work/G01/current.md")
+        path = storage.root() / "G01/current.md"
         before = path.read_bytes()
         with self.assertRaisesRegex(ValueError, "1500"):
             command("transition G01 BLOCKED --reason " + "字" * 1501)
@@ -199,10 +206,11 @@ class TaskTests(unittest.TestCase):
         command("transition G01 IN_PROGRESS --task T01 --actor worker")
 
     def test_single_file_goal_requires_clean_index_and_fresh_review(self):
-        command("create G02 --title X --criteria AC-02 --level L1 --writes b.cpp")
+        git("switch", "-c", "feat/single-file")
+        command("create G02 --approved --title X --criteria AC02 --level L1 --writes b.cpp")
         command("transition G02 BLOCKED --reason pending")
-        command("transition G02 PROPOSED")
-        for state in ("APPROVED", "DOCUMENTED", "IMPLEMENTING"):
+        command("transition G02 APPROVED")
+        for state in ("DOCUMENTED", "IMPLEMENTING"):
             command("transition G02 " + state)
         Path("b.cpp").write_text("new")
         git("add", "b.cpp")
@@ -211,7 +219,7 @@ class TaskTests(unittest.TestCase):
         git("commit", "-m", "Add b")
         command("transition G02 REVIEWING")
         command("transition G02 VERIFYING")
-        command("transition G02 READY --evidence test")
+        command("transition G02 READY --outcome Implemented --evidence test")
         self.assertEqual("READY", tasks.check_ready("G02", "L1")["state"])
         Path("b.cpp").write_text("edited")
         git("add", "b.cpp")
