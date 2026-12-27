@@ -9,6 +9,7 @@
 #include "Utils.h"
 #include "Macro.h"
 #include "BitMap.h"
+#include "WICImageLoader.h"
 #include <chrono>
 #include <iostream>
 #include <fstream>
@@ -72,7 +73,7 @@ namespace Isatronia::Resource
 	void Animation::setClip(std::vector<size_t>&& clip)
 	{
 		deleteClip();
-		_mAnimClip = clip;
+		_mAnimClip = std::move(clip);
 		return;
 	}
 
@@ -201,7 +202,6 @@ namespace Isatronia::Resource
 		std::vector<size_t> clip;
 		std::string line;
 		std::filesystem::path clipPath = std::filesystem::path(path);
-		std::filesystem::path _P = "";
 		try
 		{
 			while ( std::getline(file, line) )
@@ -234,35 +234,64 @@ namespace Isatronia::Resource
 				}
 				if ( "anim" == key )
 				{
-					for ( auto _IMG : Framework::SplitString(val, ',') )
+					for ( const std::string& _IMG : Framework::SplitString(val, ',') )
 					{
-						std::filesystem::path p(std::string(Framework::Strip(_IMG)));
-						_P = p.is_absolute() ? p : clipPath / p;
-						std::error_code ec;
-						if ( !std::filesystem::exists(_P, ec) && ec )
+						std::string_view trimmed = Framework::Strip(_IMG);
+						if ( trimmed.empty() )
 						{
-							std::string sz = ec.message();
 							continue;
 						}
-						if ( ".bmp" == p.extension().string() )
+						std::filesystem::path p{ std::string(trimmed) };
+						std::filesystem::path framePath = p.is_absolute() ? p : clipPath / p;
+						std::error_code ec;
+						if ( !std::filesystem::exists(framePath, ec) || ec )
 						{
-							ImageManager::setLoader(std::make_unique<BitmapLoader>());
-							auto [id, img] = ImageManager::load(( clipPath / p ).string());
-							clip.emplace_back(id);
-							continue;
+							throw std::runtime_error("Animation frame file not found: " + framePath.string());
+						}
+						const std::string ext = Framework::ToLower(framePath.extension().string());
+						size_t loadedImageId = 0;
+						if ( ".bmp" == ext )
+						{
+							BitmapLoader loader;
+							std::pair<size_t, Image&> loaded = loader.load(framePath);
+							loadedImageId = loaded.first;
+						}
+						else if ( ".jpg" == ext || ".jpeg" == ext || ".png" == ext )
+						{
+							WICImageLoader loader;
+							std::pair<size_t, Image&> loaded = loader.load(framePath);
+							loadedImageId = loaded.first;
+						}
+						else
+						{
+							throw std::runtime_error("Unsupported animation frame extension: " + ext);
+						}
+						try
+						{
+							clip.emplace_back(loadedImageId);
+						}
+						catch ( ... )
+						{
+							ImageManager::release(loadedImageId);
+							throw;
 						}
 					}
 					continue;
 				}
 			}
+			if ( clip.empty() )
+			{
+				throw std::runtime_error("Animation clip contains no frames: " + path.string());
+			}
 		}
 		catch ( ... )
 		{
-			for ( auto _ID : clip )
+			for ( size_t _ID : clip )
 			{
 				ImageManager::release(_ID);
 			}
 			AnimationManager::release(animId);
+			throw;
 		}
 		animation.setClip(std::move(clip));
 
