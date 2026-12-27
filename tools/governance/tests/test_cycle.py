@@ -25,6 +25,22 @@ class MigrationCycle(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Open goal"):
             repo.publish()
         gov.git("switch", "-q", "feat/old")
+        tasks.main("add G05 T01 --title Draft --criteria AC01".split())
+        for command in (
+            "assign G05 T01 --owner early --writes x.cpp",
+            "add G05 T02 --title Draft --criteria AC01 --owner early --writes x.cpp",
+            "transition G05 BLOCKED --reason pending",
+        ):
+            with self.subTest(command=command), self.assertRaises(ValueError):
+                tasks.main(command.split())
+        with storage.lock():
+            path = storage.root() / "G05/current.md"
+            record, body = tasks.read(path)
+            record.update(state="BLOCKED", previous="PROPOSED")
+            tasks.save(path, record, body)
+        with self.assertRaisesRegex(ValueError, "Restore"):
+            tasks.main("rebase G05 --reason moved".split())
+        tasks.main("transition G05 PROPOSED".split())
         tasks.main("transition G05 APPROVED".split())
         tasks.main("transition G05 CANCELLED --reason withdrawn".split())
         gov.git("switch", "-qc", "feat/new")
@@ -67,6 +83,7 @@ class Proposals(unittest.TestCase):
         self.assertEqual("Draft", draft["revisions"][0]["title"])
         self.assertEqual("PROPOSED", draft["state"])
         self.assertIsNone(draft["branch"])
+        self.assertFalse(self.run_task("resume G01")["branch_changed"])
         self.assertEqual({}, self.run_task("resume G01")["owners"])
         with self.assertRaisesRegex(ValueError, "Open goal"):
             self.repo.publish()

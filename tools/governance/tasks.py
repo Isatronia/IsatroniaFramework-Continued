@@ -407,7 +407,7 @@ def run(args):
             report.update(head=head(), stale=stale(items), owners=owners(),
                           changes=git("status", "--porcelain").decode().splitlines())
             report["base_changed"] = goal["base"] != dev()
-            report["branch_changed"] = goal.get("branch") != branch()
+            report["branch_changed"] = goal.get("branch") is not None and goal["branch"] != branch()
             reviewing = goal["state"] in {"REVIEWING", "VERIFYING", "READY"}
             report["head_changed"] = reviewing and goal["index"] != report["head"]
             report["index_changed"] = reviewing and (report["head_changed"] or dirty())
@@ -433,11 +433,18 @@ def run(args):
                 directory.rmdir()
         return {"cleaned": key}
     require(goal["state"] not in ("DONE", "CANCELLED"), "Goal closed")
-    if goal["state"] == "PROPOSED" and goal.get("branch") is None:
-        if action != "add":
+    if goal["state"] == "BLOCKED" and goal.get("previous") == "PROPOSED":
+        require(action == "transition" and not args.task and args.value in ("PROPOSED", "CANCELLED"),
+                "Restore the interrupted proposal first")
+    if goal["state"] == "PROPOSED":
+        if action == "add":
+            require(not (args.owner or args.writes or args.task), "Proposal tasks must be unassigned")
+        elif goal.get("branch") is None:
             return proposal_action(args, goal, path, body)
-        require(not (args.owner or args.writes or args.task), "Proposal tasks must be unassigned")
-    else:
+        else:
+            require(action == "transition" and not args.task and args.value in ("APPROVED", "CANCELLED"),
+                    "Approve or cancel the legacy proposal")
+    if goal["state"] != "PROPOSED" or goal.get("branch") is not None:
         require(action != "revise", "Only unbound proposals can be revised")
         require(goal.get("worktree", storage.worktree()) == storage.worktree(), "Wrong worktree")
         require(goal.get("branch") == branch(), "Switch to the goal branch")
