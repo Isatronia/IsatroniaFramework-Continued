@@ -36,3 +36,57 @@ class MigrationCycle(unittest.TestCase):
             self.assertEqual([], list(storage.root().iterdir()))
         gov.git("switch", "-qc", "feat/fresh")
         self.assertEqual("G01", repo.create()["id"])
+
+
+class Proposals(unittest.TestCase):
+    def setUp(self):
+        self.repo = fixture.Release()
+        self.addCleanup(self.repo.doCleanups)
+        self.repo.setUp()
+        self.run_task("propose AUTO --title Draft --criteria AC01")
+
+    def run_task(self, command):
+        return tasks.main(command.split())
+
+    def test_unbound_revision_and_approval(self):
+        self.run_task("add G01 T01 --title Example --criteria AC01")
+        for command in (
+            "propose AUTO --title Test --criteria AC01 --approved",
+            "propose AUTO --title Test --criteria AC01 --writes file",
+            "assign G01 T01 --owner test --writes file",
+            "add G01 T02 --title Early --criteria AC01 --owner test",
+            "transition G01 APPROVED --approved",
+            "transition G01 DOCUMENTED",
+            "transition G01 BLOCKED --reason pending",
+            "rebase G01 --reason test",
+            "revise G01 --criteria AC02 --reason replace",
+        ):
+            with self.subTest(command=command), self.assertRaises(ValueError):
+                self.run_task(command)
+        draft = self.run_task("revise G01 --title Updated --criteria AC01 --reason detail")
+        self.assertEqual("Draft", draft["revisions"][0]["title"])
+        self.assertEqual("PROPOSED", draft["state"])
+        self.assertIsNone(draft["branch"])
+        self.assertEqual({}, self.run_task("resume G01")["owners"])
+        with self.assertRaisesRegex(ValueError, "Open goal"):
+            self.repo.publish()
+        self.repo.change("next")
+        gov.git("switch", "-qc", "feat/implementation")
+        with self.assertRaisesRegex(ValueError, "Explicit approval"):
+            self.run_task("transition G01 APPROVED")
+        approved = self.run_task("transition G01 APPROVED --approved")
+        self.assertEqual(("APPROVED", "feat/implementation", tasks.dev()),
+                         (approved["state"], approved["branch"], approved["base"]))
+        self.assertEqual({"T01": "PENDING"}, self.run_task("status G01")["tasks"])
+        with self.assertRaises(ValueError):
+            self.run_task("revise G01 --title Late --reason test")
+
+    def test_cancel_and_l1_ownership(self):
+        self.run_task("transition G01 CANCELLED --reason withdrawn")
+        second = self.run_task("propose AUTO --title Second --criteria AC01 --level L1")
+        self.assertEqual("G02", second["id"])
+        gov.git("switch", "-qc", "feat/new")
+        with self.assertRaises(ValueError):
+            self.run_task("transition G02 APPROVED --approved")
+        self.run_task("transition G02 APPROVED --approved --writes file")
+        self.assertIn("file", self.run_task("resume G02")["owners"])
