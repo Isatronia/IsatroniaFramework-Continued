@@ -57,3 +57,10 @@ add_test(
     WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
 )
 set_tests_properties(IsatroniaBackendTests PROPERTIES TIMEOUT 60)
+
+add_test(
+    NAME IsatroniaWicTests
+    COMMAND IsatroniaWicTests
+    WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+)
+set_tests_properties(IsatroniaWicTests PROPERTIES TIMEOUT 30)
