@@ -1,3 +1,113 @@
+set_property(GLOBAL PROPERTY ISATRONIA_TEST_MANIFEST_ENTRIES "")
+
+function(_isatronia_json_escape out_var value)
+    string(REPLACE "\\" "\\\\" _escaped "${value}")
+    string(REPLACE "\"" "\\\"" _escaped "${_escaped}")
+    string(REPLACE "\n" "\\n" _escaped "${_escaped}")
+    string(REPLACE "\r" "\\r" _escaped "${_escaped}")
+    string(REPLACE "\t" "\\t" _escaped "${_escaped}")
+    set(${out_var} "${_escaped}" PARENT_SCOPE)
+endfunction()
+
+function(_isatronia_attributes_to_json out_var attr_list)
+    set(_pairs "")
+    foreach(_attr IN LISTS attr_list)
+        string(FIND "${_attr}" "=" _eq_pos)
+        if(_eq_pos GREATER 0)
+            string(SUBSTRING "${_attr}" 0 ${_eq_pos} _key)
+            math(EXPR _val_pos "${_eq_pos} + 1")
+            string(SUBSTRING "${_attr}" ${_val_pos} -1 _val)
+            _isatronia_json_escape(_esc_key "${_key}")
+            _isatronia_json_escape(_esc_val "${_val}")
+            if(_val STREQUAL "true" OR _val STREQUAL "false")
+                list(APPEND _pairs "\"${_esc_key}\": ${_val}")
+            else()
+                list(APPEND _pairs "\"${_esc_key}\": \"${_esc_val}\"")
+            endif()
+        else()
+            message(FATAL_ERROR "Invalid test attribute '${_attr}'; expected key=value.")
+        endif()
+    endforeach()
+    string(JOIN ", " _body ${_pairs})
+    set(${out_var} "{${_body}}" PARENT_SCOPE)
+endfunction()
+
+function(isatronia_register_gtest_target)
+    cmake_parse_arguments(ARG "" "TARGET;MODULE;LEVEL;TIMEOUT;WORKING_DIRECTORY" "ATTRIBUTES;PROPERTIES" ${ARGN})
+    if(NOT ARG_TARGET OR NOT ARG_MODULE OR NOT ARG_LEVEL OR NOT ARG_TIMEOUT)
+        message(FATAL_ERROR "isatronia_register_gtest_target requires TARGET, MODULE, LEVEL, and TIMEOUT.")
+    endif()
+    if(NOT ARG_WORKING_DIRECTORY)
+        set(ARG_WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+    endif()
+
+    set(_props LABELS "${ARG_MODULE};${ARG_LEVEL}" TIMEOUT ${ARG_TIMEOUT})
+    if(ARG_PROPERTIES)
+        list(APPEND _props ${ARG_PROPERTIES})
+    endif()
+
+    gtest_discover_tests(${ARG_TARGET}
+        WORKING_DIRECTORY "${ARG_WORKING_DIRECTORY}"
+        TEST_PREFIX "${ARG_MODULE}."
+        PROPERTIES ${_props}
+    )
+
+    _isatronia_attributes_to_json(_attrs_json "${ARG_ATTRIBUTES}")
+    _isatronia_json_escape(_esc_wd "${ARG_WORKING_DIRECTORY}")
+    set(_entry "    {\"kind\": \"gtest_target\", \"target\": \"${ARG_TARGET}\", \"module\": \"${ARG_MODULE}\", \"level\": \"${ARG_LEVEL}\", \"timeout\": ${ARG_TIMEOUT}, \"executable\": \"$<TARGET_FILE:${ARG_TARGET}>\", \"working_directory\": \"${_esc_wd}\", \"attributes\": ${_attrs_json}}")
+    get_property(_existing GLOBAL PROPERTY ISATRONIA_TEST_MANIFEST_ENTRIES)
+    list(APPEND _existing "${_entry}")
+    set_property(GLOBAL PROPERTY ISATRONIA_TEST_MANIFEST_ENTRIES "${_existing}")
+endfunction()
+
+function(isatronia_register_demo_system_test)
+    cmake_parse_arguments(ARG "" "ID;MODULE;LEVEL;SUITE;CASE;TARGET;TIMEOUT;WORKING_DIRECTORY" "ARGS;ATTRIBUTES" ${ARGN})
+    if(NOT ARG_ID OR NOT ARG_MODULE OR NOT ARG_LEVEL OR NOT ARG_TARGET OR NOT ARG_TIMEOUT OR NOT ARG_WORKING_DIRECTORY)
+        message(FATAL_ERROR "isatronia_register_demo_system_test requires ID, MODULE, LEVEL, TARGET, TIMEOUT, and WORKING_DIRECTORY.")
+    endif()
+    if(NOT ARG_SUITE)
+        set(ARG_SUITE "Smoke")
+    endif()
+    if(NOT ARG_CASE)
+        set(ARG_CASE "${ARG_ID}")
+    endif()
+
+    add_test(
+        NAME "${ARG_ID}"
+        COMMAND ${ARG_TARGET} ${ARG_ARGS}
+        WORKING_DIRECTORY "${ARG_WORKING_DIRECTORY}"
+    )
+    set_tests_properties("${ARG_ID}" PROPERTIES
+        LABELS "${ARG_MODULE};${ARG_LEVEL}"
+        TIMEOUT ${ARG_TIMEOUT}
+    )
+
+    set(_args_json_items "")
+    foreach(_arg IN LISTS ARG_ARGS)
+        _isatronia_json_escape(_esc_arg "${_arg}")
+        list(APPEND _args_json_items "\"${_esc_arg}\"")
+    endforeach()
+    string(JOIN ", " _args_json ${_args_json_items})
+
+    _isatronia_attributes_to_json(_attrs_json "${ARG_ATTRIBUTES}")
+    _isatronia_json_escape(_esc_wd "${ARG_WORKING_DIRECTORY}")
+    set(_entry "    {\"kind\": \"direct\", \"id\": \"${ARG_ID}\", \"module\": \"${ARG_MODULE}\", \"level\": \"${ARG_LEVEL}\", \"suite\": \"${ARG_SUITE}\", \"case\": \"${ARG_CASE}\", \"target\": \"${ARG_TARGET}\", \"executable\": \"$<TARGET_FILE:${ARG_TARGET}>\", \"args\": [${_args_json}], \"working_directory\": \"${_esc_wd}\", \"timeout\": ${ARG_TIMEOUT}, \"attributes\": ${_attrs_json}}")
+    get_property(_existing GLOBAL PROPERTY ISATRONIA_TEST_MANIFEST_ENTRIES)
+    list(APPEND _existing "${_entry}")
+    set_property(GLOBAL PROPERTY ISATRONIA_TEST_MANIFEST_ENTRIES "${_existing}")
+endfunction()
+
+function(isatronia_write_test_manifest)
+    get_property(_entries GLOBAL PROPERTY ISATRONIA_TEST_MANIFEST_ENTRIES)
+    string(JOIN ",\n" _entries_json ${_entries})
+    set(_content "{\n  \"schema_version\": 1,\n  \"config\": \"$<CONFIG>\",\n  \"entries\": [\n${_entries_json}\n  ]\n}\n")
+    file(GENERATE
+        OUTPUT "${CMAKE_BINARY_DIR}/test-targets-$<CONFIG>.json"
+        CONTENT "${_content}"
+    )
+endfunction()
+
+# Legacy registrations retained during T02; replaced by GoogleTest targets in T03.
 set(_isatronia_required_test_assets
     "${CMAKE_SOURCE_DIR}/rcs/chara/chara.ase"
     "${CMAKE_SOURCE_DIR}/rcs/sprites/charaSprite.ifsprite"

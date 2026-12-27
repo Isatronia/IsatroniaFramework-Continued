@@ -16,12 +16,16 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 
-enable_testing()
+include(CTest)
 
 add_subdirectory(IsatroniaFrame)
 add_subdirectory(IsatroniaDemoProject)
-add_subdirectory(test)
 
 set_property(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" PROPERTY VS_STARTUP_PROJECT IsatroniaDemoProject)
 
-include(cmake/Tests.cmake)
+if(BUILD_TESTING)
+    include(cmake/GoogleTest.cmake)
+    include(cmake/Tests.cmake)
+    add_subdirectory(test)
+    isatronia_write_test_manifest()
+endif()
