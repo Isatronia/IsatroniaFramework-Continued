@@ -377,8 +377,3 @@ CMakeUserPresets.json
 # Art Resources for demo
 /rcs/
 /IsatroniaDemoProject/rcs/
-
-/test/*
-!/test/CMakeLists.txt
-!/test/*.cpp
-!/test/*.h

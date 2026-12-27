@@ -7,6 +7,7 @@
 ## 开发
 
 - [构建与验证](development/build.zh.md)
+- [测试契约](development/testing.zh.md)
 - [文档规则](guidelines/documentation.zh.md)
 - [变更审查与提交](development/workflow.zh.md)
 - [治理命令行](development/tools.zh.md)
