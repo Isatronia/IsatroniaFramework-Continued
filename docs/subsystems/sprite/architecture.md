@@ -19,9 +19,9 @@ Each clip uses a single frame duration. Nonpositive frame durations count as 100
 An [`.ifsprite` file](../../../rcs/sprites/charaSprite.ifsprite) selects one of two forms. Mixing them or supplying neither raises an error. Relative paths resolve from the process working directory. The supplied example contains a machine-specific absolute path.
 
 - `sprite` delegates to the Aseprite adapter and uses its scale mode regardless of the configuration's `mode`.
-- Each `clip <name>` points to a [clip file](../resource/architecture.md). The [configuration loader](../../../IsatroniaFrame/Isatronia/Sprite/IfspriteSpriteLoader.cpp) recognizes `fixed` (default), `repeat` and the literal spelling `strech` for stretching.
+- Each `clip <name>` points to a [clip file](../resource/architecture.md), supporting mixed BMP, JPEG, and PNG `.ifclip` entries. The [configuration loader](../../../IsatroniaFrame/Isatronia/Sprite/IfspriteSpriteLoader.cpp) recognizes `fixed` (default), `repeat` and the literal spelling `strech` for stretching. Duplicate clip keys release the previous animation ID, and any loading failure rolls back all previously loaded animations and images before rethrowing.
 
-Both forms accept `TransparentKeyRGB` in `#RRGGBBAA` format. Invalid values throw. The Aseprite adapter passes the configured key to the decoder. For named clips the configuration loader applies the same four-channel rule to loaded images.
+Both forms accept `TransparentKeyRGB` in `#RRGGBBAA` format. Invalid values throw. The Aseprite adapter passes the configured key to the decoder. For named clips the configuration loader applies the same four-channel matching rule across all loaded frames, refreshing the `Image` revision via `setLoadState(true)` when any pixel changes.
 
 ## Playback and release
 
