@@ -7,7 +7,7 @@
 //
 // Description:
 // Platform-neutral rendering types.  No platform-specific headers.
-// All rendering backends (DDraw, D2D, D3D12) consume these same types.
+// All rendering backends consume these shared types.
 //--------------------------------------------------------------------------------------
 #pragma once
 
@@ -22,7 +22,7 @@ namespace Isatronia::Rendering {
 	enum class BackendType
 	{
 		DDraw,
-		D2D,
+		D2D, // Legacy backend identifier for command-line compatibility.
 		D3D12,
 		OpenGL,
 		Auto
