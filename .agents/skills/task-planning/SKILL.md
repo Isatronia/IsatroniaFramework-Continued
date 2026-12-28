@@ -6,7 +6,7 @@ description: Scope a goal, choose a review level and divide work into recoverabl
 
 Apply [classification](../../../docs/development/workflow.md#classification) to the whole request. Trace the behavior from the [architecture entry](../../../docs/architecture.md). Resolve consequential choices with the user and record which observable outcomes establish success.
 
-Keep exploration and unapproved plans in chat. After approval use create AUTO --approved. Use create G01+ --inherit only for a correction within the approved scope after READY. Obtain fresh approval for changed requirements or design. Use the [task commands](../../../docs/development/tasks.md) to create the required records. Adapt these prompts in their bodies and omit unused sections. Keep generated state in the tool.
+Keep exploration in chat. Persist a requested formal plan with propose AUTO. Share its ID and path for review. Use revise with a reason for changes. After explicit approval create a fresh branch from dev and run transition G01 APPROVED --approved with the actual ID. Use create AUTO --approved only for approved plans without an ID. Use create G01+ --inherit only for a correction within the approved scope after READY. Obtain fresh approval for changed requirements or design. Use the [task commands](../../../docs/development/tasks.md) to create the required records. Adapt these prompts in their bodies and omit unused sections. Keep generated state in the tool.
 
 ## Goal template
 
