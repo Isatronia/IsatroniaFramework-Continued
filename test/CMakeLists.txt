@@ -142,6 +142,7 @@ isatronia_register_gtest_target(
 _isatronia_add_gtest_executable(IsatroniaRenderingIntegrationTests IsatroniaTestDeviceSupport
     SOURCES
         Rendering/Integration/D3D12RenderingTests.cpp
+        Rendering/Integration/DDrawPresentationTests.cpp
 )
 isatronia_register_gtest_target(
     TARGET IsatroniaRenderingIntegrationTests
@@ -153,7 +154,7 @@ isatronia_register_gtest_target(
         "requires_gpu=true"
         "requires_filesystem=false"
         "requires_real_assets=false"
-        "backend=d3d12"
+        "backend=d3d12,ddraw"
 )
 
 # Resource / Integration

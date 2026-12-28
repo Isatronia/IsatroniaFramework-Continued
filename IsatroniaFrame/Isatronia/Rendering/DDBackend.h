@@ -22,13 +22,13 @@ namespace Isatronia::Rendering
 		explicit DDBackend(bool _FULL_SCREEN = false) : _mFullScreen(_FULL_SCREEN) {}
 		~DDBackend() override;
 		void initialize(void* window, unsigned __int32 width, unsigned __int32 height) override;
-		void resize(unsigned __int32 _WIDTH, unsigned __int32 _HEIGHT) override;
+		void resize(unsigned __int32 width, unsigned __int32 height) override;
 		void stop() noexcept override;
 
 		[[nodiscard]] BackendType backendType() const noexcept override { return BackendType::DDraw; }
 		[[nodiscard]] bool supports(BackendCapability) const noexcept override { return false; }
 		[[nodiscard]] bool isAvailable() const noexcept override { return _mAvailable.load(); }
-		[[nodiscard]] bool supportsReadback() const noexcept override { return false; }
+		[[nodiscard]] bool supportsReadback() const noexcept override { return true; }
 
 		void beginFrame() override;
 		[[nodiscard]] std::optional<BackendFrameResult> present(const RenderBatch& batch) override;
@@ -37,26 +37,29 @@ namespace Isatronia::Rendering
 	protected:
 		virtual HRESULT lockSurface(DDSURFACEDESC2& _DESC);
 		virtual HRESULT unlockSurface() noexcept;
-		virtual HRESULT presentSurface();
+		virtual std::optional<ReadbackImage> captureReadback() const;
+		virtual HRESULT presentSurface(IDirectDrawSurface7& _TARGET, RECT _DEST, IDirectDrawSurface7& _SOURCE, RECT _SRC);
 
 	private:
 		void createSurfaces();
-		void attachClipper();
+		HRESULT createBackBuffer(DWORD _WIDTH, DWORD _HEIGHT);
+		HRESULT discardFrame() noexcept;
 		void checkSurface(HRESULT _HR);
 		void drawOverlay();
 		void renderTargetWithTiling(const RenderCommand2D& target);
 		void drawImageToDDSurface(Resource::Image& image, const RECT& srcRect, const RECT& destRect, ScaleMode mode);
-		void plotPixel(__int32 x, __int32 y, __int32 r, __int32 g, __int32 b, __int32 a);
+		void plotPixel(__int32 _X, __int32 _Y, const Resource::RGBAInfo& _COLOR);
 
+	private:
 		const bool _mFullScreen;
+		HWND _mWindow = nullptr;
 		std::atomic<bool> _mAvailable{ false };
 		Microsoft::WRL::ComPtr<IDirectDraw7> _mDD;
 		Microsoft::WRL::ComPtr<IDirectDrawSurface7> _mPrimary;
 		Microsoft::WRL::ComPtr<IDirectDrawSurface7> _mBackBuffer;
-		Microsoft::WRL::ComPtr<IDirectDrawClipper> _mClipper;
 		RECT _mBounds{};
 		DDSURFACEDESC2 _mSurface{};
-		DDPIXELFORMAT _mPixelFormat{};
+		std::optional<ReadbackImage> _mCapture;
 		std::optional<BackendFrameResult> _mLockFailure;
 		bool _mLocked = false;
 		bool _mDeferred = false;

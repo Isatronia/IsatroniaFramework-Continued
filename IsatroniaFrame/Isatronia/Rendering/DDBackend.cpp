@@ -5,10 +5,11 @@
 // Licensed under the MIT License.
 //--------------------------------------------------------------------------------------
 #include "DDBackend.h"
-#include "../Framework/Macro.h"
 
 #include <algorithm>
+#include <bit>
 #include <cstddef>
+#include <cstdlib>
 #include <cstring>
 #include <limits>
 #include <new>
@@ -25,6 +26,8 @@ namespace Isatronia::Rendering
 {
 	namespace
 	{
+		constexpr DWORD g_maxExtent = (std::numeric_limits<LONG>::max)();
+
 		void RequireSuccess(HRESULT _HR, const char* _STEP)
 		{
 			if (FAILED(_HR))
@@ -37,6 +40,100 @@ namespace Isatronia::Rendering
 		{
 			const Framework::TimePoint failure = Framework::Clock::now();
 			return { failure, failure, static_cast<__int32>(_HR), std::nullopt };
+		}
+
+		DWORD ChannelMax(DWORD _MASK)
+		{
+			return 0 == _MASK ? 0 : _MASK >> std::countr_zero(_MASK);
+		}
+
+		bool SupportedFormat(const DDPIXELFORMAT& format)
+		{
+			const DWORD bits = format.dwRGBBitCount;
+			const DWORD rgb = format.dwRBitMask | format.dwGBitMask | format.dwBBitMask;
+			const DWORD alpha = format.dwRGBAlphaBitMask;
+			if ((DDPF_RGB != format.dwFlags && (DDPF_RGB | DDPF_ALPHAPIXELS) != format.dwFlags)
+				|| (0 != (format.dwFlags & DDPF_ALPHAPIXELS)) != (0 != alpha)
+				|| 0 != (rgb & alpha) || 0 != (format.dwRBitMask & format.dwGBitMask)
+				|| 0 != ((format.dwRBitMask | format.dwGBitMask) & format.dwBBitMask))
+			{
+				return false;
+			}
+			const DWORD r = ChannelMax(format.dwRBitMask);
+			const DWORD g = ChannelMax(format.dwGBitMask);
+			const DWORD b = ChannelMax(format.dwBBitMask);
+			if (15 == bits || 16 == bits)
+			{
+				return 0 == alpha && 0xffff >= rgb && 31 == r && 31 == b && (31 == g || (16 == bits && 63 == g));
+			}
+			return 255 == r && 255 == g && 255 == b
+				&& ((24 == bits && 0xffffff == rgb && 0 == alpha)
+					|| (32 == bits && (0 == alpha || 255 == ChannelMax(alpha))));
+		}
+
+		HRESULT CheckBackBuffer(IDirectDrawSurface7& _SURFACE)
+		{
+			DDPIXELFORMAT format{};
+			format.dwSize = sizeof(format);
+			const HRESULT hr = _SURFACE.GetPixelFormat(&format);
+			if (FAILED(hr))
+			{
+				return hr;
+			}
+			return SupportedFormat(format) ? DD_OK : DDERR_INVALIDPIXELFORMAT;
+		}
+
+		DWORD PixelBytes(const DDSURFACEDESC2& _SURFACE)
+		{
+			return (_SURFACE.ddpfPixelFormat.dwRGBBitCount + 7) / 8;
+		}
+
+		bool ValidLayout(const DDSURFACEDESC2& _SURFACE, const RECT& _BOUNDS)
+		{
+			if (static_cast<DWORD>(_BOUNDS.right) != _SURFACE.dwWidth
+				|| static_cast<DWORD>(_BOUNDS.bottom) != _SURFACE.dwHeight || !SupportedFormat(_SURFACE.ddpfPixelFormat))
+			{
+				return false;
+			}
+			const __int64 pitch = std::abs(static_cast<__int64>(_SURFACE.lPitch));
+			const __int64 row = static_cast<__int64>(_SURFACE.dwWidth) * PixelBytes(_SURFACE);
+			return row <= pitch && pitch * (_SURFACE.dwHeight - 1) + row <= (std::numeric_limits<ptrdiff_t>::max)();
+		}
+
+		BYTE* Row(const DDSURFACEDESC2& _SURFACE, DWORD _Y)
+		{
+			return static_cast<BYTE*>(_SURFACE.lpSurface) + static_cast<ptrdiff_t>(_Y) * _SURFACE.lPitch;
+		}
+
+		void ClearSurface(const DDSURFACEDESC2& _SURFACE)
+		{
+			const DWORD black = _SURFACE.ddpfPixelFormat.dwRGBAlphaBitMask;
+			const size_t rowBytes = static_cast<size_t>(_SURFACE.dwWidth) * PixelBytes(_SURFACE);
+			for (DWORD y = 0; y < _SURFACE.dwHeight; ++y)
+			{
+				BYTE* const row = Row(_SURFACE, y);
+				if (0 == black)
+				{
+					std::memset(row, 0, rowBytes);
+					continue;
+				}
+				for (size_t x = 0; x < rowBytes; x += sizeof(black))
+				{
+					std::memcpy(row + x, &black, sizeof(black));
+				}
+			}
+		}
+
+		BYTE ReadChannel(DWORD _PIXEL, DWORD _MASK)
+		{
+			const DWORD value = (_PIXEL & _MASK) >> std::countr_zero(_MASK);
+			const DWORD maximum = ChannelMax(_MASK);
+			return static_cast<BYTE>((value * 255 + maximum / 2) / maximum);
+		}
+
+		DWORD PackChannel(DWORD _VALUE, DWORD _MASK)
+		{
+			return ((_VALUE * ChannelMax(_MASK) + 127) / 255) << std::countr_zero(_MASK);
 		}
 
 		std::pair<__int32, __int32> FixedModeCalculator(__int32 _X, __int32 _Y, const RECT& _SRC, const RECT& _DEST)
@@ -73,29 +170,27 @@ namespace Isatronia::Rendering
 	void DDBackend::initialize(void* window, unsigned __int32 width, unsigned __int32 height)
 	{
 		stop();
-		constexpr unsigned __int32 maxExtent = static_cast<unsigned __int32>((std::numeric_limits<LONG>::max)());
 		if (!IsWindow(static_cast<HWND>(window)) || 0 == width || 0 == height
-			|| maxExtent < width || maxExtent < height)
+			|| g_maxExtent < width || g_maxExtent < height)
 		{
 			throw std::runtime_error("DirectDraw requires a valid window and positive client dimensions.");
 		}
 		try
 		{
+			_mWindow = static_cast<HWND>(window);
 			_mBounds = { 0, 0, static_cast<LONG>(width), static_cast<LONG>(height) };
 			RequireSuccess(DirectDrawCreateEx(nullptr, reinterpret_cast<void**>(_mDD.GetAddressOf()),
 				IID_IDirectDraw7, nullptr), "DirectDrawCreateEx");
 			const DWORD flags = _mFullScreen
 				? DDSCL_FULLSCREEN | DDSCL_ALLOWMODEX | DDSCL_EXCLUSIVE | DDSCL_ALLOWREBOOT
 				: DDSCL_NORMAL;
-			RequireSuccess(_mDD->SetCooperativeLevel(static_cast<HWND>(window), flags), "SetCooperativeLevel");
+			RequireSuccess(_mDD->SetCooperativeLevel(_mWindow, flags), "SetCooperativeLevel");
 			if (_mFullScreen)
 			{
 				RequireSuccess(_mDD->SetDisplayMode(width, height, 32, 0, 0), "SetDisplayMode");
 			}
 			createSurfaces();
-			attachClipper();
-			_mPixelFormat.dwSize = sizeof(_mPixelFormat);
-			RequireSuccess(_mPrimary->GetPixelFormat(&_mPixelFormat), "GetPixelFormat");
+			RequireSuccess(CheckBackBuffer(*_mBackBuffer.Get()), "Back buffer format");
 			_mAvailable.store(true);
 		}
 		catch (...)
@@ -125,51 +220,61 @@ namespace Isatronia::Rendering
 			RequireSuccess(_mPrimary->GetAttachedSurface(&caps, _mBackBuffer.GetAddressOf()), "GetAttachedSurface");
 			return;
 		}
-		desc = {};
+		RequireSuccess(createBackBuffer(_mBounds.right, _mBounds.bottom), "CreateSurface back buffer");
+		Microsoft::WRL::ComPtr<IDirectDrawClipper> clipper;
+		RequireSuccess(_mDD->CreateClipper(0, clipper.GetAddressOf(), nullptr), "CreateClipper");
+		RequireSuccess(clipper->SetHWnd(0, _mWindow), "SetHWnd");
+		RequireSuccess(_mPrimary->SetClipper(clipper.Get()), "SetClipper");
+	}
+
+	HRESULT DDBackend::createBackBuffer(DWORD _WIDTH, DWORD _HEIGHT)
+	{
+		DDSURFACEDESC2 desc{};
 		desc.dwSize = sizeof(desc);
-		desc.dwFlags = DDSD_CAPS | DDSD_HEIGHT | DDSD_WIDTH | DDSD_CKSRCBLT;
-		desc.dwHeight = static_cast<DWORD>(_mBounds.bottom);
-		desc.dwWidth = static_cast<DWORD>(_mBounds.right);
-		RequireSuccess(_mDD->CreateSurface(&desc, _mBackBuffer.GetAddressOf(), nullptr), "CreateSurface back buffer");
+		desc.dwFlags = DDSD_CAPS | DDSD_HEIGHT | DDSD_WIDTH;
+		desc.ddsCaps.dwCaps = DDSCAPS_OFFSCREENPLAIN | DDSCAPS_SYSTEMMEMORY;
+		desc.dwWidth = _WIDTH;
+		desc.dwHeight = _HEIGHT;
+		return _mDD->CreateSurface(&desc, _mBackBuffer.ReleaseAndGetAddressOf(), nullptr);
 	}
 
-	void DDBackend::attachClipper()
+	void DDBackend::resize(unsigned __int32 width, unsigned __int32 height)
 	{
-		RequireSuccess(_mDD->CreateClipper(0, _mClipper.GetAddressOf(), nullptr), "CreateClipper");
-		alignas(RGNDATA) std::byte storage[sizeof(RGNDATAHEADER) + sizeof(RECT)]{};
-		RGNDATA* const region = reinterpret_cast<RGNDATA*>(storage);
-		region->rdh = { sizeof(RGNDATAHEADER), RDH_RECTANGLES, 1, sizeof(RECT), _mBounds };
-		std::memcpy(storage + sizeof(RGNDATAHEADER), &_mBounds, sizeof(_mBounds));
-		RequireSuccess(_mClipper->SetClipList(region, 0), "SetClipList");
-		RequireSuccess(_mBackBuffer->SetClipper(_mClipper.Get()), "SetClipper");
-	}
-
-	void DDBackend::resize(unsigned __int32 _WIDTH, unsigned __int32 _HEIGHT)
-	{
-		// Keep the original blit extent. The windowed path only refreshes the primary format.
-		if (isAvailable() && 0 != _WIDTH && 0 != _HEIGHT)
+		if (!isAvailable() || _mFullScreen || 0 == width || 0 == height
+			|| (static_cast<DWORD>(_mBounds.right) == width && static_cast<DWORD>(_mBounds.bottom) == height))
 		{
-			checkSurface(_mPrimary->GetPixelFormat(&_mPixelFormat));
+			return;
 		}
+		// A pending frame belongs to the old surface. Never publish it against a different client size.
+		if ((_mLocked && FAILED(discardFrame())) || g_maxExtent < width || g_maxExtent < height
+			|| FAILED(createBackBuffer(width, height)) || FAILED(CheckBackBuffer(*_mBackBuffer.Get())))
+		{
+			stop();
+			return;
+		}
+		_mBounds = { 0, 0, static_cast<LONG>(width), static_cast<LONG>(height) };
+	}
+
+	HRESULT DDBackend::discardFrame() noexcept
+	{
+		const HRESULT hr = _mLocked ? unlockSurface() : DD_OK;
+		_mLocked = false;
+		_mDeferred = false;
+		_mLockFailure.reset();
+		_mSurface = {};
+		_mCapture.reset();
+		_mOverlay.clear();
+		return hr;
 	}
 
 	void DDBackend::stop() noexcept
 	{
 		_mAvailable.store(false);
-		if (_mLocked)
-		{
-			unlockSurface();
-		}
-		_mLocked = false;
-		_mDeferred = false;
-		_mLockFailure.reset();
-		_mSurface = {};
-		_mPixelFormat = {};
-		_mOverlay.clear();
-		_mClipper.Reset();
+		discardFrame();
 		_mBackBuffer.Reset();
 		_mPrimary.Reset();
 		_mDD.Reset();
+		_mWindow = nullptr;
 	}
 
 	void DDBackend::checkSurface(HRESULT _HR)
@@ -182,23 +287,51 @@ namespace Isatronia::Rendering
 
 	HRESULT DDBackend::lockSurface(DDSURFACEDESC2& _DESC)
 	{
-		return _mPrimary->Lock(nullptr, &_DESC, DDLOCK_SURFACEMEMORYPTR | DDLOCK_WAIT, nullptr);
+		return _mBackBuffer->Lock(nullptr, &_DESC, DDLOCK_SURFACEMEMORYPTR | DDLOCK_WAIT, nullptr);
 	}
 
 	HRESULT DDBackend::unlockSurface() noexcept
 	{
-		return _mPrimary->Unlock(nullptr);
+		return _mBackBuffer->Unlock(nullptr);
 	}
 
-	HRESULT DDBackend::presentSurface()
+	HRESULT DDBackend::presentSurface(IDirectDrawSurface7& _TARGET, RECT _DEST, IDirectDrawSurface7& _SOURCE, RECT _SRC)
 	{
 		if (_mFullScreen)
 		{
-			return _mPrimary->Flip(nullptr, DDFLIP_WAIT);
+			return _TARGET.Flip(nullptr, DDFLIP_WAIT);
 		}
-		RECT dest = _mBounds;
-		RECT src = _mBounds;
-		return _mPrimary->Blt(&dest, _mBackBuffer.Get(), &src, DDBLT_WAIT, nullptr);
+		return _TARGET.Blt(&_DEST, &_SOURCE, &_SRC, DDBLT_WAIT, nullptr);
+	}
+
+	std::optional<ReadbackImage> DDBackend::captureReadback() const
+	{
+		ReadbackImage image;
+		image.width = _mSurface.dwWidth;
+		image.height = _mSurface.dwHeight;
+		const unsigned __int64 count = static_cast<unsigned __int64>(image.width) * image.height;
+		if (count > image.rgbaPixels.max_size() / 4)
+		{
+			return std::nullopt;
+		}
+		image.rgbaPixels.resize(static_cast<size_t>(count) * 4);
+		BYTE* out = image.rgbaPixels.data();
+		const DDPIXELFORMAT& format = _mSurface.ddpfPixelFormat;
+		const DWORD bytes = PixelBytes(_mSurface);
+		for (DWORD y = 0; y < image.height; ++y)
+		{
+			const BYTE* pixel = Row(_mSurface, y);
+			for (DWORD x = 0; x < image.width; ++x, pixel += bytes)
+			{
+				DWORD value = 0;
+				std::memcpy(&value, pixel, bytes);
+				*out++ = ReadChannel(value, format.dwRBitMask);
+				*out++ = ReadChannel(value, format.dwGBitMask);
+				*out++ = ReadChannel(value, format.dwBBitMask);
+				*out++ = 0 == format.dwRGBAlphaBitMask ? 255 : ReadChannel(value, format.dwRGBAlphaBitMask);
+			}
+		}
+		return image;
 	}
 
 	void DDBackend::beginFrame()
@@ -225,9 +358,14 @@ namespace Isatronia::Rendering
 		{
 			return EarlyFailure(E_FAIL);
 		}
+		if (!ValidLayout(_mSurface, _mBounds))
+		{
+			return EarlyFailure(DDERR_INVALIDPIXELFORMAT);
+		}
 
 		try
 		{
+			ClearSurface(_mSurface);
 			for (const RenderCommand2D& _COMMAND : batch.commands)
 			{
 				renderTargetWithTiling(_COMMAND);
@@ -244,6 +382,18 @@ namespace Isatronia::Rendering
 		{
 			// Tile worker launch failed. Already started workers have joined on scope exit.
 			return EarlyFailure(E_FAIL);
+		}
+		if (batch.captureReadback)
+		{
+			try
+			{
+				_mCapture = captureReadback();
+			}
+			catch (const std::bad_alloc&)
+			{
+				// A missing optional image must not invalidate a completed draw.
+				_mCapture.reset();
+			}
 		}
 		_mDeferred = true;
 		return std::nullopt;
@@ -264,24 +414,40 @@ namespace Isatronia::Rendering
 			return std::nullopt;
 		}
 		_mDeferred = false;
+		auto capture = std::exchange(_mCapture, std::nullopt);
 		if (FAILED(unlock))
 		{
 			_mOverlay.clear();
 			return EarlyFailure(unlock);
 		}
 
+		RECT dest = _mBounds;
+		if (!_mFullScreen)
+		{
+			POINT origin{};
+			if (!ClientToScreen(_mWindow, &origin) || !OffsetRect(&dest, origin.x, origin.y))
+			{
+				_mOverlay.clear();
+				return EarlyFailure(E_FAIL);
+			}
+		}
+
 		BackendFrameResult result;
 		result.presentCallStartTime = Framework::Clock::now();
-		const HRESULT hr = presentSurface();
+		const HRESULT hr = presentSurface(*_mPrimary.Get(), dest, *_mBackBuffer.Get(), _mBounds);
 		result.presentCallEndTime = Framework::Clock::now();
 		if (FAILED(hr))
 		{
 			result.errorCode = static_cast<__int32>(hr);
 			checkSurface(hr);
 		}
-		else if (!_mOverlay.empty())
+		else
 		{
-			drawOverlay();
+			result.readback = std::move(capture);
+			if (!_mOverlay.empty())
+			{
+				drawOverlay();
+			}
 		}
 		_mOverlay.clear();
 		return result;
@@ -289,10 +455,13 @@ namespace Isatronia::Rendering
 
 	void DDBackend::drawOverlay()
 	{
-		HDC dc = nullptr;
-		const HRESULT hr = _mPrimary->GetDC(&dc);
-		checkSurface(hr);
-		if (SUCCEEDED(hr))
+		// A window DC already has a client origin and a visible-region clip.
+		HDC dc = _mFullScreen ? nullptr : GetDC(_mWindow);
+		if (_mFullScreen)
+		{
+			checkSurface(_mPrimary->GetDC(&dc));
+		}
+		if (nullptr != dc)
 		{
 			const COLORREF foreground = SetTextColor(dc, RGB(255, 255, 255));
 			const COLORREF background = SetBkColor(dc, RGB(0, 0, 0));
@@ -304,43 +473,31 @@ namespace Isatronia::Rendering
 			SetTextColor(dc, foreground);
 			SetBkColor(dc, background);
 			SetBkMode(dc, mode);
-			_mPrimary->ReleaseDC(dc);
+			if (_mFullScreen)
+			{
+				checkSurface(_mPrimary->ReleaseDC(dc));
+			}
+			else
+			{
+				ReleaseDC(_mWindow, dc);
+			}
 		}
 	}
 
-	void DDBackend::plotPixel(__int32 x, __int32 y, __int32 r, __int32 g, __int32 b, __int32 a)
+	void DDBackend::plotPixel(__int32 _X, __int32 _Y, const Resource::RGBAInfo& _COLOR)
 	{
-		// Retain the legacy origin, color key and packing until the surface correctness pass.
-		if (0 >= x || 0 >= y || static_cast<DWORD>(x) >= _mSurface.dwWidth
-			|| static_cast<DWORD>(y) >= _mSurface.dwHeight || (0 == r && 255 == g && 0 == b))
+		if (0 > _X || 0 > _Y || static_cast<DWORD>(_X) >= _mSurface.dwWidth
+			|| static_cast<DWORD>(_Y) >= _mSurface.dwHeight || (0 == _COLOR.r && 255 == _COLOR.g && 0 == _COLOR.b))
 		{
 			return;
 		}
 
-		const DWORD bits = _mPixelFormat.dwRGBBitCount;
-		const __int32 stride = 16 >= bits ? 2 : 4;
-		if (x >= _mSurface.lPitch / stride)
-		{
-			return;
-		}
-		const size_t offset = static_cast<size_t>(x) + static_cast<size_t>(y) * (_mSurface.lPitch / stride);
-		switch (bits)
-		{
-		case 15:
-			static_cast<USHORT*>(_mSurface.lpSurface)[offset] = static_cast<UCHAR>(__RGB16BIT555(r, g, b));
-			break;
-		case 16:
-			static_cast<USHORT*>(_mSurface.lpSurface)[offset] = static_cast<UCHAR>(__RGB16BIT565(r, g, b));
-			break;
-		case 24:
-			static_cast<UINT*>(_mSurface.lpSurface)[offset] = __RGB32BIT(0, r, g, b);
-			break;
-		case 32:
-			static_cast<UINT*>(_mSurface.lpSurface)[offset] = __RGB32BIT(a, r, g, b);
-			break;
-		default:
-			break;
-		}
+		const DDPIXELFORMAT& format = _mSurface.ddpfPixelFormat;
+		const DWORD bytes = PixelBytes(_mSurface);
+		const DWORD pixel = PackChannel(_COLOR.r, format.dwRBitMask) | PackChannel(_COLOR.g, format.dwGBitMask)
+			| PackChannel(_COLOR.b, format.dwBBitMask)
+			| (0 == format.dwRGBAlphaBitMask ? 0 : PackChannel(_COLOR.a, format.dwRGBAlphaBitMask));
+		std::memcpy(Row(_mSurface, _Y) + static_cast<size_t>(_X) * bytes, &pixel, bytes);
 	}
 
 	void DDBackend::renderTargetWithTiling(const RenderCommand2D& target)
@@ -392,8 +549,7 @@ namespace Isatronia::Rendering
 				{
 					continue;
 				}
-				const Resource::RGBAInfo& color = image.getPixelRGBA(srcX, srcY);
-				plotPixel(x, y, color.r, color.g, color.b, color.a);
+				plotPixel(x, y, image.getPixelRGBA(srcX, srcY));
 			}
 		}
 	}
