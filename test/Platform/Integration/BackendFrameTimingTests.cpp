@@ -8,9 +8,11 @@
 
 #include <memory>
 #include <stdexcept>
+#include <string>
 #include <utility>
 #include <vector>
 
+#include "Isatronia/Rendering/D3D12Backend.h"
 #include "Isatronia/Rendering/DDBackend.h"
 #include "Support/ScopeExit.h"
 #include "Support/ScopedResourceManagers.h"
@@ -515,3 +517,85 @@ TEST(BackendFrameTiming, DDrawLockUnlockAndPresentFailures)
 	EXPECT_EQ(FramePresentStatus::Failed, context.lastFrameTiming().status);
 	EXPECT_EQ(ReadbackRequestResult::Unavailable, context.requestNextFrameReadback());
 }
+
+namespace
+{
+	struct BackendCase
+	{
+		Isatronia::Rendering::BackendType type;
+		ReadbackRequestResult request;
+		const char* name;
+	};
+
+	class BackendFrameContract : public testing::TestWithParam<BackendCase>
+	{
+	};
+}
+
+TEST_P(BackendFrameContract, StopBeforePresentAndResume)
+{
+	namespace Rendering = Isatronia::Rendering;
+	const BackendCase& instance = GetParam();
+	std::unique_ptr<Rendering::IRenderBackend> backend;
+	if (Rendering::BackendType::D3D12 == instance.type)
+	{
+		backend = std::make_unique<Rendering::D3D12Backend>();
+	}
+	else
+	{
+		backend = std::make_unique<Rendering::DDBackend>();
+	}
+
+	ScopedImageManager images;
+	Isatronia::TestSupport::TestApp app(GetModuleHandleW(nullptr), std::move(backend));
+	Rendering::IRenderingContext& context = app.renderingContext();
+	ASSERT_EQ(instance.type, context.backendType());
+	app.initialize();
+	ASSERT_EQ(app.getMainWnd(), context.nativeWindowHandle());
+	const size_t id = CreateManagedRedImage(255, 4, 4);
+	ASSERT_EQ(instance.request, context.requestNextFrameReadback());
+	context.beginFrame();
+	context.submit(RenderCommand2D{ ImageManager::get(id), RECT{ 8, 8, 12, 12 }, ScaleMode::Fixed });
+	context.drawDebugText(16, 16, L"discard");
+	app.stopRendering();
+	context.endFrame();
+	EXPECT_EQ(nullptr, context.nativeWindowHandle());
+	EXPECT_EQ(ReadbackRequestResult::Unavailable, context.requestNextFrameReadback());
+	EXPECT_EQ(FramePresentStatus::NotPresented, context.lastFrameTiming().status);
+	EXPECT_EQ(0ULL, context.lastFrameTiming().frameIndex);
+
+	app.reinitializeForTest();
+	ASSERT_EQ(app.getMainWnd(), context.nativeWindowHandle());
+	context.beginFrame();
+	context.present();
+	context.endFrame();
+	const FrameTimingRecord first = context.lastFrameTiming();
+	ASSERT_TRUE(Isatronia::TestSupport::TimingRecordSucceeded(first));
+	EXPECT_EQ(1ULL, first.frameIndex);
+	ReadbackImage image;
+	EXPECT_FALSE(context.takeLastReadback(image));
+
+	ASSERT_EQ(instance.request, context.requestNextFrameReadback());
+	context.beginFrame();
+	context.present();
+	context.endFrame();
+	const FrameTimingRecord second = context.lastFrameTiming();
+	ASSERT_TRUE(Isatronia::TestSupport::TimingRecordSucceeded(second, &first.presentCallEndTime));
+	EXPECT_EQ(2ULL, second.frameIndex);
+	if (ReadbackRequestResult::Accepted == instance.request)
+	{
+		ASSERT_TRUE(context.takeLastReadback(image));
+		EXPECT_EQ(second.frameIndex, image.frameIndex);
+		EXPECT_TRUE(ReadbackRectAllBlack(image, 0, 0, 96, 48));
+	}
+	EXPECT_FALSE(context.takeLastReadback(image));
+	ImageManager::release(id);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+	,
+	BackendFrameContract,
+	testing::Values(
+		BackendCase{ Isatronia::Rendering::BackendType::D3D12, ReadbackRequestResult::Accepted, "D3D12" },
+		BackendCase{ Isatronia::Rendering::BackendType::DDraw, ReadbackRequestResult::Unsupported, "DDraw" }),
+	[](const testing::TestParamInfo<BackendCase>& _CASE) { return std::string(_CASE.param.name); });

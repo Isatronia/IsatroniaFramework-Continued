@@ -478,10 +478,6 @@ namespace
 	{
 	public:
 		using D3D12Backend::hasPendingReadback;
-		HRESULT mPresentError = S_OK;
-		bool mFailCapture = false;
-		unsigned __int32 mRecorded = 0;
-		unsigned __int32 mConsumes = 0;
 
 	protected:
 		HRESULT presentVSync() override
@@ -498,6 +494,12 @@ namespace
 			++mConsumes;
 			return !mFailCapture && D3D12Backend::consumeReadback(_OUT);
 		}
+
+	public:
+		HRESULT mPresentError = S_OK;
+		bool mFailCapture = false;
+		unsigned __int32 mRecorded = 0;
+		unsigned __int32 mConsumes = 0;
 	};
 }
 
