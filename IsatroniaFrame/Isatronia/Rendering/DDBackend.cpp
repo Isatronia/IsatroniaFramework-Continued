@@ -6,17 +6,11 @@
 //--------------------------------------------------------------------------------------
 #include "DDBackend.h"
 
-#include <algorithm>
-#include <bit>
-#include <cstddef>
-#include <cstdlib>
-#include <cstring>
 #include <limits>
 #include <new>
 #include <system_error>
 #include <stdexcept>
 #include <string>
-#include <thread>
 #include <utility>
 
 #pragma comment(lib, "ddraw.lib")
@@ -42,35 +36,6 @@ namespace Isatronia::Rendering
 			return { failure, failure, static_cast<__int32>(_HR), std::nullopt };
 		}
 
-		DWORD ChannelMax(DWORD _MASK)
-		{
-			return 0 == _MASK ? 0 : _MASK >> std::countr_zero(_MASK);
-		}
-
-		bool SupportedFormat(const DDPIXELFORMAT& format)
-		{
-			const DWORD bits = format.dwRGBBitCount;
-			const DWORD rgb = format.dwRBitMask | format.dwGBitMask | format.dwBBitMask;
-			const DWORD alpha = format.dwRGBAlphaBitMask;
-			if ((DDPF_RGB != format.dwFlags && (DDPF_RGB | DDPF_ALPHAPIXELS) != format.dwFlags)
-				|| (0 != (format.dwFlags & DDPF_ALPHAPIXELS)) != (0 != alpha)
-				|| 0 != (rgb & alpha) || 0 != (format.dwRBitMask & format.dwGBitMask)
-				|| 0 != ((format.dwRBitMask | format.dwGBitMask) & format.dwBBitMask))
-			{
-				return false;
-			}
-			const DWORD r = ChannelMax(format.dwRBitMask);
-			const DWORD g = ChannelMax(format.dwGBitMask);
-			const DWORD b = ChannelMax(format.dwBBitMask);
-			if (15 == bits || 16 == bits)
-			{
-				return 0 == alpha && 0xffff >= rgb && 31 == r && 31 == b && (31 == g || (16 == bits && 63 == g));
-			}
-			return 255 == r && 255 == g && 255 == b
-				&& ((24 == bits && 0xffffff == rgb && 0 == alpha)
-					|| (32 == bits && (0 == alpha || 255 == ChannelMax(alpha))));
-		}
-
 		HRESULT CheckBackBuffer(IDirectDrawSurface7& _SURFACE)
 		{
 			DDPIXELFORMAT format{};
@@ -80,85 +45,7 @@ namespace Isatronia::Rendering
 			{
 				return hr;
 			}
-			return SupportedFormat(format) ? DD_OK : DDERR_INVALIDPIXELFORMAT;
-		}
-
-		DWORD PixelBytes(const DDSURFACEDESC2& _SURFACE)
-		{
-			return (_SURFACE.ddpfPixelFormat.dwRGBBitCount + 7) / 8;
-		}
-
-		bool ValidLayout(const DDSURFACEDESC2& _SURFACE, const RECT& _BOUNDS)
-		{
-			if (static_cast<DWORD>(_BOUNDS.right) != _SURFACE.dwWidth
-				|| static_cast<DWORD>(_BOUNDS.bottom) != _SURFACE.dwHeight || !SupportedFormat(_SURFACE.ddpfPixelFormat))
-			{
-				return false;
-			}
-			const __int64 pitch = std::abs(static_cast<__int64>(_SURFACE.lPitch));
-			const __int64 row = static_cast<__int64>(_SURFACE.dwWidth) * PixelBytes(_SURFACE);
-			return row <= pitch && pitch * (_SURFACE.dwHeight - 1) + row <= (std::numeric_limits<ptrdiff_t>::max)();
-		}
-
-		BYTE* Row(const DDSURFACEDESC2& _SURFACE, DWORD _Y)
-		{
-			return static_cast<BYTE*>(_SURFACE.lpSurface) + static_cast<ptrdiff_t>(_Y) * _SURFACE.lPitch;
-		}
-
-		void ClearSurface(const DDSURFACEDESC2& _SURFACE)
-		{
-			const DWORD black = _SURFACE.ddpfPixelFormat.dwRGBAlphaBitMask;
-			const size_t rowBytes = static_cast<size_t>(_SURFACE.dwWidth) * PixelBytes(_SURFACE);
-			for (DWORD y = 0; y < _SURFACE.dwHeight; ++y)
-			{
-				BYTE* const row = Row(_SURFACE, y);
-				if (0 == black)
-				{
-					std::memset(row, 0, rowBytes);
-					continue;
-				}
-				for (size_t x = 0; x < rowBytes; x += sizeof(black))
-				{
-					std::memcpy(row + x, &black, sizeof(black));
-				}
-			}
-		}
-
-		BYTE ReadChannel(DWORD _PIXEL, DWORD _MASK)
-		{
-			const DWORD value = (_PIXEL & _MASK) >> std::countr_zero(_MASK);
-			const DWORD maximum = ChannelMax(_MASK);
-			return static_cast<BYTE>((value * 255 + maximum / 2) / maximum);
-		}
-
-		DWORD PackChannel(DWORD _VALUE, DWORD _MASK)
-		{
-			return ((_VALUE * ChannelMax(_MASK) + 127) / 255) << std::countr_zero(_MASK);
-		}
-
-		std::pair<__int32, __int32> FixedModeCalculator(__int32 _X, __int32 _Y, const RECT& _SRC, const RECT& _DEST)
-		{
-			return { _SRC.left + (_X - _DEST.left), _SRC.top + (_Y - _DEST.top) };
-		}
-
-		std::pair<__int32, __int32> StretchModeCalculator(__int32 _X, __int32 _Y, const RECT& _SRC, const RECT& _DEST)
-		{
-			const float scaleX = static_cast<float>(_SRC.right - _SRC.left) / (_DEST.right - _DEST.left);
-			const float scaleY = static_cast<float>(_SRC.bottom - _SRC.top) / (_DEST.bottom - _DEST.top);
-			return {
-				_SRC.left + static_cast<__int32>((_X - _DEST.left) * scaleX),
-				_SRC.top + static_cast<__int32>((_Y - _DEST.top) * scaleY)
-			};
-		}
-
-		std::pair<__int32, __int32> RepeatModeCalculator(__int32 _X, __int32 _Y, const RECT& _SRC, const RECT& _DEST)
-		{
-			const __int32 width = _SRC.right - _SRC.left;
-			const __int32 height = _SRC.bottom - _SRC.top;
-			return {
-				0 != width ? _SRC.left + (_X - _DEST.left) % width : _SRC.left,
-				0 != height ? _SRC.top + (_Y - _DEST.top) % height : _SRC.top
-			};
+			return DDrawSurface::supports(format) ? DD_OK : DDERR_INVALIDPIXELFORMAT;
 		}
 	}
 
@@ -261,7 +148,7 @@ namespace Isatronia::Rendering
 		_mLocked = false;
 		_mDeferred = false;
 		_mLockFailure.reset();
-		_mSurface = {};
+		_mSurface.reset();
 		_mCapture.reset();
 		_mOverlay.clear();
 		return hr;
@@ -306,45 +193,29 @@ namespace Isatronia::Rendering
 
 	std::optional<ReadbackImage> DDBackend::captureReadback() const
 	{
-		ReadbackImage image;
-		image.width = _mSurface.dwWidth;
-		image.height = _mSurface.dwHeight;
-		const unsigned __int64 count = static_cast<unsigned __int64>(image.width) * image.height;
-		if (count > image.rgbaPixels.max_size() / 4)
-		{
-			return std::nullopt;
-		}
-		image.rgbaPixels.resize(static_cast<size_t>(count) * 4);
-		BYTE* out = image.rgbaPixels.data();
-		const DDPIXELFORMAT& format = _mSurface.ddpfPixelFormat;
-		const DWORD bytes = PixelBytes(_mSurface);
-		for (DWORD y = 0; y < image.height; ++y)
-		{
-			const BYTE* pixel = Row(_mSurface, y);
-			for (DWORD x = 0; x < image.width; ++x, pixel += bytes)
-			{
-				DWORD value = 0;
-				std::memcpy(&value, pixel, bytes);
-				*out++ = ReadChannel(value, format.dwRBitMask);
-				*out++ = ReadChannel(value, format.dwGBitMask);
-				*out++ = ReadChannel(value, format.dwBBitMask);
-				*out++ = 0 == format.dwRGBAlphaBitMask ? 255 : ReadChannel(value, format.dwRGBAlphaBitMask);
-			}
-		}
-		return image;
+		return _mSurface->capture();
 	}
 
 	void DDBackend::beginFrame()
 	{
-		_mSurface = {};
-		_mSurface.dwSize = sizeof(_mSurface);
+		_mSurface.reset();
 		_mLockFailure.reset();
-		const HRESULT hr = isAvailable() ? lockSurface(_mSurface) : E_POINTER;
+		DDSURFACEDESC2 desc{};
+		desc.dwSize = sizeof(desc);
+		const HRESULT hr = isAvailable() ? lockSurface(desc) : E_POINTER;
 		_mLocked = SUCCEEDED(hr);
 		if (!_mLocked)
 		{
 			_mLockFailure = EarlyFailure(hr);
 			checkSurface(hr);
+		}
+		else if (nullptr == desc.lpSurface)
+		{
+			_mLockFailure = EarlyFailure(E_FAIL);
+		}
+		else
+		{
+			_mSurface = DDrawSurface::fromLock(desc, _mBounds);
 		}
 	}
 
@@ -354,21 +225,21 @@ namespace Isatronia::Rendering
 		{
 			return std::exchange(_mLockFailure, std::nullopt);
 		}
-		if (!_mLocked || !isAvailable() || nullptr == _mSurface.lpSurface)
+		if (!_mLocked || !isAvailable())
 		{
 			return EarlyFailure(E_FAIL);
 		}
-		if (!ValidLayout(_mSurface, _mBounds))
+		if (!_mSurface)
 		{
 			return EarlyFailure(DDERR_INVALIDPIXELFORMAT);
 		}
 
 		try
 		{
-			ClearSurface(_mSurface);
+			_mSurface->clear();
 			for (const RenderCommand2D& _COMMAND : batch.commands)
 			{
-				renderTargetWithTiling(_COMMAND);
+				_mSurface->draw(_COMMAND);
 			}
 			// GDI needs only the overlay after Blt or Flip. The context releases the batch on return.
 			_mOverlay = batch.debugTexts;
@@ -407,7 +278,7 @@ namespace Isatronia::Rendering
 		}
 		const HRESULT unlock = unlockSurface();
 		_mLocked = false;
-		_mSurface = {};
+		_mSurface.reset();
 		checkSurface(unlock);
 		if (!_mDeferred)
 		{
@@ -480,76 +351,6 @@ namespace Isatronia::Rendering
 			else
 			{
 				ReleaseDC(_mWindow, dc);
-			}
-		}
-	}
-
-	void DDBackend::plotPixel(__int32 _X, __int32 _Y, const Resource::RGBAInfo& _COLOR)
-	{
-		if (0 > _X || 0 > _Y || static_cast<DWORD>(_X) >= _mSurface.dwWidth
-			|| static_cast<DWORD>(_Y) >= _mSurface.dwHeight || (0 == _COLOR.r && 255 == _COLOR.g && 0 == _COLOR.b))
-		{
-			return;
-		}
-
-		const DDPIXELFORMAT& format = _mSurface.ddpfPixelFormat;
-		const DWORD bytes = PixelBytes(_mSurface);
-		const DWORD pixel = PackChannel(_COLOR.r, format.dwRBitMask) | PackChannel(_COLOR.g, format.dwGBitMask)
-			| PackChannel(_COLOR.b, format.dwBBitMask)
-			| (0 == format.dwRGBAlphaBitMask ? 0 : PackChannel(_COLOR.a, format.dwRGBAlphaBitMask));
-		std::memcpy(Row(_mSurface, _Y) + static_cast<size_t>(_X) * bytes, &pixel, bytes);
-	}
-
-	void DDBackend::renderTargetWithTiling(const RenderCommand2D& target)
-	{
-		const RECT dest = ScaleMode::Fixed == target.scaleMode
-			? target.image->getTargetRect(target.destination.left, target.destination.top)
-			: target.destination;
-		const RECT src = target.image->getImageRect();
-		constexpr __int32 tileHeight = 64;
-		const __int32 height = dest.bottom - dest.top;
-		const __int32 tiles = (height + tileHeight - 1) / tileHeight;
-		const float scaleY = static_cast<float>(src.bottom) / height;
-		std::vector<std::jthread> workers;
-		workers.reserve(tiles);
-		for (__int32 i = 0; i < tiles; ++i)
-		{
-			const __int32 top = dest.top + i * tileHeight;
-			const __int32 bottom = (std::min)(top + tileHeight, static_cast<__int32>(dest.bottom));
-			const RECT tileDest = { dest.left, top, dest.right, bottom };
-			const __int32 srcTop = src.top + static_cast<__int32>(i * tileHeight * scaleY);
-			const __int32 srcBottom = (std::min)(
-				srcTop + static_cast<__int32>((bottom - top) * scaleY), static_cast<__int32>(src.bottom));
-			const RECT tileSrc = { src.left, srcTop, src.right, srcBottom };
-			workers.emplace_back([this, &target, tileSrc, tileDest]
-			{
-				drawImageToDDSurface(*target.image, tileSrc, tileDest, target.scaleMode);
-			});
-		}
-		// All tile threads join before the borrowed image leaves the batch.
-	}
-
-	void DDBackend::drawImageToDDSurface(Resource::Image& image, const RECT& srcRect, const RECT& destRect, ScaleMode mode)
-	{
-		decltype(&FixedModeCalculator) calculate = FixedModeCalculator;
-		if (ScaleMode::Repeat == mode)
-		{
-			calculate = RepeatModeCalculator;
-		}
-		else if (ScaleMode::Stretch == mode)
-		{
-			calculate = StretchModeCalculator;
-		}
-		for (__int32 y = destRect.top; y < destRect.bottom; ++y)
-		{
-			for (__int32 x = destRect.left; x < destRect.right; ++x)
-			{
-				const auto [srcX, srcY] = calculate(x, y, srcRect, destRect);
-				if (srcX < srcRect.left || srcX >= srcRect.right || srcY < srcRect.top || srcY >= srcRect.bottom)
-				{
-					continue;
-				}
-				plotPixel(x, y, image.getPixelRGBA(srcX, srcY));
 			}
 		}
 	}

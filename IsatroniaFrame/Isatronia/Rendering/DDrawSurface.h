@@ -1,0 +1,43 @@
+//--------------------------------------------------------------------------------------
+// File: DDrawSurface.h
+//
+// Copyright (c) Ishgrina. All rights reserved.
+// Licensed under the MIT License.
+//--------------------------------------------------------------------------------------
+#pragma once
+
+#include "RenderTypes.h"
+
+#include <Windows.h>
+#include <ddraw.h>
+
+#include <optional>
+
+namespace Isatronia::Rendering
+{
+	/// Internal CPU view. The caller owns the lock and must discard this view on Unlock.
+	class DDrawSurface
+	{
+	public:
+		[[nodiscard]] static bool supports(const DDPIXELFORMAT& format);
+		[[nodiscard]] static std::optional<DDrawSurface> fromLock(const DDSURFACEDESC2& desc, const RECT& bounds);
+
+		void clear();
+		void writePixel(LONG _X, LONG _Y, const Resource::RGBAInfo& _COLOR);
+		/// RenderingContext has already validated the source image and its pixel count.
+		void draw(const RenderCommand2D& command);
+		[[nodiscard]] std::optional<ReadbackImage> capture() const;
+
+	private:
+		explicit DDrawSurface(const DDSURFACEDESC2& _DESC);
+		[[nodiscard]] BYTE* row(LONG _Y) const;
+
+	private:
+		BYTE* _mOrigin;
+		LONG _mWidth;
+		LONG _mHeight;
+		LONG _mPitch;
+		DWORD _mBytes;
+		DDPIXELFORMAT _mFormat;
+	};
+}

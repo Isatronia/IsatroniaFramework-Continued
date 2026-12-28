@@ -23,6 +23,7 @@ add_library(IsatroniaFrame STATIC
     Isatronia/Rendering/D3D12Frame.cpp
     Isatronia/Rendering/D3D12Renderer.cpp
     Isatronia/Rendering/DDBackend.cpp
+    Isatronia/Rendering/DDrawSurface.cpp
     Isatronia/Rendering/RenderingContext.cpp
     Isatronia/Resource/Animation.cpp
     Isatronia/Resource/AseLoader.cpp
@@ -66,6 +67,7 @@ add_library(IsatroniaFrame STATIC
     Isatronia/Rendering/D3D12Frame.h
     Isatronia/Rendering/D3D12Renderer.h
     Isatronia/Rendering/DDBackend.h
+    Isatronia/Rendering/DDrawSurface.h
     Isatronia/Rendering/IRenderBackend.h
     Isatronia/Rendering/IRenderingContext.h
     Isatronia/Rendering/RenderingContext.h

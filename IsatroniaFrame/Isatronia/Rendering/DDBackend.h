@@ -6,6 +6,7 @@
 //--------------------------------------------------------------------------------------
 #pragma once
 
+#include "DDrawSurface.h"
 #include "IRenderBackend.h"
 
 #include <Windows.h>
@@ -46,9 +47,6 @@ namespace Isatronia::Rendering
 		HRESULT discardFrame() noexcept;
 		void checkSurface(HRESULT _HR);
 		void drawOverlay();
-		void renderTargetWithTiling(const RenderCommand2D& target);
-		void drawImageToDDSurface(Resource::Image& image, const RECT& srcRect, const RECT& destRect, ScaleMode mode);
-		void plotPixel(__int32 _X, __int32 _Y, const Resource::RGBAInfo& _COLOR);
 
 	private:
 		const bool _mFullScreen;
@@ -58,7 +56,7 @@ namespace Isatronia::Rendering
 		Microsoft::WRL::ComPtr<IDirectDrawSurface7> _mPrimary;
 		Microsoft::WRL::ComPtr<IDirectDrawSurface7> _mBackBuffer;
 		RECT _mBounds{};
-		DDSURFACEDESC2 _mSurface{};
+		std::optional<DDrawSurface> _mSurface;
 		std::optional<ReadbackImage> _mCapture;
 		std::optional<BackendFrameResult> _mLockFailure;
 		bool _mLocked = false;
