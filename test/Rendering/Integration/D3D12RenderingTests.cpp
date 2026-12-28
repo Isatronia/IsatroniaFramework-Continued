@@ -144,6 +144,47 @@ TEST(D3D12Rendering, AsymmetricRgbaFixedRepeatStretch)
 	EXPECT_TRUE(IsDebugLayerClean(app));
 }
 
+TEST(D3D12Rendering, ReadbackPacksShortAndPaddedRows)
+{
+	ScopedImageManager imageManager;
+	const HWND window = CreateWindowExW(0, L"STATIC", L"", WS_POPUP, 0, 0, 64, 3,
+		nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+	ASSERT_NE(nullptr, window);
+	ScopeExit cleanup([window]() { DestroyWindow(window); });
+	Rendering::RenderingContext context(std::make_unique<Rendering::D3D12Backend>());
+	context.initialize(window, 64, 3);
+
+	const size_t id = CreateManagedSolidImage(1, 1, 211, 79, 43, 255);
+	Framework::ObserverPtr<Resource::Image> image = Resource::ImageManager::get(id);
+	const PixelRgba color{ 211, 79, 43, 255 };
+	const PixelRgba black{ 0, 0, 0, 255 };
+	for (const LONG _WIDTH : { 1, 2, 3, 4, 5, 6, 7, 63, 64, 65 })
+	{
+		SCOPED_TRACE(_WIDTH);
+		context.resize(_WIDTH, 3);
+		ASSERT_EQ(Rendering::ReadbackRequestResult::Accepted, context.requestNextFrameReadback());
+		context.beginFrame();
+		context.submit({ image, RECT{ 0, 0, _WIDTH, 1 }, Rendering::ScaleMode::Repeat });
+		context.submit({ image, RECT{ _WIDTH - 1, 2, _WIDTH, 3 }, Rendering::ScaleMode::Fixed });
+		context.present();
+		context.endFrame();
+		ASSERT_TRUE(TimingRecordSucceeded(context.lastFrameTiming()));
+
+		Rendering::ReadbackImage result;
+		ASSERT_TRUE(context.takeLastReadback(result));
+		ASSERT_EQ(static_cast<unsigned __int32>(_WIDTH), result.width);
+		ASSERT_EQ(3U, result.height);
+		ASSERT_EQ(result.width * 3U * 4U, result.rgbaPixels.size());
+		for (unsigned __int32 x = 0; x < result.width; ++x)
+		{
+			SCOPED_TRACE(x);
+			EXPECT_TRUE(PixelsEqual(color, ReadPixel(result, x, 0)));
+			EXPECT_TRUE(PixelsEqual(black, ReadPixel(result, x, 1)));
+			EXPECT_TRUE(PixelsEqual(result.width == x + 1 ? color : black, ReadPixel(result, x, 2)));
+		}
+	}
+}
+
 TEST(D3D12Rendering, StraightAlphaBlending)
 {
 	ScopedImageManager imageManager;
