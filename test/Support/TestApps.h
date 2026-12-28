@@ -9,8 +9,10 @@
 #include <Windows.h>
 
 #include <cstdlib>
+#include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 
 #include "Isatronia/Platform/App.h"
 #include "Isatronia/Platform/D3D12App.h"
@@ -107,26 +109,22 @@ namespace Isatronia::TestSupport
 			return;
 		}
 
-		void initialize() override
+		TestDDApp(HINSTANCE _INSTANCE, std::unique_ptr<Rendering::IRenderBackend> _BACKEND)
+			: Isatronia::Windows::DDApp(_INSTANCE, std::move(_BACKEND))
 		{
-			Isatronia::Windows::DDApp::initialize();
-			return;
 		}
 
-		void setStopFlagForTest(bool stopped)
+		void reinitializeForTest()
 		{
-			mStopFlag.store(stopped);
-			return;
-		}
-
-		size_t pendingCommandCountForTest() const
-		{
-			return mRenderingTargets.size();
-		}
-
-		size_t pendingDebugTextCountForTest() const
-		{
-			return mDebugTexts.size();
+			stopRendering();
+			if (nullptr != mhMainWnd && IsWindow(mhMainWnd))
+			{
+				mDestroying = true;
+				DestroyWindow(mhMainWnd);
+				mhMainWnd = nullptr;
+				mDestroying = false;
+			}
+			initialize();
 		}
 
 	protected:
