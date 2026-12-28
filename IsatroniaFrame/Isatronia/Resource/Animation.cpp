@@ -7,7 +7,6 @@
 #include "Animation.h"
 
 #include "Utils.h"
-#include "Macro.h"
 #include "BitMap.h"
 #include "WICImageLoader.h"
 #include <chrono>
@@ -175,9 +174,9 @@ namespace Isatronia::Resource
 				ImageManager::release(_IMG);
 			}
 		}
-		catch ( ... )
+		catch (const std::runtime_error&)
 		{
-			__POSTERR("Image may already released")
+			// The image factory may already be gone during manager teardown.
 		}
 		std::vector<size_t>().swap(_mAnimClip);
 		_mIndex = 0;
@@ -228,7 +227,6 @@ namespace Isatronia::Resource
 					else
 					{
 						animation.setFrameRate(__DEFAULT_CLIP_FRAMERATE__);
-						__POSTERR("Clip framerate conversion failed or non-positive, using default.");
 					}
 					continue;
 				}
