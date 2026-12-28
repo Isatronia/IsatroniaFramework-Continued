@@ -26,6 +26,12 @@ The startup entry creates the selected backend and injects it into a single `App
 2. Pass size changes to the active backend. D3D12 ignores zero or unchanged sizes and waits for in-flight work before resizing the swapchain. A move alone must not force a GPU wait. Stop rendering if synchronization or resize fails.
 3. On shutdown, stop accepting new frames, discard pending inputs and let the backend finish outstanding device work and release its resources before window teardown. Release borrowed images only after their commands have finished or been discarded.
 
+## Windowed DirectDraw
+
+Use client coordinates for drawing and debug text. After a nonzero resize, the [DirectDraw presentation source](../rendering/directdraw.md#presentation-and-capture) must match the new client size before drawing resumes. Ignore zero dimensions. If resizing fails, stop rendering and discard pending work.
+
+For each windowed `Blt`, map the current client rectangle to screen coordinates on the primary surface, even after a move without a size change. Clip output to the visible client area, including the GDI overlay. Keep source pixels aligned when the window is partly off screen or obscured. Moving the window must not shift or crop the captured image.
+
 ## Migrating applications
 
 Replace the `DDApp` or `D3D12App` base class and its header with `App` from `Platform/App.h`. Keep application update logic in one subclass. Use [IsatroniaFramework.h](../../../IsatroniaFrame/Isatronia/IsatroniaFramework.h) for shared declarations. Route submission, timing and readback through `IRenderingContext`. Remove the dependency on `D3D12Renderer.h` for `ReadbackImage`. Keep device diagnostics inside backend-specific code.
