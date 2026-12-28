@@ -315,6 +315,12 @@ def transition(args, goal, items, record):
     record["state"] = target
 
 
+def validate_questions(questions):
+    for question in questions:
+        storage.local_id(question, "Q")
+    require(len(set(questions)) == len(questions), "Duplicate question")
+
+
 def create(args):
     import groups
     proposal = args.command == "propose"
@@ -327,9 +333,7 @@ def create(args):
     require(args.title.strip() and len(args.title.splitlines()) == 1, "One-line title required")
     require(proposal or (args.level == "L2") != bool(args.writes), "Only L1 requires --writes on the goal")
     criterion_ids(args.criteria)
-    for question in args.questions:
-        storage.local_id(question, "Q")
-    require(len(set(args.questions)) == len(args.questions), "Duplicate question")
+    validate_questions(args.questions)
     correction = re.fullmatch(r"(G[0-9]+)[A-Z+]", args.goal)
     require(proposal or args.approved or (correction and args.inherit), "Approval required")
     record = dict(schema=1, state="PROPOSED" if proposal else "APPROVED",
@@ -358,15 +362,24 @@ def create(args):
     return result
 
 
-def proposal_action(args, goal, path, body):
+def proposal_action(args, goal, path, body, items):
     """Unbound proposals have no implementation rights, even in their originating tree."""
     require(not args.task and not args.inherit and not args.owner, "Invalid proposal action")
     if args.command == "revise":
-        require(args.reason.strip() and (args.title or args.criteria), "Describe the revision")
-        require(not args.writes and not args.approved, "Cannot assign or approve a revision")
+        require(args.reason.strip() and (args.title or args.criteria or args.level or args.questions),
+                "Describe the revision")
+        require(not any((args.value, args.writes, args.approved, args.depends, args.actor,
+                         args.reviewer, args.evidence, args.outcome)), "Unsupported revision option")
         goal.setdefault("revisions", []).append({
-            field: goal[field] for field in ("revision", "title", "criteria")
+            field: goal[field] for field in ("revision", "title", "criteria", "level", "questions")
         })
+        if args.level:
+            require(args.level != "L1" or not items, "L1 cannot have child tasks")
+            goal["level"] = args.level
+        if args.questions:
+            validate_questions(args.questions)
+            require(set(goal["questions"]) <= set(args.questions), "Preserve existing question IDs")
+            goal["questions"] = args.questions
         if args.title:
             require(args.title.strip() and len(args.title.splitlines()) == 1, "One-line title required")
             goal["title"] = args.title
@@ -440,10 +453,16 @@ def run(args):
         if action == "add":
             require(not (args.owner or args.writes or args.task), "Proposal tasks must be unassigned")
         elif goal.get("branch") is None:
-            return proposal_action(args, goal, path, body)
+            return proposal_action(args, goal, path, body, items)
         else:
             require(action == "transition" and not args.task and args.value in ("APPROVED", "CANCELLED"),
                     "Approve or cancel the legacy proposal")
+            if args.value == "APPROVED":
+                require(args.approved, "Explicit approval required")
+                goal["approval"] = "user"
+                if not goal.get("title"):
+                    goal["title"] = body.splitlines()[0].lstrip("# ") if body else ""
+                    require(goal["title"].strip(), "Missing legacy proposal title")
     if goal["state"] != "PROPOSED" or goal.get("branch") is not None:
         require(action != "revise", "Only unbound proposals can be revised")
         require(goal.get("worktree", storage.worktree()) == storage.worktree(), "Wrong worktree")
@@ -481,7 +500,7 @@ def run(args):
                 child_path = folder / "tasks" / (task + ".md")
                 child["state"] = "INVALIDATED"
                 save(child_path, child, read(child_path)[1], args.reason)
-        goal.update(base=base, state="PROPOSED" if goal["state"] == "PROPOSED" else "APPROVED")
+        goal.update(base=base, state="APPROVED")
         record = goal
     else:
         record = goal
@@ -498,7 +517,7 @@ def main(argv):
                                             "status", "resume", "finish", "clean", "rebase"])
     parser.add_argument("goal")
     parser.add_argument("value", nargs="?")
-    parser.add_argument("--level", choices=["L1", "L2"], default="L2")
+    parser.add_argument("--level", choices=["L1", "L2"])
     for arg in ["owner", "actor", "reviewer"]:
         parser.add_argument("--" + arg, type=identity)
     for arg in ["title", "criteria", "reason", "evidence", "task"]:
@@ -513,6 +532,8 @@ def main(argv):
     parser.add_argument("--questions", nargs="+", default=[])
     try:
         args = parser.parse_args(argv)
+        if args.command in ("create", "propose") and args.level is None:
+            args.level = "L2"
         args.owner = args.owner or ""
         if args.command == "finish":
             return finish(args.goal)
