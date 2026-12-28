@@ -20,6 +20,7 @@ add_library(IsatroniaFrame STATIC
     Isatronia/Platform/DDApp.cpp
     Isatronia/Platform/FramePacer.cpp
     Isatronia/Platform/RenderingBackend.cpp
+    Isatronia/Rendering/D3D12Backend.cpp
     Isatronia/Rendering/D3D12Device.cpp
     Isatronia/Rendering/D3D12Frame.cpp
     Isatronia/Rendering/D3D12Renderer.cpp
@@ -63,6 +64,7 @@ add_library(IsatroniaFrame STATIC
     Isatronia/Platform/DDApp.h
     Isatronia/Platform/FramePacer.h
     Isatronia/Platform/RenderingBackend.h
+    Isatronia/Rendering/D3D12Backend.h
     Isatronia/Rendering/D3D12Device.h
     Isatronia/Rendering/D3D12Frame.h
     Isatronia/Rendering/D3D12Renderer.h

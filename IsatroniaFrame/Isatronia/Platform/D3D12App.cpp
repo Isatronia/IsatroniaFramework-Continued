@@ -3,9 +3,6 @@
 //
 // Copyright (c) Ishgrina. All rights reserved.
 // Licensed under the MIT License.
-//
-// Description:
-// Direct3D 12 rendering backend implementation.
 //--------------------------------------------------------------------------------------
 #include "D3D12App.h"
 
@@ -26,162 +23,15 @@ namespace Isatronia::Windows
 		return pApp->msgProc(_HWND, _MSG, _WPARAM, _LPARAM);
 	}
 
-	D3D12App::D3D12App(HINSTANCE hInstance)
-		: App(hInstance)
-		, _mCaptureNextReadback(false)
-		, _mInitialized(false)
-		, _mFrameCounter(0)
-		, _mCurrentFrameStartTime{}
-		, _mHasFrameStartTime(false)
-		, _mLastFrameTiming{}
-		, _mLastReadback{}
-		, _mHasLastReadback(false)
+	D3D12App::D3D12App(HINSTANCE _INSTANCE)
+		: D3D12App(_INSTANCE, std::make_unique<Rendering::D3D12Backend>())
 	{
-		mRenderingContext = this;
 	}
 
-	D3D12App::~D3D12App()
+	D3D12App::D3D12App(HINSTANCE _INSTANCE, std::unique_ptr<Rendering::D3D12Backend> _BACKEND)
+		: App(_INSTANCE), _mBackend(*_BACKEND), _mContext(std::move(_BACKEND))
 	{
-		stopRendering();
-	}
-
-	Rendering::BackendType D3D12App::backendType() const
-	{
-		return Rendering::BackendType::D3D12;
-	}
-
-	bool D3D12App::supports(Rendering::BackendCapability _CAP) const
-	{
-		switch (_CAP)
-		{
-		case Rendering::BackendCapability::HardwareAcceleration:
-		case Rendering::BackendCapability::AlphaBlending:
-		case Rendering::BackendCapability::ShaderSupport:
-		case Rendering::BackendCapability::D3D12Support:
-			return true;
-		default:
-			return false;
-		}
-	}
-
-	void* D3D12App::nativeWindowHandle() const
-	{
-		return mhMainWnd;
-	}
-
-	void D3D12App::submit(Rendering::RenderCommand2D&& _CMD)
-	{
-		std::lock_guard<std::mutex> lock(_mQueueMutex);
-		_mRenderingTargets.push(std::move(_CMD));
-	}
-
-	void D3D12App::drawDebugText(__int32 _X, __int32 _Y, const std::wstring& _TEXT)
-	{
-		std::lock_guard<std::mutex> lock(_mQueueMutex);
-		_mDebugTexts.push_back({ _X, _Y, _TEXT });
-	}
-
-	void D3D12App::beginFrame()
-	{
-		_mCurrentFrameStartTime = Framework::Clock::now();
-		_mHasFrameStartTime = true;
-	}
-
-	void D3D12App::present()
-	{
-		++_mFrameCounter;
-		const Framework::TimePoint frameStart = _mHasFrameStartTime
-			? _mCurrentFrameStartTime
-			: Framework::Clock::now();
-		_mHasFrameStartTime = false;
-
-		// Always drain pending commands and debug text so stale ObserverPtr<Image> entries never leak across frames.
-		std::vector<Rendering::RenderCommand2D> commands;
-		std::vector<Rendering::DebugText2D> debugTexts;
-		bool captureReadback = false;
-		{
-			std::lock_guard<std::mutex> lock(_mQueueMutex);
-			commands.reserve(_mRenderingTargets.size());
-			while (!_mRenderingTargets.empty())
-			{
-				commands.push_back(std::move(_mRenderingTargets.front()));
-				_mRenderingTargets.pop();
-			}
-			debugTexts.swap(_mDebugTexts);
-			captureReadback = _mCaptureNextReadback;
-			_mCaptureNextReadback = false;
-			if (captureReadback)
-			{
-				_mHasLastReadback = false;
-				_mLastReadback = {};
-			}
-		}
-
-		if (!_mInitialized
-			|| !_mDevice.isInitialized()
-			|| !_mFrameRing.isInitialized()
-			|| !_mRenderer.isInitialized()
-			|| _mStopFlag.load())
-		{
-			recordPresentFailure(frameStart, static_cast<__int32>(E_FAIL));
-			return;
-		}
-
-		if (0 == _mDevice.width() || 0 == _mDevice.height())
-		{
-			recordPresentFailure(frameStart, static_cast<__int32>(E_FAIL));
-			return;
-		}
-
-		const unsigned __int32 frameIndex = _mDevice.currentBackBufferIndex();
-		if (!_mRenderer.renderFrame(_mDevice, _mFrameRing, frameIndex, commands, debugTexts, captureReadback))
-		{
-			recordPresentFailure(frameStart, static_cast<__int32>(E_FAIL));
-			return;
-		}
-
-		const Framework::TimePoint callStart = Framework::Clock::now();
-		const HRESULT hr = _mDevice.presentVSync();
-		const Framework::TimePoint callEnd = Framework::Clock::now();
-
-		_mLastFrameTiming = {};
-		_mLastFrameTiming.frameIndex = _mFrameCounter;
-		_mLastFrameTiming.frameStartTime = frameStart;
-		_mLastFrameTiming.presentCallStartTime = callStart;
-		_mLastFrameTiming.presentCallEndTime = callEnd;
-		_mLastFrameTiming.status = SUCCEEDED(hr)
-			? Rendering::FramePresentStatus::Succeeded
-			: Rendering::FramePresentStatus::Failed;
-		_mLastFrameTiming.errorCode = SUCCEEDED(hr) ? 0 : static_cast<__int32>(hr);
-
-		if (DXGI_ERROR_DEVICE_REMOVED == hr || DXGI_ERROR_DEVICE_RESET == hr || DXGI_ERROR_DEVICE_HUNG == hr)
-		{
-			_mStopFlag.store(true);
-			clearPendingFrameData();
-			return;
-		}
-
-		if (SUCCEEDED(hr) && captureReadback && _mRenderer.hasPendingReadback())
-		{
-			Rendering::ReadbackImage captured;
-			const bool ok = _mRenderer.consumeReadback(_mDevice, _mFrameRing, captured);
-			std::lock_guard<std::mutex> lock(_mQueueMutex);
-			_mHasLastReadback = ok;
-			if (ok)
-			{
-				captured.frameIndex = _mFrameCounter;
-				_mLastReadback = std::move(captured);
-			}
-			else
-			{
-				_mLastReadback = {};
-			}
-		}
-	}
-
-	Rendering::FrameTimingRecord D3D12App::lastFrameTiming() const
-	{
-		return _mLastFrameTiming;
+		mRenderingContext = &_mContext;
 	}
 
 	void D3D12App::initialize()
@@ -201,27 +51,18 @@ namespace Isatronia::Windows
 			const unsigned __int32 width = static_cast<unsigned __int32>(mClientWidth);
 			const unsigned __int32 height = static_cast<unsigned __int32>(mClientHeight);
 
-			if (!_mDevice.initialize(mhMainWnd, width, height))
-			{
-				throw std::runtime_error("Failed to initialize D3D12 device.");
-			}
-
-			if (!_mFrameRing.initialize(_mDevice.device(), Rendering::D3D12Device::BufferCount))
-			{
-				throw std::runtime_error("Failed to initialize D3D12 frame ring.");
-			}
-
-			if (!_mRenderer.initialize(_mDevice, _mFrameRing))
-			{
-				throw std::runtime_error("Failed to initialize D3D12 renderer.");
-			}
-
-			_mStopFlag.store(false);
-			_mInitialized = true;
+			_mContext.initialize(mhMainWnd, width, height);
 		}
 		catch (...)
 		{
 			stopRendering();
+			if (nullptr != mhMainWnd && IsWindow(mhMainWnd))
+			{
+				mDestroying = true;
+				DestroyWindow(mhMainWnd);
+				mhMainWnd = nullptr;
+				mDestroying = false;
+			}
 			throw;
 		}
 	}
@@ -284,7 +125,7 @@ namespace Isatronia::Windows
 		switch (mMessage)
 		{
 		case WM_SIZE:
-			if (_mInitialized)
+			if (isInitialized())
 			{
 				mClientWidth = static_cast<__int32>(LOWORD(lParam));
 				mClientHeight = static_cast<__int32>(HIWORD(lParam));
@@ -303,121 +144,13 @@ namespace Isatronia::Windows
 
 	void D3D12App::onResize()
 	{
-		if (!_mInitialized || !_mDevice.isInitialized() || _mStopFlag.load())
+		if (0 <= mClientWidth && 0 <= mClientHeight)
 		{
-			return;
-		}
-
-		if (0 >= mClientWidth || 0 >= mClientHeight)
-		{
-			return;
-		}
-
-		const unsigned __int32 width = static_cast<unsigned __int32>(mClientWidth);
-		const unsigned __int32 height = static_cast<unsigned __int32>(mClientHeight);
-		if (width == _mDevice.width() && height == _mDevice.height())
-		{
-			return;
-		}
-
-		if (!_mFrameRing.waitForGpuIdle(_mDevice.commandQueue()))
-		{
-			stopRendering();
-			return;
-		}
-
-		if (!_mDevice.resize(width, height))
-		{
-			stopRendering();
-			return;
+			_mContext.resize(static_cast<unsigned __int32>(mClientWidth), static_cast<unsigned __int32>(mClientHeight));
 		}
 	}
 
-	void D3D12App::update(const Framework::Timer& _TIMER)
+	void D3D12App::update(const Framework::Timer&)
 	{
-		// Subclasses override this for per-frame game logic.
 	}
-
-	void D3D12App::stopRendering()
-	{
-		_mStopFlag.store(true);
-		_mHasFrameStartTime = false;
-		clearPendingFrameData();
-		_mFrameRing.shutdown(_mDevice.commandQueue());
-		_mRenderer.shutdown();
-		_mDevice.shutdown();
-		_mInitialized = false;
-	}
-
-	const Rendering::D3D12AdapterInfo& D3D12App::adapterInfo() const
-	{
-		return _mDevice.adapterInfo();
-	}
-
-	bool D3D12App::isDebugLayerEnabled() const
-	{
-		return _mDevice.isDebugLayerEnabled();
-	}
-
-	bool D3D12App::hasInfoQueue() const
-	{
-		return _mDevice.hasInfoQueue();
-	}
-
-	std::optional<unsigned __int64> D3D12App::debugLayerErrorCount() const
-	{
-		return _mDevice.debugLayerErrorCount();
-	}
-
-	bool D3D12App::isInitialized() const
-	{
-		return _mInitialized;
-	}
-
-	Rendering::ReadbackRequestResult D3D12App::requestNextFrameReadback()
-	{
-		std::lock_guard<std::mutex> lock(_mQueueMutex);
-		if (!_mInitialized.load() || _mStopFlag.load())
-		{
-			return Rendering::ReadbackRequestResult::Unavailable;
-		}
-		_mCaptureNextReadback = true;
-		return Rendering::ReadbackRequestResult::Accepted;
-	}
-
-	bool D3D12App::takeLastReadback(Rendering::ReadbackImage& _OUT)
-	{
-		std::lock_guard<std::mutex> lock(_mQueueMutex);
-		if (!_mHasLastReadback)
-		{
-			return false;
-		}
-
-		_OUT = std::move(_mLastReadback);
-		_mLastReadback = {};
-		_mHasLastReadback = false;
-		return true;
-	}
-
-	void D3D12App::clearPendingFrameData()
-	{
-		std::lock_guard<std::mutex> lock(_mQueueMutex);
-		std::queue<Rendering::RenderCommand2D>().swap(_mRenderingTargets);
-		_mDebugTexts.clear();
-		_mCaptureNextReadback = false;
-		_mHasLastReadback = false;
-		_mLastReadback = {};
-	}
-
-	void D3D12App::recordPresentFailure(Framework::TimePoint _START, __int32 _ERR)
-	{
-		const Framework::TimePoint failTime = Framework::Clock::now();
-		_mLastFrameTiming = {};
-		_mLastFrameTiming.frameIndex = _mFrameCounter;
-		_mLastFrameTiming.frameStartTime = _START;
-		_mLastFrameTiming.presentCallStartTime = failTime;
-		_mLastFrameTiming.presentCallEndTime = failTime;
-		_mLastFrameTiming.status = Rendering::FramePresentStatus::Failed;
-		_mLastFrameTiming.errorCode = _ERR;
-	}
-} // namespace Isatronia::Windows
+}

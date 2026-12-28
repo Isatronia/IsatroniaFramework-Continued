@@ -13,6 +13,7 @@
 #include <cstddef>
 #include <cstring>
 #include <limits>
+#include <new>
 #include <unordered_set>
 
 namespace Isatronia::Rendering
@@ -948,19 +949,15 @@ namespace Isatronia::Rendering
 		}
 
 		// Phase D: Optional backbuffer readback and transition back to PRESENT.
-		bool readbackRecorded = false;
 		unsigned __int32 readbackRowPitch = 0;
-		if (captureReadback)
+		auto prepareReadback = [&]()
 		{
+			discardReadback();
 			unsigned __int64 readbackBytes = 0;
 			if (!ComputeTextureCopyLayout(viewportWidth, viewportHeight, readbackRowPitch, readbackBytes))
 			{
-				rollbackBeforeSubmit();
 				return false;
 			}
-
-			// Invalidate any prior unconsumed capture before overwriting or replacing the readback buffer.
-			_mHasPendingReadback = false;
 
 			if (nullptr == _mReadbackBuffer || _mReadbackCapacityBytes < readbackBytes)
 			{
@@ -972,7 +969,6 @@ namespace Isatronia::Rendering
 					D3D12_RESOURCE_STATE_COPY_DEST,
 					newReadback))
 				{
-					rollbackBeforeSubmit();
 					return false;
 				}
 
@@ -984,6 +980,13 @@ namespace Isatronia::Rendering
 				_mReadbackCapacityBytes = readbackBytes;
 			}
 
+			return true;
+		};
+
+		// A capture allocation failure still permits a normal render-target to present transition.
+		const bool readbackRecorded = captureReadback && prepareReadback();
+		if (readbackRecorded)
+		{
 			const D3D12_RESOURCE_BARRIER toCopySourceBarrier = MakeTransitionBarrier(
 				pBackBuffer,
 				D3D12_RESOURCE_STATE_RENDER_TARGET,
@@ -1012,7 +1015,6 @@ namespace Isatronia::Rendering
 				D3D12_RESOURCE_STATE_COPY_SOURCE,
 				D3D12_RESOURCE_STATE_PRESENT);
 			pCmdList->ResourceBarrier(1, &toPresentBarrier);
-			readbackRecorded = true;
 		}
 		else
 		{
@@ -1109,7 +1111,7 @@ namespace Isatronia::Rendering
 			* static_cast<unsigned __int64>(_mPendingReadbackHeight) * 4u;
 		if (totalMappedBytes > _mReadbackCapacityBytes
 			|| totalMappedBytes > static_cast<unsigned __int64>((std::numeric_limits<SIZE_T>::max)())
-			|| pixelBytes > static_cast<unsigned __int64>((std::numeric_limits<size_t>::max)()))
+			|| pixelBytes > outImage.rgbaPixels.max_size())
 		{
 			_mHasPendingReadback = false;
 			return false;
@@ -1118,7 +1120,15 @@ namespace Isatronia::Rendering
 		// Allocate output storage before Map() so allocation failure cannot leave the readback buffer mapped.
 		outImage.width = _mPendingReadbackWidth;
 		outImage.height = _mPendingReadbackHeight;
-		outImage.rgbaPixels.resize(static_cast<size_t>(pixelBytes));
+		try
+		{
+			outImage.rgbaPixels.resize(static_cast<size_t>(pixelBytes));
+		}
+		catch (const std::bad_alloc&)
+		{
+			discardReadback();
+			return false;
+		}
 
 		void* pMapped = nullptr;
 		const D3D12_RANGE readRange{ 0, static_cast<SIZE_T>(totalMappedBytes) };
@@ -1151,6 +1161,14 @@ namespace Isatronia::Rendering
 		return true;
 	}
 
+	void D3D12Renderer::discardReadback() noexcept
+	{
+		_mHasPendingReadback = false;
+		_mPendingReadbackWidth = 0;
+		_mPendingReadbackHeight = 0;
+		_mPendingReadbackRowPitch = 0;
+	}
+
 	bool D3D12Renderer::hasPendingReadback() const
 	{
 		return _mHasPendingReadback;
@@ -1176,10 +1194,7 @@ namespace Isatronia::Rendering
 		_mRootSignature.Reset();
 		_mSrvDescriptorSize = 0;
 		_mReadbackCapacityBytes = 0;
-		_mPendingReadbackWidth = 0;
-		_mPendingReadbackHeight = 0;
-		_mPendingReadbackRowPitch = 0;
-		_mHasPendingReadback = false;
+		discardReadback();
 		_mInitialized = false;
 	}
 

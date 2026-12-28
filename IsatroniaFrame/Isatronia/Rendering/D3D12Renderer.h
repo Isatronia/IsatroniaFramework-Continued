@@ -48,6 +48,7 @@ namespace Isatronia::Rendering
 		/// Waits for GPU idle, converts the pending BGRA8 readback into RGBA8, and clears pending state.
 		bool consumeReadback(D3D12Device& device, D3D12FrameRing& frameRing, ReadbackImage& outImage);
 		bool hasPendingReadback() const;
+		void discardReadback() noexcept;
 		bool isInitialized() const;
 		/// Caller must wait for all in-flight GPU work to complete before calling shutdown().
 		void shutdown();
