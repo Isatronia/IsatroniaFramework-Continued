@@ -8,11 +8,11 @@ English | [中文](architecture.zh.md)
 
 [WinMain](../../../IsatroniaDemoProject/Code/Main.cpp) applies [platform selection](../platform/architecture.md), injects the selected backend into one `DemoApp` derived from `App`, initializes it and returns its loop result. [DemoApp](../../../IsatroniaDemoProject/Code/Windows/DemoApp.cpp) draws and requests readback through [IRenderingContext](../rendering/architecture.md) without backend template parameters, type checks or downcasts.
 
-The demo generates a 64 × 64 image of alternating blue 8 × 8 squares in memory. Each update submits it in `Repeat` mode across the client area. If the [tile](../resource/architecture.md) is invalid or unloaded, skip that submission and continue the frame. Run without `--smoke-test` to check resize coverage and input interactively. When a startup or loop exception reaches the entry point in interactive mode, it displays “Demo failed to start.” and returns 1.
+The demo generates a 64 × 64 image of alternating blue 8 × 8 squares in memory. Each update submits it in `Repeat` mode across the client area. If the [tile](../resource/architecture.md) is invalid or unloaded, skip that submission and continue the frame. Run without `--smoke-test` to check resize coverage and input interactively. In interactive mode, only `WinMain` displays “Demo failed to start.” once for a startup or loop exception and returns 1.
 
 ## Smoke test
 
-Run `--smoke-test` with each of `--backend=d3d12` and `--backend=ddraw`. Supply the [required assets](../../development/build.md) under `--asset-root=<directory>`. If omitted, use the working directory when it contains `rcs/`, otherwise its parent. Missing or invalid inputs fail with the offending path. Report smoke errors without an interactive prompt and return 1.
+Run `--smoke-test` with each of `--backend=d3d12` and `--backend=ddraw`. Supply the [required assets](../../development/build.md) under `--asset-root=<directory>`. If omitted, use the working directory when it contains `rcs/`, otherwise its parent. Missing or invalid inputs fail with the offending path. On any smoke failure, including window or backend initialization failure, `WinMain` writes a diagnostic and returns 1 without showing a dialog or waiting for input.
 
 Draw the real sprite's `idle` frame at (16, 16) over the tiles. Check the [readback request result](../rendering/architecture.md#optional-readback) for this attempt. Every presented frame must report success after `endFrame`.
 

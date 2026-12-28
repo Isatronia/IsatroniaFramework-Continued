@@ -4,7 +4,7 @@
 
 ## 窗口与消息循环
 
-[App.cpp](../../../IsatroniaFrame/Isatronia/Platform/App.cpp) 注册窗口类，通过 `AppMainWndProc` 将 Win32 消息转交当前 `App`。窗口初始化失败会抛出 `std::runtime_error`。
+[App.cpp](../../../IsatroniaFrame/Isatronia/Platform/App.cpp) 注册窗口类，通过 `AppMainWndProc` 将 Win32 消息转交当前 `App`。
 
 `FramePacer`（`IsatroniaFrame/Isatronia/Platform/FramePacer.h`）将帧调度与流逝时间计时（`Timer`）分离。应用通过 `App::setFrameRate(unsigned __int32)` 配置目标帧率，通过 `App::getFrameRate()` 查询并获取 `unsigned __int32`（默认 60 FPS，不固定于 60 Hz）。`App::setFrameRate(unsigned __int32)` 与 `FramePacer` 会拒绝零以及超过时钟可表达每秒 tick 数（`FramePacer::maxTargetFrameRate()`，例如纳秒级 `steady_clock` 上为 `1,000,000,000` Hz）的值，并抛出 `std::invalid_argument`。`App::getFramePacer` 暴露只读的调度器状态。
 
@@ -22,7 +22,7 @@
 
 启动入口创建所选后端，通过[渲染上下文](../rendering/architecture.zh.md)注入统一的 `App`。`App` 持有窗口、消息循环和上下文。应用代码借用上下文来绘制和查询。只有启动装配需要知道具体后端。
 
-1. 先创建窗口，再用句柄和客户区尺寸初始化设备资源。失败时释放已创建的资源，向调用方抛出 `std::runtime_error`，不进入消息循环。D3D12 初始化不弹出模态对话框。
+1. 先创建窗口，再用句柄和客户区尺寸初始化设备资源。窗口或后端初始化失败时，释放已创建的资源，抛出指明失败步骤的 `std::runtime_error`，不进入消息循环。按[库级报错规则](../exceptions/architecture.zh.md#报错与终止)，窗口和后端在初始化、呈现等操作中均不得弹出对话框。
 2. 将尺寸变化传给当前后端。D3D12 忽略尺寸为零或未改变的情况，调整交换链大小前等待已提交的工作完成。仅移动窗口不得触发 GPU 等待。同步或调整大小失败时停止渲染。
 3. 退出时停止接收新帧，丢弃待处理输入。后端在销毁窗口前完成未结束的设备工作并释放资源。借用的图像须等相关命令处理完毕或丢弃后才可释放。
 

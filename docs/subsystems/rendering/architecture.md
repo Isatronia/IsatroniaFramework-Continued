@@ -24,6 +24,8 @@ Call `beginFrame()`, enqueue images with `submit(RenderCommand2D&&)` and overlay
 
 Consume or discard each batch exactly once. Attempts before initialization, with an unavailable device or while stopped fail immediately. Stop clears pending images, text, requests and unread captures. Recovery must never replay discarded work.
 
+On DDraw, `beginFrame()` attempts to lock the surface. Preserve any `Lock` error for `present()`.
+
 | Backend | During `present` | During `endFrame` |
 |---|---|---|
 | D3D12 | Finalize early failures or the VSync `Present(1, 0)` result | Keep the result |
@@ -56,7 +58,7 @@ Requests are idempotent within a batch. While readback remains available, repeat
 
 Acceptance does not guarantee pixels. Publish only after both capture and presentation succeed. A capture failure alone leaves the presentation result intact. If presentation fails after capture, discard the pixels. Never return stale data or retry automatically.
 
-A successful take transfers the shared `ReadbackImage` to `out` once, even with concurrent readers. It contains `width`, `height`, tightly packed RGBA8 `rgbaPixels` and the logical `frameIndex` of the attempt, independent of the swapchain slot. If no result is available, return `false` and leave `out` unchanged.
+A successful take transfers the shared `ReadbackImage` to `out` once, even with concurrent readers. It contains `width`, `height`, `rgbaPixels` and the logical `frameIndex` of the attempt, independent of the swapchain slot. Store tightly packed RGBA8 pixels in row-major order, left to right and top to bottom. If no result is available, return `false` and leave `out` unchanged.
 
 ## Backend behavior and capabilities
 

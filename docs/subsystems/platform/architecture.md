@@ -4,7 +4,7 @@ English | [中文](architecture.zh.md)
 
 ## Window and message loop
 
-[App.cpp](../../../IsatroniaFrame/Isatronia/Platform/App.cpp) registers the window class and forwards Win32 messages through `AppMainWndProc` to the current `App`. Window initialization failure raises `std::runtime_error`.
+[App.cpp](../../../IsatroniaFrame/Isatronia/Platform/App.cpp) registers the window class and forwards Win32 messages through `AppMainWndProc` to the current `App`.
 
 `FramePacer` (`IsatroniaFrame/Isatronia/Platform/FramePacer.h`) separates frame scheduling from elapsed timing (`Timer`). Applications configure the target frame rate with `App::setFrameRate(unsigned __int32)` and query it with `App::getFrameRate()` returning `unsigned __int32` (default 60 FPS, not fixed to 60 Hz). `App::setFrameRate(unsigned __int32)` and `FramePacer` reject zero and any value exceeding the clock's expressible ticks per second (`FramePacer::maxTargetFrameRate()`, e.g., `1,000,000,000` Hz on a nanosecond `steady_clock`) by throwing `std::invalid_argument`. `App::getFramePacer` exposes read-only pacer state.
 
@@ -22,7 +22,7 @@ Smoke mode posts a quit message after the first completed update. It does not ch
 
 The startup entry creates the selected backend and injects it into a single `App` through its [rendering context](../rendering/architecture.md). `App` owns the window, message loop and context. Application code borrows the context for drawing and queries. Only startup needs to know the concrete backend.
 
-1. Create the window before initializing device resources with the handle and client size. On failure, release partially created resources and propagate `std::runtime_error` without entering the loop. D3D12 initialization never opens a modal dialog.
+1. Create the window before initializing device resources with the handle and client size. If window or backend initialization fails, release partially created resources and throw `std::runtime_error` identifying the failed step. Do not enter the loop. The [library error reporting rule](../exceptions/architecture.md#reporting-and-termination) prohibits dialogs throughout window and backend operations, including initialization and presentation.
 2. Pass size changes to the active backend. D3D12 ignores zero or unchanged sizes and waits for in-flight work before resizing the swapchain. A move alone must not force a GPU wait. Stop rendering if synchronization or resize fails.
 3. On shutdown, stop accepting new frames, discard pending inputs and let the backend finish outstanding device work and release its resources before window teardown. Release borrowed images only after their commands have finished or been discarded.
 
