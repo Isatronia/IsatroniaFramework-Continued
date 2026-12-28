@@ -527,6 +527,25 @@ namespace
 		const char* name;
 	};
 
+	template<class Backend>
+	class ObservedResumeBackend final : public Backend
+	{
+	public:
+		explicit ObservedResumeBackend(unsigned __int32& _CALLS) : _mCalls(_CALLS) {}
+
+		std::optional<Isatronia::Rendering::BackendFrameResult> present(const Isatronia::Rendering::RenderBatch& _BATCH) override
+		{
+			++_mCalls;
+			EXPECT_TRUE(_BATCH.commands.empty());
+			EXPECT_TRUE(_BATCH.debugTexts.empty());
+			EXPECT_EQ(2U == _mCalls && this->supportsReadback(), _BATCH.captureReadback);
+			return Backend::present(_BATCH);
+		}
+
+	private:
+		unsigned __int32& _mCalls;
+	};
+
 	class BackendFrameContract : public testing::TestWithParam<BackendCase>
 	{
 	};
@@ -536,14 +555,15 @@ TEST_P(BackendFrameContract, StopBeforePresentAndResume)
 {
 	namespace Rendering = Isatronia::Rendering;
 	const BackendCase& instance = GetParam();
+	unsigned __int32 submissions = 0;
 	std::unique_ptr<Rendering::IRenderBackend> backend;
 	if (Rendering::BackendType::D3D12 == instance.type)
 	{
-		backend = std::make_unique<Rendering::D3D12Backend>();
+		backend = std::make_unique<ObservedResumeBackend<Rendering::D3D12Backend>>(submissions);
 	}
 	else
 	{
-		backend = std::make_unique<Rendering::DDBackend>();
+		backend = std::make_unique<ObservedResumeBackend<Rendering::DDBackend>>(submissions);
 	}
 
 	ScopedImageManager images;
@@ -569,6 +589,7 @@ TEST_P(BackendFrameContract, StopBeforePresentAndResume)
 	context.beginFrame();
 	context.present();
 	context.endFrame();
+	EXPECT_EQ(1U, submissions);
 	const FrameTimingRecord first = context.lastFrameTiming();
 	ASSERT_TRUE(Isatronia::TestSupport::TimingRecordSucceeded(first));
 	EXPECT_EQ(1ULL, first.frameIndex);
@@ -579,6 +600,7 @@ TEST_P(BackendFrameContract, StopBeforePresentAndResume)
 	context.beginFrame();
 	context.present();
 	context.endFrame();
+	EXPECT_EQ(2U, submissions);
 	const FrameTimingRecord second = context.lastFrameTiming();
 	ASSERT_TRUE(Isatronia::TestSupport::TimingRecordSucceeded(second, &first.presentCallEndTime));
 	EXPECT_EQ(2ULL, second.frameIndex);
