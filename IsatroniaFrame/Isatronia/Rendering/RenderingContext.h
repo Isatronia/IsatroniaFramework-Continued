@@ -24,7 +24,7 @@ namespace Isatronia::Rendering
 		~RenderingContext() override;
 
 		void initialize(void* window, unsigned __int32 width, unsigned __int32 height);
-		void resize(unsigned __int32 _WIDTH, unsigned __int32 _HEIGHT);
+		void resize(unsigned __int32 width, unsigned __int32 height);
 		void stop() noexcept;
 
 		void beginFrame() override;
@@ -55,6 +55,8 @@ namespace Isatronia::Rendering
 		std::mutex _mFrameMutex;
 		Phase _mPhase = Phase::Idle;
 		bool _mBackendBegun = false;
+		unsigned __int32 _mWidth = 0;
+		unsigned __int32 _mHeight = 0;
 		Framework::TimePoint _mFrameStart{};
 		unsigned __int64 _mFrameIndex = 0;
 		RenderBatch _mBatch;

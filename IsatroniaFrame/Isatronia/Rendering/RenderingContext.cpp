@@ -66,20 +66,31 @@ namespace Isatronia::Rendering
 		}
 		std::lock_guard lock(_mMutex);
 		_mWindow = window;
+		_mWidth = width;
+		_mHeight = height;
 		_mRunning = true;
 	}
 
-	void RenderingContext::resize(unsigned __int32 _WIDTH, unsigned __int32 _HEIGHT)
+	void RenderingContext::resize(unsigned __int32 width, unsigned __int32 height)
 	{
 		std::lock_guard frameLock(_mFrameMutex);
-		if (_mRunning)
+		if (!_mRunning || 0 == width || 0 == height)
 		{
-			_mBackend->resize(_WIDTH, _HEIGHT);
-			if (!_mBackend->isAvailable())
-			{
-				stopLocked();
-			}
+			return;
 		}
+		// An ignored resize must not turn a blocked ring into a stopped context.
+		if (width == _mWidth && height == _mHeight && !_mBackend->isAvailable())
+		{
+			return;
+		}
+		_mBackend->resize(width, height);
+		if (!_mBackend->isAvailable())
+		{
+			stopLocked();
+			return;
+		}
+		_mWidth = width;
+		_mHeight = height;
 	}
 
 	void RenderingContext::stop() noexcept
@@ -171,17 +182,27 @@ namespace Isatronia::Rendering
 		else
 		{
 			const bool available = _mBackend->isAvailable();
-			if (available)
+			std::optional<BackendFrameResult> result;
+			try
 			{
-				std::erase_if(_mBatch.commands, InvalidCommand);
+				if (available)
+				{
+					std::erase_if(_mBatch.commands, InvalidCommand);
+				}
+				else
+				{
+					// Preserve a beginFrame lock error without forwarding commands or a capture.
+					_mBatch = {};
+				}
+				result = _mBackend->present(_mBatch);
 			}
-			else
+			catch (...)
 			{
-				// A failed beginFrame lock can make the surface unavailable. Let present report
-				// that specific failure without forwarding commands or requesting a capture.
+				// Never swap borrowed inputs back into the next producer batch.
 				_mBatch = {};
+				failAttempt();
+				throw;
 			}
-			auto result = _mBackend->present(_mBatch);
 			if (!available && (!result || 0 == result->errorCode))
 			{
 				failAttempt();
@@ -204,7 +225,22 @@ namespace Isatronia::Rendering
 		std::lock_guard frameLock(_mFrameMutex);
 		if (_mBackendBegun)
 		{
-			auto result = _mBackend->endFrame();
+			std::optional<BackendFrameResult> result;
+			try
+			{
+				result = _mBackend->endFrame();
+			}
+			catch (...)
+			{
+				if (Phase::Deferred == _mPhase)
+				{
+					failAttempt();
+				}
+				_mBackendBegun = false;
+				_mPhase = Phase::Idle;
+				_mBatch.captureReadback = false;
+				throw;
+			}
 			if (Phase::Deferred == _mPhase)
 			{
 				if (result)

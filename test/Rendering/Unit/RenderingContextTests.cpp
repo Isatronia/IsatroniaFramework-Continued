@@ -13,6 +13,7 @@
 #include <barrier>
 #include <chrono>
 #include <memory>
+#include <new>
 #include <semaphore>
 #include <thread>
 #include <vector>
@@ -193,6 +194,69 @@ TEST_F(RenderingContextTest, SubmissionsDuringFailedPresentationSurviveFinalizat
 	EXPECT_EQ(1U, mBackend->mCaptureCount);
 }
 
+TEST_F(RenderingContextTest, ThrowingPresentDiscardsOnlyTheDetachedBatch)
+{
+	start();
+	Image oldImage, nextImage;
+	FillImage(oldImage);
+	FillImage(nextImage);
+	const RECT rect{ 0, 0, 1, 1 };
+	ASSERT_EQ(ReadbackRequestResult::Accepted, mContext.requestNextFrameReadback());
+	frame(); // Leave a result unread.
+	unsigned __int32 calls = 0;
+	mBackend->mOnBatch = [&](const RenderBatch& _BATCH)
+	{
+		++calls;
+		if (1U == calls)
+		{
+			EXPECT_TRUE(_BATCH.captureReadback);
+			mContext.submit({ ObserverPtr<Image>(&nextImage), rect, ScaleMode::Fixed });
+			mContext.drawDebugText(2, 3, L"next");
+			EXPECT_EQ(ReadbackRequestResult::Accepted, mContext.requestNextFrameReadback());
+			throw std::bad_alloc();
+		}
+		if (2U == calls)
+		{
+			ASSERT_EQ(1U, _BATCH.commands.size());
+			EXPECT_EQ(&nextImage, _BATCH.commands.front().image.get());
+			ASSERT_EQ(1U, _BATCH.debugTexts.size());
+			EXPECT_EQ(L"next", _BATCH.debugTexts.front().text);
+			EXPECT_TRUE(_BATCH.captureReadback);
+			return;
+		}
+		EXPECT_TRUE(_BATCH.commands.empty());
+		EXPECT_TRUE(_BATCH.debugTexts.empty());
+		EXPECT_FALSE(_BATCH.captureReadback);
+	};
+
+	mContext.beginFrame();
+	mContext.submit({ ObserverPtr<Image>(&oldImage), rect, ScaleMode::Fixed });
+	mContext.drawDebugText(0, 0, L"discard");
+	ASSERT_EQ(ReadbackRequestResult::Accepted, mContext.requestNextFrameReadback());
+	mNow += std::chrono::milliseconds(1);
+	EXPECT_THROW(mContext.present(), std::bad_alloc);
+	const FrameTimingRecord failure = mContext.lastFrameTiming();
+	EXPECT_EQ(2ULL, failure.frameIndex);
+	EXPECT_EQ(FramePresentStatus::Failed, failure.status);
+	EXPECT_NE(0, failure.errorCode);
+	EXPECT_EQ(mNow, failure.presentCallStartTime);
+	EXPECT_EQ(mNow, failure.presentCallEndTime);
+	mContext.endFrame();
+	EXPECT_EQ(2ULL, mContext.lastFrameTiming().frameIndex);
+	ExpectNoReadback(mContext);
+
+	mBackend->mCallStart = mNow;
+	mBackend->mCallEnd = mNow;
+	frame();
+	ReadbackImage output;
+	ASSERT_TRUE(mContext.takeLastReadback(output));
+	EXPECT_EQ(3ULL, output.frameIndex);
+	frame();
+	EXPECT_EQ(3U, calls);
+	EXPECT_EQ(4ULL, mContext.lastFrameTiming().frameIndex);
+	ExpectNoReadback(mContext);
+}
+
 TEST_F(RenderingContextTest, RequestRacingCutoffBelongsToExactlyOneBatch)
 {
 	start();
@@ -351,6 +415,20 @@ TEST_F(RenderingContextTest, RejectsUnavailableAndUnsupportedWithoutRegistering)
 	ExpectNoReadback(mContext);
 }
 
+TEST_F(RenderingContextTest, BlockedBackendStopsOnlyAfterARealResizeFails)
+{
+	start();
+	mContext.resize(16, 12);
+	mBackend->mAvailable.store(false);
+	mContext.resize(0, 0);
+	mContext.resize(16, 12);
+	EXPECT_EQ(this, mContext.nativeWindowHandle());
+	mContext.resize(24, 20);
+	EXPECT_EQ(nullptr, mContext.nativeWindowHandle());
+	start();
+	EXPECT_EQ(ReadbackRequestResult::Accepted, mContext.requestNextFrameReadback());
+}
+
 TEST_F(RenderingContextTest, FailedAndStoppedFramesDoNotReplayBorrowedInputs)
 {
 	auto image = std::make_unique<Image>();
@@ -399,6 +477,25 @@ TEST_F(RenderingContextTest, FailedAndStoppedFramesDoNotReplayBorrowedInputs)
 	EXPECT_EQ(1U, mBackend->mCaptureCount);
 	EXPECT_EQ(2U, mBackend->mPresentationCount);
 	ExpectNoReadback(mContext);
+}
+
+TEST_F(RenderingContextTest, ThrowingEndFrameFailsDeferredCaptureOnlyOnce)
+{
+	start();
+	mBackend->mDeferPresentation = true;
+	mBackend->mThrowOnEnd = true;
+	ASSERT_EQ(ReadbackRequestResult::Accepted, mContext.requestNextFrameReadback());
+	mContext.beginFrame();
+	mContext.present();
+	EXPECT_THROW(mContext.endFrame(), std::bad_alloc);
+	EXPECT_EQ(1ULL, mContext.lastFrameTiming().frameIndex);
+	EXPECT_EQ(FramePresentStatus::Failed, mContext.lastFrameTiming().status);
+	ExpectNoReadback(mContext);
+	frame();
+	EXPECT_EQ(2ULL, mContext.lastFrameTiming().frameIndex);
+	EXPECT_EQ(FramePresentStatus::Succeeded, mContext.lastFrameTiming().status);
+	ExpectNoReadback(mContext);
+	EXPECT_EQ(1U, mBackend->mCaptureCount);
 }
 
 TEST_F(RenderingContextTest, StopCancelsDeferredCaptureAndPreservesAttemptNumber)

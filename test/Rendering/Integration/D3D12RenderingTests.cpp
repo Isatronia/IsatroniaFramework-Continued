@@ -551,6 +551,10 @@ TEST(D3D12Rendering, SignalFailureBlocksReadbackUntilResize)
 		EXPECT_FALSE(context.takeLastReadback(image));
 	}
 
+	context.resize(0, 0);
+	context.resize(160, 120);
+	EXPECT_EQ(window, context.nativeWindowHandle());
+	EXPECT_EQ(ReadbackRequestResult::Unavailable, context.requestNextFrameReadback());
 	context.resize(192, 128);
 	ASSERT_TRUE(device.isAvailable());
 	ASSERT_TRUE(TimingRecordSucceeded(frame()));

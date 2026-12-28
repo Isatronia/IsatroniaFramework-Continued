@@ -10,6 +10,7 @@
 
 #include <atomic>
 #include <functional>
+#include <new>
 #include <utility>
 
 namespace Isatronia::TestSupport
@@ -93,6 +94,11 @@ namespace Isatronia::TestSupport
 
 		[[nodiscard]] std::optional<Rendering::BackendFrameResult> endFrame() override
 		{
+			if (std::exchange(mThrowOnEnd, false))
+			{
+				_mPending.reset();
+				throw std::bad_alloc();
+			}
 			if (_mPending)
 			{
 				++mPresentationCount;
@@ -107,6 +113,7 @@ namespace Isatronia::TestSupport
 		std::atomic<bool> mAvailable{ false };
 		std::atomic<bool> mReadbackSupported{ true };
 		bool mDeferPresentation = false;
+		bool mThrowOnEnd = false;
 		bool mCaptureSucceeds = true;
 		__int32 mBeginError = 0;
 		__int32 mPresentError = 0;
