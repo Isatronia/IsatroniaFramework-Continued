@@ -14,6 +14,10 @@ The demo generates a 64 × 64 image of alternating blue 8 × 8 squares in memory
 
 Run `--smoke-test` with each of `--backend=d3d12` and `--backend=ddraw`. Supply the [required assets](../../development/build.md) under `--asset-root=<directory>`. If omitted, use the working directory when it contains `rcs/`, otherwise its parent. Missing or invalid inputs fail with the offending path. Report smoke errors without an interactive prompt and return 1.
 
-Draw the real sprite's `idle` frame at (16, 16) over the tiles. Request readback for this attempt and check presentation after `endFrame`. If the request was accepted, a missing capture fails the check. Require a matching frame index, an in-bounds sample at the selected opaque sprite pixel and a color different from both tile colors. If readback is unsupported, only presentation status provides evidence of output.
+Draw the real sprite's `idle` frame at (16, 16) over the tiles. Check the [readback request result](../rendering/architecture.md#optional-readback) for this attempt. Every presented frame must report success after `endFrame`.
+
+- `Accepted` requires a capture with a matching frame index. The selected opaque sprite pixel must lie within the image and differ from both tile colors. A missing capture or failed check fails the smoke test.
+- Only `Unsupported` permits skipping the pixel check. Report that only presentation status was checked for output.
+- `Unavailable` fails the smoke test. Report the unavailable context.
 
 A successful presentation cannot prove that the sprite was drawn. Excluding the tile colors cannot identify a wrong texture. Record these limits when reporting [System coverage](../../development/testing.md).

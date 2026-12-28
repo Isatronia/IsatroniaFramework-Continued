@@ -37,11 +37,26 @@
 
 ## 可选回读
 
-通过上下文调用 `requestNextFrameReadback()` 并检查返回结果。D3D12 接受请求，DDraw 明确报告不支持。通过 `bool takeLastReadback(ReadbackImage&)` 取回已完成的捕获。`FrameBufferFetch` 不表示支持 CPU 回读。未请求时不捕获，也不增加回读等待。
+公共枚举 `enum class ReadbackRequestResult` 表示请求受理结果。通过 `IRenderingContext` 的以下两个操作回读。`FrameBufferFetch` 不表示支持 CPU 回读。
 
-请求只对应下一次呈现尝试。仅在捕获和呈现均成功时提供图像。仅捕获失败时保留呈现结果。若捕获后 `Present` 失败，丢弃像素。失败时不得返回过期像素或自动重试请求。
+```cpp
+[[nodiscard]] virtual ReadbackRequestResult requestNextFrameReadback() = 0;
+[[nodiscard]] virtual bool takeLastReadback(ReadbackImage& out) = 0;
+```
 
-公共类型 `ReadbackImage` 携带 `width`、`height`、紧凑排列的 RGBA8 `rgbaPixels` 和匹配的逻辑帧号 `frameIndex`，帧号与交换链槽位无关。即使并发读取，每份结果也只能成功取回一次。没有可用结果时返回 `false`。
+先检查上下文，再判断后端能力。按表中顺序返回首个匹配结果，不抛异常，也不等待 GPU。
+
+| 请求时的条件 | 返回值 | 处理 |
+|---|---|---|
+| 未初始化、已停止或已知设备不可用 | `Unavailable` | 不登记请求 |
+| 正常运行但不支持 CPU 回读（DDraw） | `Unsupported` | 不登记请求 |
+| 正常运行且支持 CPU 回读（D3D12） | `Accepted` | 为下一次呈现尝试登记捕获 |
+
+同一批次内请求幂等。回读保持可用时，重复调用均返回 `Accepted`，共享一次捕获和一份只能取回一次的结果。`present` 取出含回读请求的批次时，丢弃上一份未取回的结果。分界后的请求归入下一批次。未请求时不捕获，也不增加回读等待。
+
+受理请求不保证获得像素。仅在捕获和呈现均成功后提供结果。仅捕获失败时保留呈现结果。捕获后呈现失败则丢弃像素。不得返回过期数据或自动重试。
+
+取回成功时将共享的 `ReadbackImage` 转移至 `out`，即使并发读取也只能成功一次。图像包含 `width`、`height`、紧凑排列的 RGBA8 `rgbaPixels` 和本次尝试的逻辑帧号 `frameIndex`，帧号与交换链槽位无关。没有可用结果时返回 `false`，保持 `out` 不变。
 
 ## 后端行为与能力
 

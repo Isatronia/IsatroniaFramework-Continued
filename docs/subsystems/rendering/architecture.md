@@ -37,11 +37,26 @@ Use `Framework::Clock` for host times. Bracket only the actual presentation call
 
 ## Optional readback
 
-Call `requestNextFrameReadback()` on the context and check its result. D3D12 accepts requests. DDraw explicitly reports unsupported. Use `bool takeLastReadback(ReadbackImage&)` to retrieve a completed capture. `FrameBufferFetch` does not indicate CPU readback. Without a request, skip capture and any additional wait for it.
+The public `enum class ReadbackRequestResult` describes request acceptance. Use these `IRenderingContext` operations. `FrameBufferFetch` does not indicate CPU readback.
 
-A request applies only to the next presentation attempt. Publish an image only if both capture and presentation succeed. If capture alone fails, preserve the presentation result. If `Present` fails after capture, discard the pixels. Failure cannot return stale pixels or silently retry the request.
+```cpp
+[[nodiscard]] virtual ReadbackRequestResult requestNextFrameReadback() = 0;
+[[nodiscard]] virtual bool takeLastReadback(ReadbackImage& out) = 0;
+```
 
-The shared `ReadbackImage` carries `width`, `height`, tightly packed RGBA8 `rgbaPixels` and the matching logical `frameIndex`, independent of swapchain slot. Even with concurrent readers, only one take can succeed per result. Return `false` when none is available.
+Check the context before the backend capability. Report the first matching result without throwing or waiting for the GPU.
+
+| Condition at request time | Result | Effect |
+|---|---|---|
+| Uninitialized, stopped or device known to be unavailable | `Unavailable` | Do not register a request |
+| Running without CPU readback support (DDraw) | `Unsupported` | Do not register a request |
+| Running with CPU readback support (D3D12) | `Accepted` | Register capture for the next presentation attempt |
+
+Requests are idempotent within a batch. While readback remains available, repeated calls return `Accepted` and share one capture and one consumable result. When `present` takes a batch with a request, discard the previous unread result. Later requests belong to the next batch. Without a request, skip capture and any extra wait for it.
+
+Acceptance does not guarantee pixels. Publish only after both capture and presentation succeed. A capture failure alone leaves the presentation result intact. If presentation fails after capture, discard the pixels. Never return stale data or retry automatically.
+
+A successful take transfers the shared `ReadbackImage` to `out` once, even with concurrent readers. It contains `width`, `height`, tightly packed RGBA8 `rgbaPixels` and the logical `frameIndex` of the attempt, independent of the swapchain slot. If no result is available, return `false` and leave `out` unchanged.
 
 ## Backend behavior and capabilities
 
