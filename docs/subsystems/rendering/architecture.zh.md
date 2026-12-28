@@ -10,7 +10,7 @@
 
 ## 图像命令
 
-[RenderTypes.h](../../../IsatroniaFrame/Isatronia/Rendering/RenderTypes.h) 定义 `RenderCommand2D`。每条命令携带借用的图像、目标矩形 `RECT` 和缩放模式。[观察指针](../framework/architecture.zh.md)及图像须保持有效，直到命令被消费或丢弃。排队期间不得释放或搬移图像。
+[RenderTypes.h](../../../IsatroniaFrame/Isatronia/Rendering/RenderTypes.h) 定义单图命令 `RenderCommand2D`。该命令携带借用的图像、目标矩形 `RECT` 和缩放模式。[观察指针](../framework/architecture.zh.md)及图像须保持有效，直到命令被消费或丢弃。排队期间不得释放或搬移图像。
 
 - 默认模式 `Fixed` 从目标原点按原始尺寸绘制。
 - `Repeat` 平铺目标区域。
@@ -20,7 +20,7 @@
 
 ## 帧接口
 
-调用 `beginFrame()` 后，用 `submit(RenderCommand2D&&)` 提交图像、用 `drawDebugText(x, y, text)` 提交叠加文字，再调用 `present()` 和 `endFrame()`。帧控制操作串行执行。`present` 原子地划定并取出当前批次，同时确定并发提交和回读请求的归属。图像和文字各自保持入队顺序。分界后接收的输入属于下一次尝试，结束当前批次时不得将其清除。
+调用 `beginFrame()` 后，用 `submit(RenderCommand2D&&)` 提交单图，或提交[双图线性渐变](crossfade.zh.md)。用 `drawDebugText(x, y, text)` 提交叠加文字，再调用 `present()` 和 `endFrame()`。帧控制操作串行执行。`present` 原子地划定并取出当前批次，同时确定并发提交和回读请求的归属。图像和文字各自保持入队顺序。分界后接收的输入属于下一次尝试，结束当前批次时不得将其清除。
 
 每个批次只消费或丢弃一次。未初始化、设备不可用或已停止时，呈现尝试立即失败。停止时清空待处理的图像、文字、请求和未取回的图像结果。恢复时不得重放已丢弃的工作。
 

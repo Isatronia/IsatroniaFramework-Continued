@@ -10,7 +10,7 @@ Application code borrows [IRenderingContext](../../../IsatroniaFrame/Isatronia/R
 
 ## Image commands
 
-[RenderTypes.h](../../../IsatroniaFrame/Isatronia/Rendering/RenderTypes.h) defines `RenderCommand2D`. Each command carries a borrowed image, destination `RECT` and scaling mode. Keep the [observer](../framework/architecture.md) and its image valid until consumption or discard. Do not release or relocate the image while queued.
+[RenderTypes.h](../../../IsatroniaFrame/Isatronia/Rendering/RenderTypes.h) defines the single-image command `RenderCommand2D`. It carries a borrowed image, destination `RECT` and scaling mode. Keep the [observer](../framework/architecture.md) and its image valid until consumption or discard. Do not release or relocate the image while queued.
 
 - `Fixed` draws at native size from the destination origin by default.
 - `Repeat` tiles the destination.
@@ -20,7 +20,7 @@ Skip a null or unloaded image, invalid source dimensions, insufficient pixels or
 
 ## Frame interface
 
-Call `beginFrame()`, enqueue images with `submit(RenderCommand2D&&)` and overlays with `drawDebugText(x, y, text)`, then call `present()` and `endFrame()`. Serialize frame control. At `present`, detach one batch atomically with respect to concurrent submissions and readback requests. Preserve queue order within images and within overlays. Inputs accepted after the cutoff belong to the next attempt. Finalizing the detached batch must not drain them.
+Call `beginFrame()`. Enqueue single images with `submit(RenderCommand2D&&)` or submit [two-image crossfades](crossfade.md). Add overlays with `drawDebugText(x, y, text)`, then call `present()` and `endFrame()`. Serialize frame control. At `present`, detach one batch atomically with respect to concurrent submissions and readback requests. Preserve queue order within images and within overlays. Inputs accepted after the cutoff belong to the next attempt. Finalizing the detached batch must not drain them.
 
 Consume or discard each batch exactly once. Attempts before initialization, with an unavailable device or while stopped fail immediately. Stop clears pending images, text, requests and unread captures. Recovery must never replay discarded work.
 
