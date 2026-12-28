@@ -13,4 +13,6 @@ Catch a specific subtype before its base when handling it separately. [exception
 
 ## Reporting and termination
 
-[Exception.cpp](../../../IsatroniaFrame/Isatronia/Exceptions/Exception.cpp) routes narrow strings to `MessageBoxA` and wide strings to `MessageBoxW`. The instance method `showErrorDialog()` displays `what()` and returns by default. Passing `true` calls `exit(-1)` after dismissal. Use the default when the caller needs to recover or unwind the stack.
+The `IsatroniaFrame` library reports errors to its caller through the operation’s documented exception or result. When reporting errors, library code MUST NOT open dialogs or wait for user input, even through macros or helper functions. The application entry point decides how to present diagnostics.
+
+The legacy helpers in [Exception.cpp](../../../IsatroniaFrame/Isatronia/Exceptions/Exception.cpp) violate this rule. `ShowErrorDialog` calls `MessageBoxA` or `MessageBoxW`. `showErrorDialog()` displays `what()` and returns after dismissal. Passing `true` also calls `exit(-1)`.

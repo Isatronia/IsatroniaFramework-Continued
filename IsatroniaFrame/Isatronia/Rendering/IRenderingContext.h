@@ -28,8 +28,7 @@ namespace Isatronia::Rendering {
 		FrameBufferFetch,
 	};
 
-	/// Abstract rendering context.  Each concrete backend (DDApp, D3D12App)
-	/// implements this interface.
+	/// Application-facing frame submission and query interface.
 	class IRenderingContext
 	{
 	public:
@@ -58,6 +57,12 @@ namespace Isatronia::Rendering {
 
 		/// Query whether the backend supports a given capability.
 		virtual bool supports(BackendCapability cap) const = 0;
+
+		/// Coalesce requests until present takes the batch. Unavailability takes priority over support.
+		[[nodiscard]] virtual ReadbackRequestResult requestNextFrameReadback() = 0;
+
+		/// Transfer the last successful capture once. On failure leave the destination unchanged.
+		[[nodiscard]] virtual bool takeLastReadback(ReadbackImage& _OUT) = 0;
 
 		/// Return the host software timing record from the most recent frame presentation attempt.
 		virtual FrameTimingRecord lastFrameTiming() const = 0;

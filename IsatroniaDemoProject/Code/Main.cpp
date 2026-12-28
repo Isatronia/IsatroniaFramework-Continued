@@ -4,11 +4,13 @@
 #include <cwchar>
 #include <exception>
 #include <filesystem>
+#include <memory>
+#include <stdexcept>
 #include <string>
 
 #include "Windows/DemoApp.h"
-#include "Isatronia/Platform/DDApp.h"
-#include "Isatronia/Platform/D3D12App.h"
+#include "Isatronia/Rendering/DDBackend.h"
+#include "Isatronia/Rendering/D3D12Backend.h"
 #include "Isatronia/Platform/RenderingBackend.h"
 
 namespace
@@ -54,82 +56,58 @@ namespace
 		LocalFree(argv);
 		return result;
 	}
-} // namespace
 
-int APIENTRY WinMain(
-	_In_ HINSTANCE hInstance,
-	_In_opt_ HINSTANCE hPrevInstance,
-	_In_ LPSTR lpCmdLine,
-	_In_ int nCmdShow
-)
-{
-	using Isatronia::Rendering::BackendType;
-
-	const LPCWSTR cmdLine = GetCommandLineW();
-	const BackendType backend = Isatronia::Windows::RenderingBackend::ResolveBackend(
-		Isatronia::Windows::RenderingBackend::ParseCommandLine(cmdLine));
-	const bool smokeTest = nullptr != wcsstr(cmdLine, L"--smoke-test");
-	const std::filesystem::path assetRoot = smokeTest ? ParseAssetRootArg(cmdLine) : std::filesystem::path();
-
-	try
+	std::unique_ptr<Isatronia::Rendering::IRenderBackend> CreateBackend(Isatronia::Rendering::BackendType _TYPE)
 	{
-		if (BackendType::D3D12 == backend)
+		using Isatronia::Rendering::BackendType;
+		switch (_TYPE)
 		{
-			DemoApp<Isatronia::Windows::D3D12App> app(hInstance);
-			app.setSmokeTest(smokeTest);
-			if (smokeTest && !assetRoot.empty())
-			{
-				app.setAssetRoot(assetRoot);
-			}
-			app.initialize();
-			return app.run();
-		}
-		else if (BackendType::DDraw == backend)
-		{
-			DemoApp<Isatronia::Windows::DDApp> app(hInstance);
-			app.setSmokeTest(smokeTest);
-			if (smokeTest && !assetRoot.empty())
-			{
-				app.setAssetRoot(assetRoot);
-			}
-			app.initialize();
-			return app.run();
-		}
-		else
-		{
-			if (!smokeTest)
-			{
-				MessageBoxA(nullptr, "Unsupported rendering backend.", "IsatroniaDemoProject", MB_OK);
-			}
-			else
-			{
-				WriteSmokeDiagnostic("Unsupported rendering backend.");
-			}
-			return 1;
+		case BackendType::D3D12:
+			return std::make_unique<Isatronia::Rendering::D3D12Backend>();
+		case BackendType::DDraw:
+			return std::make_unique<Isatronia::Rendering::DDBackend>();
+		default:
+			throw std::runtime_error("Unsupported rendering backend.");
 		}
 	}
-	catch (const std::exception& ex)
+
+	int ReportFailure(bool _SMOKE, const char* _MESSAGE)
 	{
-		if (!smokeTest)
+		if (_SMOKE)
+		{
+			WriteSmokeDiagnostic(std::string("Smoke test failed: ") + _MESSAGE);
+		}
+		else
 		{
 			MessageBoxA(nullptr, "Demo failed to start.", "IsatroniaDemoProject", MB_OK);
 		}
-		else
-		{
-			WriteSmokeDiagnostic(std::string("Smoke test failed: ") + ex.what());
-		}
 		return 1;
+	}
+}
+
+int APIENTRY WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int)
+{
+	const LPCWSTR cmdLine = GetCommandLineW();
+	const bool smokeTest = nullptr != wcsstr(cmdLine, L"--smoke-test");
+	try
+	{
+		namespace Selection = Isatronia::Windows::RenderingBackend;
+		const Isatronia::Rendering::BackendType backend = Selection::ResolveBackend(Selection::ParseCommandLine(cmdLine));
+		DemoApp app(hInstance, CreateBackend(backend));
+		app.setSmokeTest(smokeTest);
+		if (smokeTest)
+		{
+			app.setAssetRoot(ParseAssetRootArg(cmdLine));
+		}
+		app.initialize();
+		return app.run();
+	}
+	catch (const std::exception& error)
+	{
+		return ReportFailure(smokeTest, error.what());
 	}
 	catch (...)
 	{
-		if (!smokeTest)
-		{
-			MessageBoxA(nullptr, "Demo failed to start.", "IsatroniaDemoProject", MB_OK);
-		}
-		else
-		{
-			WriteSmokeDiagnostic("Smoke test failed: unknown exception.");
-		}
-		return 1;
+		return ReportFailure(smokeTest, "unknown exception.");
 	}
 }

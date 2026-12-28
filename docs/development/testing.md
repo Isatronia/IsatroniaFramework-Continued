@@ -31,3 +31,11 @@ Expose machine-readable registration metadata joined to CTest discovery. Each ex
 Register each runnable case or parameter instance separately with CTest. For a batch in one executable, filter the same instances in one GoogleTest process and report each result. Do not register the batch again as a duplicate test. Compare the selected and executed names and outcomes against isolated runs. An empty selection, omitted instance, skip or failed process cannot establish a pass.
 
 For [task verification](tasks.md), record the snapshot, preset, configuration, selection, command, results, limitations and log paths. Run affected tests during development. Concentrate System checks at goal acceptance and repeat them earlier when the application path changes.
+
+## Rendering verification
+
+For the [rendering contract](../subsystems/rendering/architecture.md), use a controllable clock and a test backend in `test/Support/` for Rendering Unit tests. Check batch boundaries under concurrent submission, early and deferred failures, recovery and single-use readback. Observe the batches, results and subsequent frames without inspecting private queues.
+
+Keep common tests, D3D12 and DDraw separately selectable in CTest and GoogleTest. For a backend-local change run its affected Integration cases with synthetic inputs. For shared changes run the common tests and both backends, including device-specific cases. Repeat both System launches when application wiring changes.
+
+For performance comparisons, record baseline and candidate revisions. Fix the device, architecture, build configuration, resolution, target frame rate, workload, warm-up and sampling window. Repeat the baseline and agree on tolerances from observed variation before implementation. Measure with readback off and separately with it on where supported. Compare CPU frame processing time, presentation call duration, frame interval distributions including P95 and P99, and pacing overruns. Investigate reproducible regressions, extra command copies and waits. Retain raw samples and identify unmeasured cases.

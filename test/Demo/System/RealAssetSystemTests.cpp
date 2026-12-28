@@ -59,9 +59,26 @@ namespace
 	struct ProcessRunResult
 	{
 		bool started = false;
-		DWORD exitCode = 0;
+		bool dialog = false;
+		bool timedOut = false;
+		DWORD exitCode = STILL_ACTIVE;
 		std::string combinedOutput;
 	};
+
+	bool HasDialog(DWORD _PID)
+	{
+		HWND dialog = nullptr;
+		while (nullptr != (dialog = FindWindowExW(nullptr, dialog, L"#32770", nullptr)))
+		{
+			DWORD owner = 0;
+			GetWindowThreadProcessId(dialog, &owner);
+			if (_PID == owner)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
 
 	ProcessRunResult RunDemoSmoke(const std::wstring& backendArg, const std::filesystem::path& assetRoot)
 	{
@@ -121,15 +138,37 @@ namespace
 		}
 
 		result.started = true;
-		char chunk[512];
-		DWORD bytesRead = 0;
-		while (FALSE != ReadFile(readPipe, chunk, sizeof(chunk), &bytesRead, nullptr) && 0 < bytesRead)
+		const ULONGLONG start = GetTickCount64();
+		for (;;)
 		{
-			result.combinedOutput.append(chunk, bytesRead);
+			const DWORD status = WaitForSingleObject(pi.hProcess, 10);
+			if (WAIT_OBJECT_0 != status)
+			{
+				result.dialog = HasDialog(pi.dwProcessId);
+				result.timedOut = 15000 <= GetTickCount64() - start;
+				if (result.dialog || result.timedOut || WAIT_FAILED == status)
+				{
+					TerminateProcess(pi.hProcess, ERROR_CANCELLED);
+					WaitForSingleObject(pi.hProcess, 1000);
+					break;
+				}
+			}
+
+			// A blocked dialog keeps the write end open. Never block waiting for EOF.
+			char chunk[512];
+			DWORD available = 0;
+			DWORD bytesRead = 0;
+			if (PeekNamedPipe(readPipe, nullptr, 0, nullptr, &available, nullptr) && 0 < available
+				&& ReadFile(readPipe, chunk, sizeof(chunk), &bytesRead, nullptr) && 0 < bytesRead)
+			{
+				result.combinedOutput.append(chunk, bytesRead);
+			}
+			else if (WAIT_OBJECT_0 == status)
+			{
+				break;
+			}
 		}
 		CloseHandle(readPipe);
-
-		WaitForSingleObject(pi.hProcess, 15000);
 		GetExitCodeProcess(pi.hProcess, &result.exitCode);
 		CloseHandle(pi.hThread);
 		CloseHandle(pi.hProcess);
@@ -251,7 +290,9 @@ TEST_P(SmokeFailure, MissingAssetsReportPath)
 	ScopedTempDir tempDir("smoke_missing");
 	const ProcessRunResult run = RunDemoSmoke(GetParam().cliName, tempDir.path());
 	ASSERT_TRUE(run.started) << run.combinedOutput;
-	EXPECT_NE(0UL, run.exitCode);
+	EXPECT_FALSE(run.dialog);
+	EXPECT_FALSE(run.timedOut);
+	EXPECT_EQ(1UL, run.exitCode);
 	EXPECT_NE(std::string::npos, run.combinedOutput.find("chara.ase")) << run.combinedOutput;
 }
 
@@ -267,8 +308,31 @@ TEST_P(SmokeFailure, CorruptAssetsReportPath)
 
 	const ProcessRunResult run = RunDemoSmoke(GetParam().cliName, tempDir.path());
 	ASSERT_TRUE(run.started) << run.combinedOutput;
-	EXPECT_NE(0UL, run.exitCode);
+	EXPECT_FALSE(run.dialog);
+	EXPECT_FALSE(run.timedOut);
+	EXPECT_EQ(1UL, run.exitCode);
 	EXPECT_NE(std::string::npos, run.combinedOutput.find("chara.ase")) << run.combinedOutput;
+}
+
+TEST_P(SmokeFailure, EmptyClipWithInvalidRateReportsPathWithoutDialog)
+{
+	ScopedTempDir tempDir("smoke_clip");
+	const std::filesystem::path aseDir = tempDir.path() / "rcs" / "chara";
+	const std::filesystem::path spriteDir = tempDir.path() / "rcs" / "sprites";
+	std::filesystem::create_directories(aseDir);
+	std::filesystem::create_directories(spriteDir);
+	ASSERT_TRUE(std::filesystem::copy_file(GetRealCharaAsePath(), aseDir / "chara.ase"));
+	const std::filesystem::path clip = spriteDir / "bad.ifclip";
+	ASSERT_TRUE(WriteTextFile(clip, "framerate=0\n"));
+	ASSERT_TRUE(WriteTextFile(spriteDir / "charaSprite.ifsprite", "clip idle=" + clip.string() + "\n"));
+
+	const ProcessRunResult run = RunDemoSmoke(GetParam().cliName, tempDir.path());
+	ASSERT_TRUE(run.started) << run.combinedOutput;
+	EXPECT_FALSE(run.dialog);
+	EXPECT_FALSE(run.timedOut);
+	EXPECT_EQ(1UL, run.exitCode) << run.combinedOutput;
+	EXPECT_NE(std::string::npos, run.combinedOutput.find(clip.string())) << run.combinedOutput;
+	EXPECT_NE(std::string::npos, run.combinedOutput.find("no frames")) << run.combinedOutput;
 }
 
 INSTANTIATE_TEST_SUITE_P(

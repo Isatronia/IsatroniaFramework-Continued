@@ -23,14 +23,6 @@
 
 namespace Isatronia::Rendering
 {
-	/// CPU-side backbuffer capture converted to row-major top-to-bottom R8G8B8A8.
-	struct ReadbackImage
-	{
-		unsigned __int32 width = 0;
-		unsigned __int32 height = 0;
-		std::vector<unsigned __int8> rgbaPixels;
-	};
-
 	/// Renders 2D Image commands and bitmap debug text through D3D12Device and D3D12FrameRing.
 	class D3D12Renderer
 	{
@@ -56,6 +48,7 @@ namespace Isatronia::Rendering
 		/// Waits for GPU idle, converts the pending BGRA8 readback into RGBA8, and clears pending state.
 		bool consumeReadback(D3D12Device& device, D3D12FrameRing& frameRing, ReadbackImage& outImage);
 		bool hasPendingReadback() const;
+		void discardReadback() noexcept;
 		bool isInitialized() const;
 		/// Caller must wait for all in-flight GPU work to complete before calling shutdown().
 		void shutdown();

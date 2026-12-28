@@ -9,9 +9,13 @@
 #include <atomic>
 #include <iostream>
 #include <memory>
+#include <stdexcept>
 #include <thread>
+#include <utility>
 #include <vector>
 
+#include "Isatronia/Rendering/D3D12Backend.h"
+#include "Isatronia/Rendering/RenderingContext.h"
 #include "Support/ScopeExit.h"
 #include "Support/ScopedResourceManagers.h"
 #include "Support/SyntheticImageBuilder.h"
@@ -68,8 +72,10 @@ TEST(D3D12Rendering, AsymmetricRgbaFixedRepeatStretch)
 	img->setImage(&info, std::move(pixels));
 	img->setLoadState(true);
 
-	app.requestNextFrameReadback();
+	ASSERT_EQ(Rendering::ReadbackRequestResult::Accepted, app.requestNextFrameReadback());
 	app.beginFrame();
+	app.submit(Rendering::RenderCommand2D{ img, RECT{ 0, 0, 4, 4 }, Rendering::ScaleMode::Fixed });
+	app.submit(Rendering::RenderCommand2D{ img, RECT{ 156, 116, 160, 120 }, Rendering::ScaleMode::Fixed });
 	app.submit(Rendering::RenderCommand2D{ img, RECT{ 16, 20, 20, 24 }, Rendering::ScaleMode::Fixed });
 	app.submit(Rendering::RenderCommand2D{ img, RECT{ 32, 16, 44, 28 }, Rendering::ScaleMode::Repeat });
 	app.submit(Rendering::RenderCommand2D{ img, RECT{ 80, 16, 112, 48 }, Rendering::ScaleMode::Stretch });
@@ -80,6 +86,18 @@ TEST(D3D12Rendering, AsymmetricRgbaFixedRepeatStretch)
 	Rendering::ReadbackImage rb;
 	ASSERT_TRUE(app.takeLastReadback(rb));
 	const PixelRgba black{ 0, 0, 0, 255 };
+
+	ASSERT_EQ(160U, rb.width);
+	ASSERT_EQ(120U, rb.height);
+	ASSERT_EQ(160U * 120U * 4U, rb.rgbaPixels.size());
+	EXPECT_EQ(app.lastFrameTiming().frameIndex, rb.frameIndex);
+	for (unsigned __int32 x = 0; x < 4; ++x)
+	{
+		EXPECT_TRUE(PixelsEqual(pattern[x], ReadPixel(rb, x, 0)));
+		EXPECT_TRUE(PixelsEqual(pattern[12 + x], ReadPixel(rb, 156 + x, 119)));
+	}
+	EXPECT_TRUE(PixelsEqual(black, ReadPixel(rb, 159, 0)));
+	EXPECT_TRUE(PixelsEqual(black, ReadPixel(rb, 0, 119)));
 
 	// Fixed mode.
 	for (unsigned __int32 dy = 0; dy < 4; ++dy)
@@ -126,6 +144,47 @@ TEST(D3D12Rendering, AsymmetricRgbaFixedRepeatStretch)
 	EXPECT_TRUE(IsDebugLayerClean(app));
 }
 
+TEST(D3D12Rendering, ReadbackPacksShortAndPaddedRows)
+{
+	ScopedImageManager imageManager;
+	const HWND window = CreateWindowExW(0, L"STATIC", L"", WS_POPUP, 0, 0, 64, 3,
+		nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+	ASSERT_NE(nullptr, window);
+	ScopeExit cleanup([window]() { DestroyWindow(window); });
+	Rendering::RenderingContext context(std::make_unique<Rendering::D3D12Backend>());
+	context.initialize(window, 64, 3);
+
+	const size_t id = CreateManagedSolidImage(1, 1, 211, 79, 43, 255);
+	Framework::ObserverPtr<Resource::Image> image = Resource::ImageManager::get(id);
+	const PixelRgba color{ 211, 79, 43, 255 };
+	const PixelRgba black{ 0, 0, 0, 255 };
+	for (const LONG _WIDTH : { 1, 2, 3, 4, 5, 6, 7, 63, 64, 65 })
+	{
+		SCOPED_TRACE(_WIDTH);
+		context.resize(_WIDTH, 3);
+		ASSERT_EQ(Rendering::ReadbackRequestResult::Accepted, context.requestNextFrameReadback());
+		context.beginFrame();
+		context.submit({ image, RECT{ 0, 0, _WIDTH, 1 }, Rendering::ScaleMode::Repeat });
+		context.submit({ image, RECT{ _WIDTH - 1, 2, _WIDTH, 3 }, Rendering::ScaleMode::Fixed });
+		context.present();
+		context.endFrame();
+		ASSERT_TRUE(TimingRecordSucceeded(context.lastFrameTiming()));
+
+		Rendering::ReadbackImage result;
+		ASSERT_TRUE(context.takeLastReadback(result));
+		ASSERT_EQ(static_cast<unsigned __int32>(_WIDTH), result.width);
+		ASSERT_EQ(3U, result.height);
+		ASSERT_EQ(result.width * 3U * 4U, result.rgbaPixels.size());
+		for (unsigned __int32 x = 0; x < result.width; ++x)
+		{
+			SCOPED_TRACE(x);
+			EXPECT_TRUE(PixelsEqual(color, ReadPixel(result, x, 0)));
+			EXPECT_TRUE(PixelsEqual(black, ReadPixel(result, x, 1)));
+			EXPECT_TRUE(PixelsEqual(result.width == x + 1 ? color : black, ReadPixel(result, x, 2)));
+		}
+	}
+}
+
 TEST(D3D12Rendering, StraightAlphaBlending)
 {
 	ScopedImageManager imageManager;
@@ -142,7 +201,7 @@ TEST(D3D12Rendering, StraightAlphaBlending)
 	Framework::ObserverPtr<Resource::Image> blueHalfImg = Resource::ImageManager::get(blueHalfId);
 	Framework::ObserverPtr<Resource::Image> greenZeroImg = Resource::ImageManager::get(greenZeroId);
 
-	app.requestNextFrameReadback();
+	ASSERT_EQ(Rendering::ReadbackRequestResult::Accepted, app.requestNextFrameReadback());
 	app.beginFrame();
 	app.submit(Rendering::RenderCommand2D{ redImg, RECT{ 10, 10, 26, 26 }, Rendering::ScaleMode::Fixed });
 	app.submit(Rendering::RenderCommand2D{ blueHalfImg, RECT{ 14, 14, 30, 30 }, Rendering::ScaleMode::Fixed });
@@ -181,7 +240,7 @@ TEST(D3D12Rendering, ResourceIdReuseAndRevisionInvalidation)
 	// 1. Solid Red 8x8.
 	const size_t id = CreateManagedSolidImage(8, 8, 255, 0, 0, 255);
 	Framework::ObserverPtr<Resource::Image> img = Resource::ImageManager::get(id);
-	app.requestNextFrameReadback();
+	ASSERT_EQ(Rendering::ReadbackRequestResult::Accepted, app.requestNextFrameReadback());
 	app.beginFrame();
 	app.submit(Rendering::RenderCommand2D{ img, RECT{ 10, 10, 18, 18 }, Rendering::ScaleMode::Fixed });
 	app.present();
@@ -202,7 +261,7 @@ TEST(D3D12Rendering, ResourceIdReuseAndRevisionInvalidation)
 	img->setPixel(8, 0, pxBlue);
 	EXPECT_EQ(revGreen, img->getRevision());
 
-	app.requestNextFrameReadback();
+	ASSERT_EQ(Rendering::ReadbackRequestResult::Accepted, app.requestNextFrameReadback());
 	app.beginFrame();
 	app.submit(Rendering::RenderCommand2D{ img, RECT{ 10, 10, 18, 18 }, Rendering::ScaleMode::Fixed });
 	app.present();
@@ -221,7 +280,7 @@ TEST(D3D12Rendering, ResourceIdReuseAndRevisionInvalidation)
 	Framework::ObserverPtr<Resource::Image> reusedImg = Resource::ImageManager::get(reusedId);
 	EXPECT_GT(reusedImg->getRevision(), revBeforeRelease);
 
-	app.requestNextFrameReadback();
+	ASSERT_EQ(Rendering::ReadbackRequestResult::Accepted, app.requestNextFrameReadback());
 	app.beginFrame();
 	app.submit(Rendering::RenderCommand2D{ reusedImg, RECT{ 10, 10, 18, 18 }, Rendering::ScaleMode::Fixed });
 	app.present();
@@ -234,7 +293,7 @@ TEST(D3D12Rendering, ResourceIdReuseAndRevisionInvalidation)
 
 	// 4. Dimension change on same id: 8x8 -> 12x6 Magenta.
 	PopulateSolidImage(*reusedImg, 12, 6, 255, 0, 255, 255);
-	app.requestNextFrameReadback();
+	ASSERT_EQ(Rendering::ReadbackRequestResult::Accepted, app.requestNextFrameReadback());
 	app.beginFrame();
 	app.submit(Rendering::RenderCommand2D{ reusedImg, RECT{ 10, 10, 22, 16 }, Rendering::ScaleMode::Fixed });
 	app.present();
@@ -254,7 +313,7 @@ TEST(D3D12Rendering, ResourceIdReuseAndRevisionInvalidation)
 	Framework::ObserverPtr<Resource::Image> clearedImg = Resource::ImageManager::get(clearedId);
 	EXPECT_GT(clearedImg->getRevision(), revBeforeClear);
 
-	app.requestNextFrameReadback();
+	ASSERT_EQ(Rendering::ReadbackRequestResult::Accepted, app.requestNextFrameReadback());
 	app.beginFrame();
 	app.submit(Rendering::RenderCommand2D{ clearedImg, RECT{ 10, 10, 18, 18 }, Rendering::ScaleMode::Fixed });
 	app.present();
@@ -295,7 +354,7 @@ TEST(D3D12Rendering, FailedPresentDiscardAndLifetime)
 	PopulateSolidImage(*imgB, 16, 16, 0, 0, 255, 255);
 	Framework::ObserverPtr<Resource::Image> obsB(imgB);
 
-	app.requestNextFrameReadback();
+	ASSERT_EQ(Rendering::ReadbackRequestResult::Accepted, app.requestNextFrameReadback());
 	app.beginFrame();
 	app.submit(Rendering::RenderCommand2D{ obsB, RECT{ 40, 40, 56, 56 }, Rendering::ScaleMode::Fixed });
 	app.present();
@@ -324,7 +383,7 @@ TEST(D3D12Rendering, FailedPresentDiscardAndLifetime)
 	imgC.reset();
 
 	app.reinitializeForTest();
-	app.requestNextFrameReadback();
+	ASSERT_EQ(Rendering::ReadbackRequestResult::Accepted, app.requestNextFrameReadback());
 	app.beginFrame();
 	app.submit(Rendering::RenderCommand2D{ obsB, RECT{ 60, 40, 76, 56 }, Rendering::ScaleMode::Fixed });
 	app.present();
@@ -345,7 +404,7 @@ TEST(D3D12Rendering, BuiltInAsciiDebugText)
 
 	app.initialize();
 
-	app.requestNextFrameReadback();
+	ASSERT_EQ(Rendering::ReadbackRequestResult::Accepted, app.requestNextFrameReadback());
 	app.beginFrame();
 	app.drawDebugText(8, 8, L"AB\n\u4E2D");
 	app.present();
@@ -380,7 +439,7 @@ TEST(D3D12Rendering, BuiltInAsciiDebugText)
 		}
 	}
 
-	app.requestNextFrameReadback();
+	ASSERT_EQ(Rendering::ReadbackRequestResult::Accepted, app.requestNextFrameReadback());
 	app.beginFrame();
 	app.drawDebugText(8, 8, allAscii);
 	app.present();
@@ -434,7 +493,7 @@ TEST(D3D12Rendering, ConcurrentTakeLastReadback)
 	bool presentOk = true;
 	for (__int32 frame = 0; frame < 10; ++frame)
 	{
-		app.requestNextFrameReadback();
+		ASSERT_EQ(Rendering::ReadbackRequestResult::Accepted, app.requestNextFrameReadback());
 		app.beginFrame();
 		app.present();
 		app.endFrame();
@@ -452,4 +511,197 @@ TEST(D3D12Rendering, ConcurrentTakeLastReadback)
 	EXPECT_TRUE(presentOk);
 	EXPECT_FALSE(invalidCapture.load(std::memory_order_acquire));
 	EXPECT_TRUE(IsDebugLayerClean(app));
+}
+
+namespace
+{
+	class SignalFailureBackend final : public Rendering::D3D12Backend
+	{
+	public:
+		SignalFailureBackend() : D3D12Backend(signal) {}
+
+		void failNextSignal() { _mFailNext = true; }
+
+	private:
+		static HRESULT signal(ID3D12CommandQueue* _QUEUE, ID3D12Fence* _FENCE, UINT64 _VALUE) noexcept
+		{
+			return std::exchange(_mFailNext, false) ? E_FAIL : _QUEUE->Signal(_FENCE, _VALUE);
+		}
+
+		inline static thread_local bool _mFailNext = false;
+	};
+
+	class ControlledD3D12Backend final : public Rendering::D3D12Backend
+	{
+	public:
+		using D3D12Backend::hasPendingReadback;
+
+	protected:
+		HRESULT presentVSync() override
+		{
+			if (hasPendingReadback())
+			{
+				++mRecorded;
+			}
+			return FAILED(mPresentError) ? mPresentError : D3D12Backend::presentVSync();
+		}
+
+		bool consumeReadback(Rendering::ReadbackImage& _OUT) override
+		{
+			++mConsumes;
+			return !mFailCapture && D3D12Backend::consumeReadback(_OUT);
+		}
+
+	public:
+		HRESULT mPresentError = S_OK;
+		bool mFailCapture = false;
+		unsigned __int32 mRecorded = 0;
+		unsigned __int32 mConsumes = 0;
+	};
+}
+
+TEST(D3D12Rendering, SignalFailureBlocksReadbackUntilResize)
+{
+	using Rendering::ReadbackRequestResult;
+	const HWND window = CreateWindowExW(0, L"STATIC", L"", WS_POPUP, 0, 0, 160, 120,
+		nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+	ASSERT_NE(nullptr, window);
+	ScopeExit cleanup([window]() { DestroyWindow(window); });
+	auto backend = std::make_unique<SignalFailureBackend>();
+	SignalFailureBackend& device = *backend;
+	Rendering::RenderingContext context(std::move(backend));
+	context.initialize(window, 160, 120);
+	Rendering::ReadbackImage image;
+	auto frame = [&]()
+	{
+		context.beginFrame();
+		context.present();
+		context.endFrame();
+		return context.lastFrameTiming();
+	};
+
+	ASSERT_EQ(ReadbackRequestResult::Accepted, context.requestNextFrameReadback());
+	device.failNextSignal();
+	ASSERT_TRUE(TimingRecordFailed(frame()));
+	EXPECT_FALSE(device.isAvailable());
+	EXPECT_FALSE(context.takeLastReadback(image));
+	for (unsigned __int32 i = 0; i < 2; ++i)
+	{
+		EXPECT_EQ(ReadbackRequestResult::Unavailable, context.requestNextFrameReadback());
+		EXPECT_TRUE(TimingRecordFailed(frame()));
+		EXPECT_FALSE(context.takeLastReadback(image));
+	}
+
+	context.resize(0, 0);
+	context.resize(160, 120);
+	EXPECT_EQ(window, context.nativeWindowHandle());
+	EXPECT_EQ(ReadbackRequestResult::Unavailable, context.requestNextFrameReadback());
+	context.resize(192, 128);
+	ASSERT_TRUE(device.isAvailable());
+	ASSERT_TRUE(TimingRecordSucceeded(frame()));
+	EXPECT_FALSE(context.takeLastReadback(image));
+	ASSERT_EQ(ReadbackRequestResult::Accepted, context.requestNextFrameReadback());
+	ASSERT_TRUE(TimingRecordSucceeded(frame()));
+	ASSERT_TRUE(context.takeLastReadback(image));
+	EXPECT_EQ(5ULL, image.frameIndex);
+	EXPECT_EQ(192U, image.width);
+	EXPECT_EQ(128U, image.height);
+}
+
+TEST(D3D12Rendering, ReadbackFailureIsolationAndRecovery)
+{
+	using Rendering::ReadbackRequestResult;
+	const HWND window = CreateWindowExW(0, L"STATIC", L"", WS_POPUP, 0, 0, 160, 120,
+		nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+	ASSERT_NE(nullptr, window);
+	ScopeExit cleanup([window]() { DestroyWindow(window); });
+	auto backend = std::make_unique<ControlledD3D12Backend>();
+	ControlledD3D12Backend& device = *backend;
+	Rendering::RenderingContext host(std::move(backend));
+	Rendering::IRenderingContext& context = host;
+	Rendering::ReadbackImage image;
+	auto frame = [&]()
+	{
+		context.beginFrame();
+		context.present();
+		const Rendering::FrameTimingRecord record = context.lastFrameTiming();
+		context.endFrame();
+		EXPECT_EQ(record.frameIndex, context.lastFrameTiming().frameIndex);
+		EXPECT_EQ(record.presentCallEndTime, context.lastFrameTiming().presentCallEndTime);
+		EXPECT_FALSE(device.hasPendingReadback());
+		return record;
+	};
+
+	EXPECT_EQ(ReadbackRequestResult::Unavailable, context.requestNextFrameReadback());
+	EXPECT_THROW(host.initialize(nullptr, 160, 120), std::runtime_error);
+	EXPECT_EQ(ReadbackRequestResult::Unavailable, context.requestNextFrameReadback());
+	host.initialize(window, 160, 120);
+	host.resize(0, 0);
+	ASSERT_TRUE(device.isAvailable());
+	host.resize(160, 120);
+	ASSERT_TRUE(device.isAvailable());
+	EXPECT_TRUE(TimingRecordSucceeded(frame()));
+	EXPECT_EQ(0U, device.mRecorded);
+	EXPECT_EQ(0U, device.mConsumes);
+
+	// Leave the first successful result unread. The next attempt must invalidate it.
+	ASSERT_EQ(ReadbackRequestResult::Accepted, context.requestNextFrameReadback());
+	ASSERT_EQ(ReadbackRequestResult::Accepted, context.requestNextFrameReadback());
+	ASSERT_TRUE(TimingRecordSucceeded(frame()));
+	EXPECT_EQ(1U, device.mRecorded);
+	EXPECT_EQ(1U, device.mConsumes);
+	device.mPresentError = E_FAIL;
+	ASSERT_EQ(ReadbackRequestResult::Accepted, context.requestNextFrameReadback());
+	const Rendering::FrameTimingRecord failure = frame();
+	EXPECT_TRUE(TimingRecordFailed(failure));
+	EXPECT_EQ(E_FAIL, failure.errorCode);
+	EXPECT_EQ(2U, device.mRecorded);
+	EXPECT_EQ(1U, device.mConsumes);
+	EXPECT_FALSE(context.takeLastReadback(image));
+	device.mPresentError = S_OK;
+	ASSERT_TRUE(TimingRecordSucceeded(frame()));
+	EXPECT_EQ(2U, device.mRecorded);
+	EXPECT_EQ(1U, device.mConsumes);
+	EXPECT_FALSE(context.takeLastReadback(image));
+
+	ASSERT_EQ(ReadbackRequestResult::Accepted, context.requestNextFrameReadback());
+	ASSERT_TRUE(TimingRecordSucceeded(frame()));
+	device.mFailCapture = true;
+	ASSERT_EQ(ReadbackRequestResult::Accepted, context.requestNextFrameReadback());
+	ASSERT_TRUE(TimingRecordSucceeded(frame()));
+	EXPECT_FALSE(context.takeLastReadback(image));
+	device.mFailCapture = false;
+	ASSERT_TRUE(TimingRecordSucceeded(frame()));
+	EXPECT_EQ(4U, device.mRecorded);
+	EXPECT_EQ(3U, device.mConsumes);
+	EXPECT_FALSE(context.takeLastReadback(image));
+
+	device.mPresentError = DXGI_ERROR_DEVICE_REMOVED;
+	ASSERT_EQ(ReadbackRequestResult::Accepted, context.requestNextFrameReadback());
+	EXPECT_EQ(DXGI_ERROR_DEVICE_REMOVED, frame().errorCode);
+	EXPECT_EQ(ReadbackRequestResult::Unavailable, context.requestNextFrameReadback());
+	EXPECT_FALSE(context.takeLastReadback(image));
+	host.stop();
+	device.mPresentError = S_OK;
+	host.initialize(window, 160, 120);
+	ASSERT_EQ(ReadbackRequestResult::Accepted, context.requestNextFrameReadback());
+	ASSERT_TRUE(TimingRecordSucceeded(frame()));
+	ASSERT_EQ(ReadbackRequestResult::Accepted, context.requestNextFrameReadback());
+	host.stop();
+	EXPECT_EQ(ReadbackRequestResult::Unavailable, context.requestNextFrameReadback());
+	host.initialize(window, 160, 120);
+	EXPECT_FALSE(context.takeLastReadback(image));
+	ASSERT_TRUE(TimingRecordSucceeded(frame()));
+	EXPECT_EQ(6U, device.mRecorded);
+	EXPECT_EQ(4U, device.mConsumes);
+	EXPECT_FALSE(context.takeLastReadback(image));
+
+	ASSERT_EQ(ReadbackRequestResult::Accepted, context.requestNextFrameReadback());
+	const Rendering::FrameTimingRecord recovered = frame();
+	ASSERT_TRUE(TimingRecordSucceeded(recovered));
+	ASSERT_TRUE(context.takeLastReadback(image));
+	EXPECT_EQ(11ULL, recovered.frameIndex);
+	EXPECT_EQ(recovered.frameIndex, image.frameIndex);
+	EXPECT_FALSE(context.takeLastReadback(image));
+	EXPECT_EQ(recovered.frameIndex, image.frameIndex);
 }

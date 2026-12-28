@@ -13,4 +13,6 @@
 
 ## 报错与终止
 
-[Exception.cpp](../../../IsatroniaFrame/Isatronia/Exceptions/Exception.cpp) 用 `MessageBoxA` 显示窄字符串，用 `MessageBoxW` 显示宽字符串。实例方法 `showErrorDialog()` 默认显示 `what()` 后返回。传入 `true` 时，关闭对话框后会执行 `exit(-1)`。若调用方需要恢复或展开调用栈，应使用默认参数。
+`IsatroniaFrame` 库按各操作的契约通过异常或返回结果向调用方报告错误。库内代码报错时不得弹出对话框或等待用户输入，也不得通过宏或辅助函数间接触发。由应用入口决定如何展示诊断信息。
+
+[Exception.cpp](../../../IsatroniaFrame/Isatronia/Exceptions/Exception.cpp) 中的旧弹窗接口不符合此规则。`ShowErrorDialog` 调用 `MessageBoxA` 或 `MessageBoxW`。`showErrorDialog()` 显示 `what()`，关闭对话框后返回。传入 `true` 还会调用 `exit(-1)`。

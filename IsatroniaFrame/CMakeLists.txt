@@ -1,5 +1,5 @@
 add_library(IsatroniaFrame STATIC
-    # Source files (.cpp) - 35 files
+    # Source files (.cpp)
     Isatronia/Exceptions/Exception.cpp
     Isatronia/Exceptions/ImageException.cpp
     Isatronia/Exceptions/RuntimeException.cpp
@@ -16,13 +16,14 @@ add_library(IsatroniaFrame STATIC
     Isatronia/Physics/QuadTree.cpp
     Isatronia/Physics/RigidBody.cpp
     Isatronia/Platform/App.cpp
-    Isatronia/Platform/D3D12App.cpp
-    Isatronia/Platform/DDApp.cpp
     Isatronia/Platform/FramePacer.cpp
     Isatronia/Platform/RenderingBackend.cpp
+    Isatronia/Rendering/D3D12Backend.cpp
     Isatronia/Rendering/D3D12Device.cpp
     Isatronia/Rendering/D3D12Frame.cpp
     Isatronia/Rendering/D3D12Renderer.cpp
+    Isatronia/Rendering/DDBackend.cpp
+    Isatronia/Rendering/RenderingContext.cpp
     Isatronia/Resource/Animation.cpp
     Isatronia/Resource/AseLoader.cpp
     Isatronia/Resource/Bitmap.cpp
@@ -36,7 +37,7 @@ add_library(IsatroniaFrame STATIC
     Isatronia/Sprite/Sprite.cpp
     Isatronia/Sprite/SpriteLoader.cpp
 
-    # Header files (.h) - 43 files
+    # Header files (.h)
     Isatronia/Common/IsatroniaCommon.h
     Isatronia/Exceptions/Exception.h
     Isatronia/Exceptions/exceptions.h
@@ -58,14 +59,16 @@ add_library(IsatroniaFrame STATIC
     Isatronia/Physics/QuadTree.h
     Isatronia/Physics/RigidBody.h
     Isatronia/Platform/App.h
-    Isatronia/Platform/D3D12App.h
-    Isatronia/Platform/DDApp.h
     Isatronia/Platform/FramePacer.h
     Isatronia/Platform/RenderingBackend.h
+    Isatronia/Rendering/D3D12Backend.h
     Isatronia/Rendering/D3D12Device.h
     Isatronia/Rendering/D3D12Frame.h
     Isatronia/Rendering/D3D12Renderer.h
+    Isatronia/Rendering/DDBackend.h
+    Isatronia/Rendering/IRenderBackend.h
     Isatronia/Rendering/IRenderingContext.h
+    Isatronia/Rendering/RenderingContext.h
     Isatronia/Rendering/RenderTypes.h
     Isatronia/Resource/Animation.h
     Isatronia/Resource/AseLoader.h

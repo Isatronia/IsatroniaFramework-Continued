@@ -14,6 +14,7 @@
 #include <d3d12.h>
 #include <wrl/client.h>
 
+#include <atomic>
 #include <optional>
 #include <vector>
 
@@ -23,7 +24,8 @@ namespace Isatronia::Rendering
 	class D3D12FrameRing
 	{
 	public:
-		D3D12FrameRing();
+		using Signal = HRESULT (*)(ID3D12CommandQueue*, ID3D12Fence*, UINT64) noexcept;
+		explicit D3D12FrameRing(Signal _SIGNAL = nullptr);
 		~D3D12FrameRing();
 		D3D12FrameRing(const D3D12FrameRing&) = delete;
 		D3D12FrameRing& operator=(const D3D12FrameRing&) = delete;
@@ -46,6 +48,8 @@ namespace Isatronia::Rendering
 		/// Returns raw GetCompletedValue(): UINT64_MAX indicates device removal, 0 when uninitialized/no fence.
 		unsigned __int64 lastCompletedFence() const;
 		bool isInitialized() const;
+		/// Readback requests can observe a blocked submission concurrently with frame work.
+		[[nodiscard]] bool requiresGpuIdle() const noexcept { return _mRequiresGpuIdle.load(); }
 
 		/// If queue is non-null, it must be the same queue used with submitAndSignal().
 		/// Waits for GPU idle if queue is non-null (ignoring wait failure during teardown), drains deferred releases, closes event, releases COM objects.
@@ -71,6 +75,7 @@ namespace Isatronia::Rendering
 		std::optional<unsigned __int32> _mActiveFrameIndex;
 		bool _mCommandListOpen;
 		bool _mInitialized;
-		bool _mRequiresGpuIdle;
+		std::atomic<bool> _mRequiresGpuIdle;
+		const Signal _mSignal;
 	};
 } // namespace Isatronia::Rendering

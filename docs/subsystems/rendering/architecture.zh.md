@@ -2,28 +2,66 @@
 
 [English](architecture.md) | 中文
 
+## 应用与后端
+
+应用从 [App](../platform/architecture.zh.md) 借用 [IRenderingContext](../../../IsatroniaFrame/Isatronia/Rendering/IRenderingContext.h)。用 `nativeWindowHandle()` 获取宿主窗口句柄，用 `backendType() const` 获取当前 `BackendType`，用 `supports` 查询声明的能力。公共上下文接口和值类型不依赖具体后端、`ddraw.h` 或 `d3d12.h`。
+
+`RenderingContext` 持有注入的后端，管理队列、公共校验、帧序号和对外结果。后端通过内部接口 `IRenderBackend` 接收批次，负责设备资源、同步、绘制和呈现。后端指明是否需要等到 `endFrame` 才能确认结果，并返回实际调用时刻、结果及捕获的像素。消费或丢弃输入后不得继续持有借用的引用。
+
 ## 图像命令
 
-[RenderTypes.h](../../../IsatroniaFrame/Isatronia/Rendering/RenderTypes.h) 定义 `RenderCommand2D`。每条命令携带图像、目标矩形 `RECT` 和缩放模式。图像须保持有效，直到后端处理完该命令。观察指针的生命周期见[框架基础设施](../framework/architecture.zh.md)。
+[RenderTypes.h](../../../IsatroniaFrame/Isatronia/Rendering/RenderTypes.h) 定义 `RenderCommand2D`。每条命令携带借用的图像、目标矩形 `RECT` 和缩放模式。[观察指针](../framework/architecture.zh.md)及图像须保持有效，直到命令被消费或丢弃。排队期间不得释放或搬移图像。
 
-- 默认模式 `Fixed` 要求在目标原点按原始尺寸绘制。
-- `Repeat` 要求在目标区域平铺图像。
-- `Stretch` 要求将一幅图像缩放到填满目标区域。
+- 默认模式 `Fixed` 从目标原点按原始尺寸绘制。
+- `Repeat` 平铺目标区域。
+- `Stretch` 将一幅图像缩放至填满目标区域。
+
+图像为空或未加载、源尺寸无效、像素不足、平铺或拉伸区域为空时，跳过该命令并继续处理其余命令。跳过单条命令本身不会导致呈现失败。
 
 ## 帧接口
 
-[IRenderingContext](../../../IsatroniaFrame/Isatronia/Rendering/IRenderingContext.h) 通过 `submit` 接收命令，通过 `present` 提交积压的命令进行显示。`beginFrame`、`endFrame` 和 `drawDebugText` 的默认实现不执行任何操作。上下文还提供原生窗口句柄、返回当前活动 `BackendType` 的 `backendType() const` 以及 `lastFrameTiming()`。
+调用 `beginFrame()` 后，用 `submit(RenderCommand2D&&)` 提交图像、用 `drawDebugText(x, y, text)` 提交叠加文字，再调用 `present()` 和 `endFrame()`。帧控制操作串行执行。`present` 原子地划定并取出当前批次，同时确定并发提交和回读请求的归属。图像和文字各自保持入队顺序。分界后接收的输入属于下一次尝试，结束当前批次时不得将其清除。
 
-`RenderTypes.h` 定义 `FramePresentStatus`（`NotPresented`、`Succeeded`、`Failed`）和 `FrameTimingRecord`（`frameIndex`、`frameStartTime`、`presentCallStartTime`、`presentCallEndTime`、`status`、`errorCode`）。初始未呈现状态的 `frameIndex` 为 0，状态为 `FramePresentStatus::NotPresented`。`errorCode` 为 `__int32`（成功时为 `0`，失败时为 `HRESULT` 错误码）。这些时间戳使用 `Framework::Clock`（`steady_clock`）记录宿主软件 API 的调用时刻，而非物理显示扫描输出或光子发射时间。
+每个批次只消费或丢弃一次。未初始化、设备不可用或已停止时，呈现尝试立即失败。停止时清空待处理的图像、文字、请求和未取回的图像结果。恢复时不得重放已丢弃的工作。
 
-记录会在每次呈现尝试时递增 `frameIndex`，保持单帧内（`frameStartTime <= presentCallStartTime <= presentCallEndTime`）和连续帧之间（`prev.presentCallEndTime <= next.frameStartTime`）的时间戳单调不减，并区分成功与失败的呈现。`D3D12App` 在 `present()` 期间记录结果（涵盖设备不可用或已停止状态以及 `Present(1, 0)` 垂直同步调用结果）。`DDApp` 在表面不可用、未锁定或已停止时于 `present()` 期间立即记录失败，并在 `endFrame()` 期间最终确定 `Unlock`、`Flip` 或 `Blt` 的成功或失败结果。
+DDraw 在 `beginFrame()` 中尝试锁定表面。若 `Lock` 失败，保留错误码供 `present()` 报告。
 
-无论成功或失败，每次 `present()` 尝试都会消费或丢弃属于该帧的所有待处理 `RenderCommand2D` 命令和调试文本条目。`D3D12App::stopRendering()`、`DDApp::endFrame()` 与 `DDApp::stopRendering()`（以及 `D3D12App` 中失败或停止的呈现路径）同样会丢弃待处理命令和调试文本，因此失败帧或已停止帧绝不会将过期的 `ObserverPtr<Image>` 命令泄漏到后续帧。
+| 后端 | 在 `present` 中 | 在 `endFrame` 中 |
+|---|---|---|
+| D3D12 | 确认提前失败或垂直同步 `Present(1, 0)` 的结果 | 保留结果 |
+| DDraw | 已停止、表面不可用或未锁定时立即失败，否则在锁定的表面上执行软件绘制 | 若持有锁则解锁。保留此前的失败，否则报告 `Unlock` 失败或窗口模式 `Blt`、全屏模式 `Flip` 的结果 |
 
-Direct3D 12 2D 管线将职责拆分为 `D3D12Device`（`IsatroniaFrame/Isatronia/Rendering/D3D12Device.h`，设备、DXGI 交换链与调试层）、`D3D12FrameRing`（`IsatroniaFrame/Isatronia/Rendering/D3D12Frame.h`，每帧命令分配器、围栏同步与延迟资源释放）以及 `D3D12Renderer`（`IsatroniaFrame/Isatronia/Rendering/D3D12Renderer.h` 与 `Sprite.hlsl`，针对 `Fixed`、`Repeat` 和 `Stretch` 的直通 Alpha 混合，以及按图像 ID 索引并在 `(revision, width, height)` 变化时失效的版本校验纹理缓存）。
+## 时序
 
-`D3D12App::drawDebugText` 使用内置 8×8 ASCII 位图字体图集（`0x20`–`0x7E`，对超出 `0x20`–`0x7E` 的字符渲染可见回退方框），不依赖 GDI、Direct2D 或 DirectWrite，并在 `Present` 之前通过 2D 精灵管线绘制。
+两个后端均可在 `endFrame` 后读取 `lastFrameTiming()`。初始 `FrameTimingRecord` 的 `frameIndex = 0`，状态为 `FramePresentStatus::NotPresented`，错误码为零。每次尝试递增一次逻辑帧号，失败也计数，最终确认不重复计数。成功记为 `Succeeded`，`__int32` 字段 `errorCode` 为零。失败记为 `Failed`，错误码为非零 `HRESULT`。
 
-## 能力查询
+用 `Framework::Clock` 记录宿主时间。调用区间只覆盖实际呈现调用。若未发起调用，起止时刻均取失败时刻。保持 `prev.presentCallEndTime <= frameStartTime <= presentCallStartTime <= presentCallEndTime`。这些时间戳不估算物理扫描输出或发光时间。
 
-用 `supports` 查询可选能力。`D3D12App`（`IsatroniaFrame/Isatronia/Platform/D3D12App.h`）声明支持 `HardwareAcceleration`、`AlphaBlending`、`ShaderSupport` 和 `D3D12Support`，[DDApp](../../../IsatroniaFrame/Isatronia/Platform/DDApp.h) 未声明任何可选能力。查询结果来自后端声明，不能用于判断硬件实测性能。Direct2D 已退役；运行时选择与旧版 `d2d` 回退规则见 [Windows 平台](../platform/architecture.zh.md)。
+## 可选回读
+
+公共枚举 `enum class ReadbackRequestResult` 表示请求受理结果。通过 `IRenderingContext` 的以下两个操作回读。`FrameBufferFetch` 不表示支持 CPU 回读。
+
+```cpp
+[[nodiscard]] virtual ReadbackRequestResult requestNextFrameReadback() = 0;
+[[nodiscard]] virtual bool takeLastReadback(ReadbackImage& out) = 0;
+```
+
+先检查上下文，再判断后端能力。按表中顺序返回首个匹配结果，不抛异常，也不等待 GPU。
+
+| 请求时的条件 | 返回值 | 处理 |
+|---|---|---|
+| 未初始化、已停止或已知设备不可用 | `Unavailable` | 不登记请求 |
+| 正常运行但不支持 CPU 回读（DDraw） | `Unsupported` | 不登记请求 |
+| 正常运行且支持 CPU 回读（D3D12） | `Accepted` | 为下一次呈现尝试登记捕获 |
+
+同一批次内请求幂等。回读保持可用时，重复调用均返回 `Accepted`，共享一次捕获和一份只能取回一次的结果。`present` 取出含回读请求的批次时，丢弃上一份未取回的结果。分界后的请求归入下一批次。未请求时不捕获，也不增加回读等待。
+
+受理请求不保证获得像素。仅在捕获和呈现均成功后提供结果。仅捕获失败时保留呈现结果。捕获后呈现失败则丢弃像素。不得返回过期数据或自动重试。
+
+取回成功时将共享的 `ReadbackImage` 转移至 `out`，即使并发读取也只能成功一次。图像包含 `width`、`height`、`rgbaPixels` 和本次尝试的逻辑帧号 `frameIndex`，帧号与交换链槽位无关。`rgbaPixels` 以 RGBA8 紧凑存储，按行自上而下排列，行内从左到右。没有可用结果时返回 `false`，保持 `out` 不变。
+
+## 后端行为与能力
+
+D3D12 声明 `HardwareAcceleration`、`AlphaBlending`、`ShaderSupport` 和 `D3D12Support`。DDraw 未声明可选能力。这些声明不能衡量硬件性能。
+
+`D3D12Device` 持有设备、DXGI 交换链和调试层。`D3D12FrameRing` 管理逐帧分配器、围栏和延迟释放。`D3D12Renderer` 在三种模式下均使用直通 Alpha 混合。复用纹理缓存要求同一存活图像的 ID、版本、宽高一致。复用已释放的 ID 时不得复用旧像素。精灵管线在呈现前用 8×8 ASCII 图集绘制调试文字（`0x20`–`0x7E`，范围外显示方框），不依赖 GDI、Direct2D 或 DirectWrite。`DDBackend` 保留 DirectDraw 表面处理和自身的文字叠加方式。

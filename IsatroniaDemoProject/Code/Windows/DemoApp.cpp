@@ -6,13 +6,12 @@
 //--------------------------------------------------------------------------------------
 #include "DemoApp.h"
 
+#include <cstdio>
 #include <stdexcept>
 #include <string>
-#include <type_traits>
+#include <utility>
 #include <vector>
 
-#include "Isatronia/Platform/DDApp.h"
-#include "Isatronia/Platform/D3D12App.h"
 #include "Isatronia/Rendering/RenderTypes.h"
 #include "Isatronia/Resource/Animation.h"
 #include "Isatronia/Resource/AseLoader.h"
@@ -21,34 +20,77 @@
 #include "Isatronia/Resource/RGBInfo.h"
 #include "Isatronia/Sprite/SpriteLoader.h"
 
-template<typename Backend>
-DemoApp<Backend>::~DemoApp()
+namespace
 {
-	if (mSmokeSpriteLoaded)
+	void CheckSmokeFrame(Isatronia::Rendering::IRenderingContext& context,
+		Isatronia::Rendering::ReadbackRequestResult request, unsigned __int64 frameIndex,
+		unsigned __int32 checkX, unsigned __int32 checkY)
 	{
-		mSmokeSprite.finalize();
-		mSmokeSpriteLoaded = false;
+		using Isatronia::Rendering::ReadbackRequestResult;
+		if (ReadbackRequestResult::Unsupported == request)
+		{
+			std::fputs("Smoke test checked presentation status only. CPU readback unsupported.\n", stderr);
+			return;
+		}
+
+		Isatronia::Rendering::ReadbackImage readback;
+		if (!context.takeLastReadback(readback) || frameIndex != readback.frameIndex)
+		{
+			throw std::runtime_error("Smoke-test readback missing or from a different frame.");
+		}
+		if (checkX >= readback.width || checkY >= readback.height
+			|| static_cast<unsigned __int64>(readback.width) * readback.height != readback.rgbaPixels.size() / 4U
+			|| 0 != readback.rgbaPixels.size() % 4U)
+		{
+			throw std::runtime_error("Smoke-test sprite sample lies outside readback bounds.");
+		}
+		const size_t offset = (static_cast<size_t>(checkY) * readback.width + checkX) * 4U;
+		const unsigned __int8 r = readback.rgbaPixels[offset];
+		const unsigned __int8 g = readback.rgbaPixels[offset + 1];
+		const unsigned __int8 b = readback.rgbaPixels[offset + 2];
+		const bool dark = 36 == r && 72 == g && 96 == b;
+		const bool light = 140 == r && 196 == g && 220 == b;
+		if (dark || light)
+		{
+			throw std::runtime_error("Smoke-test frame rendered only checkerboard at sprite location.");
+		}
 	}
-	if (mSmokeManagersInitialized)
+}
+
+DemoApp::DemoApp(HINSTANCE _INSTANCE, std::unique_ptr<Isatronia::Rendering::IRenderBackend> _BACKEND)
+	: App(_INSTANCE, std::move(_BACKEND))
+{
+}
+
+DemoApp::~DemoApp()
+{
+	stopRendering();
+	if (_mSmokeSpriteLoaded)
+	{
+		_mSmokeSprite.finalize();
+		_mSmokeSpriteLoaded = false;
+	}
+	if (_mSmokeManagersInitialized)
 	{
 		Isatronia::Resource::AnimationManager::finalize();
-		mSmokeManagersInitialized = false;
+		_mSmokeManagersInitialized = false;
 	}
-	Isatronia::Resource::ImageManager::finalize();
-}
-
-template<typename Backend>
-void DemoApp<Backend>::setAssetRoot(const std::filesystem::path& assetRoot)
-{
-	mAssetRoot = assetRoot;
-}
-
-template<typename Backend>
-std::filesystem::path DemoApp<Backend>::resolveAssetRoot() const
-{
-	if (!mAssetRoot.empty())
+	if (_mImagesInitialized)
 	{
-		return mAssetRoot;
+		Isatronia::Resource::ImageManager::finalize();
+	}
+}
+
+void DemoApp::setAssetRoot(const std::filesystem::path& _ROOT)
+{
+	_mAssetRoot = _ROOT;
+}
+
+std::filesystem::path DemoApp::resolveAssetRoot() const
+{
+	if (!_mAssetRoot.empty())
+	{
+		return _mAssetRoot;
 	}
 	const std::filesystem::path cwd = std::filesystem::current_path();
 	if (std::filesystem::exists(cwd / "rcs"))
@@ -58,8 +100,7 @@ std::filesystem::path DemoApp<Backend>::resolveAssetRoot() const
 	return cwd.parent_path();
 }
 
-template<typename Backend>
-void DemoApp<Backend>::loadSmokeTestAssets()
+void DemoApp::loadSmokeTestAssets()
 {
 	const std::filesystem::path assetRoot = resolveAssetRoot();
 	const std::filesystem::path asePath = assetRoot / "rcs" / "chara" / "chara.ase";
@@ -98,13 +139,13 @@ void DemoApp<Backend>::loadSmokeTestAssets()
 	}
 
 	Isatronia::Resource::AnimationManager::initialize();
-	mSmokeManagersInitialized = true;
+	_mSmokeManagersInitialized = true;
 	Isatronia::Sprite::SpriteLoaderFactory::getInstance().initializeDefault();
 
 	try
 	{
-		mSmokeSprite = Isatronia::Sprite::SpriteLoaderFactory::create(spriteConfigPath);
-		mSmokeSpriteLoaded = true;
+		_mSmokeSprite = Isatronia::Sprite::SpriteLoaderFactory::create(spriteConfigPath);
+		_mSmokeSpriteLoaded = true;
 	}
 	catch (const std::exception& ex)
 	{
@@ -113,33 +154,33 @@ void DemoApp<Backend>::loadSmokeTestAssets()
 
 	std::string idleName = "idle";
 	Isatronia::Framework::ObserverPtr<Isatronia::Resource::Animation> idleAnimation =
-		mSmokeSprite.getAnimObsPtr(idleName);
+		_mSmokeSprite.getAnimObsPtr(idleName);
 	if (!idleAnimation.isValid())
 	{
 		throw std::runtime_error("Smoke-test sprite missing 'idle' animation: " + spriteConfigPath.string());
 	}
 
-	mSmokeSprite.setCurrentAnimClip(idleName);
-	Isatronia::Framework::ObserverPtr<Isatronia::Resource::Image> target = mSmokeSprite.getRenderingTarget();
+	_mSmokeSprite.setCurrentAnimClip(idleName);
+	Isatronia::Framework::ObserverPtr<Isatronia::Resource::Image> target = _mSmokeSprite.getRenderingTarget();
 	if (!target.isValid() || !target->isLoaded())
 	{
 		throw std::runtime_error("Smoke-test sprite 'idle' frame is invalid: " + spriteConfigPath.string());
 	}
 
-	mSmokeSpriteWidth = target->getImageInfo().getWidth();
-	mSmokeSpriteHeight = target->getImageInfo().getHeight();
-	if (0 >= mSmokeSpriteWidth || 0 >= mSmokeSpriteHeight)
+	_mSmokeSpriteWidth = target->getImageInfo().getWidth();
+	_mSmokeSpriteHeight = target->getImageInfo().getHeight();
+	if (0 >= _mSmokeSpriteWidth || 0 >= _mSmokeSpriteHeight)
 	{
 		throw std::runtime_error("Smoke-test sprite frame has invalid dimensions: " + spriteConfigPath.string());
 	}
 
 	const std::vector<Isatronia::Resource::RGBAInfo>& pixels = target->getImage();
-	mSmokeSampleValid = false;
-	for (__int32 y = 0; y < mSmokeSpriteHeight && !mSmokeSampleValid; ++y)
+	_mSmokeSampleValid = false;
+	for (__int32 y = 0; y < _mSmokeSpriteHeight && !_mSmokeSampleValid; ++y)
 	{
-		for (__int32 x = 0; x < mSmokeSpriteWidth; ++x)
+		for (__int32 x = 0; x < _mSmokeSpriteWidth; ++x)
 		{
-			const size_t idx = static_cast<size_t>(y) * static_cast<size_t>(mSmokeSpriteWidth) + static_cast<size_t>(x);
+			const size_t idx = static_cast<size_t>(y) * static_cast<size_t>(_mSmokeSpriteWidth) + static_cast<size_t>(x);
 			if (idx < pixels.size() && 255 == pixels[idx].a)
 			{
 				const Isatronia::Resource::RGBAInfo& px = pixels[idx];
@@ -147,44 +188,43 @@ void DemoApp<Backend>::loadSmokeTestAssets()
 				const bool matchesLightChecker = (140 == px.r && 196 == px.g && 220 == px.b);
 				if (!matchesDarkChecker && !matchesLightChecker)
 				{
-					mSmokeSampleX = x;
-					mSmokeSampleY = y;
-					mSmokeSampleValid = true;
+					_mSmokeSampleX = x;
+					_mSmokeSampleY = y;
+					_mSmokeSampleValid = true;
 					break;
 				}
 			}
 		}
 	}
 
-	if (!mSmokeSampleValid)
+	if (!_mSmokeSampleValid)
 	{
 		throw std::runtime_error("Smoke-test sprite has no visible non-checkerboard pixels: " + spriteConfigPath.string());
 	}
 }
 
-template<typename Backend>
-void DemoApp<Backend>::initialize()
+void DemoApp::initialize()
 {
-	if (this->mSmokeTest)
+	if (!mSmokeTest)
 	{
-		Isatronia::Resource::ImageManager::initialize();
-		loadSmokeTestAssets();
-		Backend::initialize();
+		App::initialize();
 	}
-	else
+	Isatronia::Resource::ImageManager::initialize();
+	_mImagesInitialized = true;
+	if (mSmokeTest)
 	{
-		Backend::initialize();
-		Isatronia::Resource::ImageManager::initialize();
+		loadSmokeTestAssets();
+		App::initialize();
 	}
 
-	mCheckerboardId = Isatronia::Resource::ImageManager::alloc();
-	auto image = Isatronia::Resource::ImageManager::get(mCheckerboardId);
+	_mCheckerboardId = Isatronia::Resource::ImageManager::alloc();
+	auto image = Isatronia::Resource::ImageManager::get(_mCheckerboardId);
 	if ( !image.isValid() )
 	{
 		return;
 	}
 
-	constexpr int TileSize = 64;
+	constexpr __int32 TileSize = 64;
 	Isatronia::Resource::ImageInfo info;
 	POINT size = { TileSize, TileSize };
 	info.setSize(size);
@@ -193,9 +233,9 @@ void DemoApp<Backend>::initialize()
 	info.setRGBA(true);
 
 	std::vector<Isatronia::Resource::RGBAInfo> pixels(static_cast<size_t>(TileSize) * TileSize);
-	for ( int y = 0; y < TileSize; ++y )
+	for ( __int32 y = 0; y < TileSize; ++y )
 	{
-		for ( int x = 0; x < TileSize; ++x )
+		for ( __int32 x = 0; x < TileSize; ++x )
 		{
 			const bool dark = ( ( x / 8 ) + ( y / 8 ) ) % 2 == 0;
 			pixels[y * TileSize + x] = dark
@@ -208,79 +248,49 @@ void DemoApp<Backend>::initialize()
 	image->setLoadState(true);
 }
 
-template<typename Backend>
-void DemoApp<Backend>::update(const Isatronia::Framework::Timer& timer)
+void DemoApp::update(const Isatronia::Framework::Timer& timer)
 {
-	if constexpr (std::is_same_v<Backend, Isatronia::Windows::D3D12App>)
+	using Isatronia::Rendering::ReadbackRequestResult;
+	ReadbackRequestResult request = ReadbackRequestResult::Unavailable;
+	if (mSmokeTest)
 	{
-		if (this->mSmokeTest)
+		request = renderingContext().requestNextFrameReadback();
+		if (ReadbackRequestResult::Unavailable == request)
 		{
-			this->requestNextFrameReadback();
+			throw std::runtime_error("Smoke-test rendering context unavailable.");
 		}
 	}
 
-	this->mRenderingContext->beginFrame();
-	draw(timer);
-	this->mRenderingContext->present();
-	this->mRenderingContext->endFrame();
-
-	if (this->mSmokeTest)
+	App::update(timer);
+	const Isatronia::Rendering::FrameTimingRecord timing = renderingContext().lastFrameTiming();
+	if (Isatronia::Rendering::FramePresentStatus::Succeeded != timing.status)
 	{
-		const Isatronia::Rendering::FrameTimingRecord timing = this->mRenderingContext->lastFrameTiming();
-		if (Isatronia::Rendering::FramePresentStatus::Succeeded != timing.status)
-		{
-			throw std::runtime_error("Smoke-test frame presentation failed.");
-		}
-
-		if constexpr (std::is_same_v<Backend, Isatronia::Windows::D3D12App>)
-		{
-			Isatronia::Rendering::ReadbackImage readback;
-			if (!this->takeLastReadback(readback))
-			{
-				throw std::runtime_error("Smoke-test D3D12 readback unavailable.");
-			}
-			const unsigned __int32 checkX = static_cast<unsigned __int32>(16 + mSmokeSampleX);
-			const unsigned __int32 checkY = static_cast<unsigned __int32>(16 + mSmokeSampleY);
-			if (checkX >= readback.width || checkY >= readback.height)
-			{
-				throw std::runtime_error("Smoke-test sprite sample lies outside D3D12 readback bounds.");
-			}
-			const size_t offset =
-				(static_cast<size_t>(checkY) * static_cast<size_t>(readback.width) + static_cast<size_t>(checkX)) * 4U;
-			const unsigned __int8 r = readback.rgbaPixels[offset + 0];
-			const unsigned __int8 g = readback.rgbaPixels[offset + 1];
-			const unsigned __int8 b = readback.rgbaPixels[offset + 2];
-			const bool isDarkChecker = (36 == r && 72 == g && 96 == b);
-			const bool isLightChecker = (140 == r && 196 == g && 220 == b);
-			if (isDarkChecker || isLightChecker)
-			{
-				throw std::runtime_error("Smoke-test D3D12 frame rendered only checkerboard at sprite location.");
-			}
-		}
+		throw std::runtime_error("Frame presentation failed with HRESULT " + std::to_string(timing.errorCode));
+	}
+	if (mSmokeTest)
+	{
+		CheckSmokeFrame(renderingContext(), request, timing.frameIndex,
+			static_cast<unsigned __int32>(16 + _mSmokeSampleX), static_cast<unsigned __int32>(16 + _mSmokeSampleY));
 	}
 }
 
-template<typename Backend>
-void DemoApp<Backend>::draw(const Isatronia::Framework::Timer& timer)
+void DemoApp::draw(const Isatronia::Framework::Timer& timer)
 {
 	(void)timer;
-	auto image = Isatronia::Resource::ImageManager::get(mCheckerboardId);
+	auto image = Isatronia::Resource::ImageManager::get(_mCheckerboardId);
 	if ( image.isValid() && image->isLoaded() )
 	{
-		const RECT destination = { 0, 0, this->mClientWidth, this->mClientHeight };
-		this->mRenderingContext->submit({ image, destination, Isatronia::Rendering::ScaleMode::Repeat });
+		const RECT destination = { 0, 0, mClientWidth, mClientHeight };
+		renderingContext().submit({ image, destination, Isatronia::Rendering::ScaleMode::Repeat });
 	}
 
-	if (this->mSmokeTest && mSmokeSpriteLoaded)
+	if (mSmokeTest && _mSmokeSpriteLoaded)
 	{
-		auto spriteImage = mSmokeSprite.getRenderingTarget();
+		auto spriteImage = _mSmokeSprite.getRenderingTarget();
 		if (spriteImage.isValid() && spriteImage->isLoaded())
 		{
-			const RECT spriteDest = { 16, 16, 16 + mSmokeSpriteWidth, 16 + mSmokeSpriteHeight };
-			this->mRenderingContext->submit({ spriteImage, spriteDest, Isatronia::Rendering::ScaleMode::Fixed });
+			const RECT spriteDest = { 16, 16, 16 + _mSmokeSpriteWidth, 16 + _mSmokeSpriteHeight };
+			renderingContext().submit({ spriteImage, spriteDest, Isatronia::Rendering::ScaleMode::Fixed });
 		}
 	}
 }
-
-template class DemoApp<Isatronia::Windows::DDApp>;
-template class DemoApp<Isatronia::Windows::D3D12App>;

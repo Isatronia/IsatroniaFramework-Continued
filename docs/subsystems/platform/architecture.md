@@ -4,7 +4,7 @@ English | [中文](architecture.zh.md)
 
 ## Window and message loop
 
-[App.cpp](../../../IsatroniaFrame/Isatronia/Platform/App.cpp) registers the window class and forwards Win32 messages through `AppMainWndProc` to the current `App`. Window initialization failure raises `std::runtime_error`.
+[App.cpp](../../../IsatroniaFrame/Isatronia/Platform/App.cpp) registers the window class and forwards Win32 messages through `AppMainWndProc` to the current `App`.
 
 `FramePacer` (`IsatroniaFrame/Isatronia/Platform/FramePacer.h`) separates frame scheduling from elapsed timing (`Timer`). Applications configure the target frame rate with `App::setFrameRate(unsigned __int32)` and query it with `App::getFrameRate()` returning `unsigned __int32` (default 60 FPS, not fixed to 60 Hz). `App::setFrameRate(unsigned __int32)` and `FramePacer` reject zero and any value exceeding the clock's expressible ticks per second (`FramePacer::maxTargetFrameRate()`, e.g., `1,000,000,000` Hz on a nanosecond `steady_clock`) by throwing `std::invalid_argument`. `App::getFramePacer` exposes read-only pacer state.
 
@@ -16,10 +16,16 @@ Smoke mode posts a quit message after the first completed update. It does not ch
 
 ## Backend selection
 
-[RenderingBackend.cpp](../../../IsatroniaFrame/Isatronia/Platform/RenderingBackend.cpp) accepts `--backend=` and `/backend=`. Values are case-insensitive. Explicit `d3d12` and `ddraw` resolve to Direct3D 12 and DirectDraw respectively. Direct2D (`D2DApp`) has been retired after hardware parity verification on `NVIDIA GeForce RTX 2070` (`G03`, commit `b54c3a8`).
+[RenderingBackend.cpp](../../../IsatroniaFrame/Isatronia/Platform/RenderingBackend.cpp) accepts `--backend=` and `/backend=` with case-insensitive values. `IsBackendSupported` and `BuildFallbackChain` resolve explicit `d3d12` and `ddraw` to Direct3D 12 and DirectDraw respectively. Default or unknown requests, `Auto`, retired `d2d` and unsupported `opengl` or `gl` select DDraw. If an explicitly selected supported backend fails to initialize, report the failure. The application MUST NOT silently switch to another backend.
 
-`IsBackendSupported` and `BuildFallbackChain` form an extensible fallback chain for non-explicit (`Auto`), retired (legacy `--backend=d2d`), unsupported (`OpenGL`), and unknown requests; currently those requests fall back to `DDraw`, leaving room for a future `D3D12 -> OpenGL -> DDraw` chain. When an explicit supported backend (`d3d12` or `ddraw`) fails to initialize, the application fails loudly and MUST NOT silently fall back to another backend.
+## Application lifecycle
 
-`D3D12App` (`IsatroniaFrame/Isatronia/Platform/D3D12App.h`) manages the Win32 window and drives swapchain lifecycle, VSync presentation, resize, and teardown through `D3D12Device` and the rendering pipeline. On initialization failure, `D3D12App::initialize()` cleans up partial resources and throws `std::runtime_error` without modal dialogs.
+The startup entry creates the selected backend and injects it into a single `App` through its [rendering context](../rendering/architecture.md). `App` owns the window, message loop and context. Application code borrows the context for drawing and queries. Only startup needs to know the concrete backend.
 
-See the [rendering contract](../rendering/architecture.md) for the operations and capabilities exposed to callers.
+1. Create the window before initializing device resources with the handle and client size. If window or backend initialization fails, release partially created resources and throw `std::runtime_error` identifying the failed step. Do not enter the loop. The [library error reporting rule](../exceptions/architecture.md#reporting-and-termination) prohibits dialogs throughout window and backend operations, including initialization and presentation.
+2. Pass size changes to the active backend. D3D12 ignores zero or unchanged sizes and waits for in-flight work before resizing the swapchain. A move alone must not force a GPU wait. Stop rendering if synchronization or resize fails.
+3. On shutdown, stop accepting new frames, discard pending inputs and let the backend finish outstanding device work and release its resources before window teardown. Release borrowed images only after their commands have finished or been discarded.
+
+## Migrating applications
+
+Replace the `DDApp` or `D3D12App` base class and its header with `App` from `Platform/App.h`. Keep application update logic in one subclass. Use [IsatroniaFramework.h](../../../IsatroniaFrame/Isatronia/IsatroniaFramework.h) for shared declarations. Route submission, timing and readback through `IRenderingContext`. Remove the dependency on `D3D12Renderer.h` for `ReadbackImage`. Keep device diagnostics inside backend-specific code.

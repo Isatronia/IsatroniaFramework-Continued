@@ -80,6 +80,24 @@ isatronia_register_gtest_target(
         "requires_real_assets=false"
 )
 
+# Rendering / Unit
+_isatronia_add_gtest_executable(IsatroniaRenderingUnitTests IsatroniaTestLogicSupport
+    SOURCES
+        Rendering/Unit/RenderBackendTests.cpp
+        Rendering/Unit/RenderingContextTests.cpp
+)
+isatronia_register_gtest_target(
+    TARGET IsatroniaRenderingUnitTests
+    MODULE Rendering
+    LEVEL Unit
+    TIMEOUT 30
+    ATTRIBUTES
+        "requires_window=false"
+        "requires_gpu=false"
+        "requires_filesystem=false"
+        "requires_real_assets=false"
+)
+
 # Resource / Unit
 _isatronia_add_gtest_executable(IsatroniaResourceUnitTests IsatroniaTestLogicSupport
     SOURCES
@@ -102,6 +120,7 @@ isatronia_register_gtest_target(
 _isatronia_add_gtest_executable(IsatroniaPlatformIntegrationTests IsatroniaTestDeviceSupport
     SOURCES
         Platform/Integration/AppFrameRateTests.cpp
+        Platform/Integration/AppLifecycleTests.cpp
         Platform/Integration/BackendCapabilitiesTests.cpp
         Platform/Integration/D3D12LifecycleTests.cpp
         Platform/Integration/BackendFrameTimingTests.cpp

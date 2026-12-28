@@ -6,7 +6,7 @@
 // Licensed under the MIT License.
 //
 // Description:
-// Platform-neutral rendering types.  No platform-specific headers.
+// Shared rendering types independent of concrete graphics backends.
 // All rendering backends consume these shared types.
 //--------------------------------------------------------------------------------------
 #pragma once
@@ -15,6 +15,7 @@
 #include "../Framework/Timer.h"
 #include "../Resource/Image.h"
 #include <string>
+#include <vector>
 
 namespace Isatronia::Rendering {
 
@@ -50,6 +51,22 @@ namespace Isatronia::Rendering {
 		__int32 x = 0;
 		__int32 y = 0;
 		std::wstring text;
+	};
+
+	enum class ReadbackRequestResult
+	{
+		Accepted,
+		Unsupported,
+		Unavailable
+	};
+
+	/// Tightly packed RGBA8, left to right within each row, top row first.
+	struct ReadbackImage
+	{
+		unsigned __int32 width = 0;
+		unsigned __int32 height = 0;
+		std::vector<unsigned __int8> rgbaPixels;
+		unsigned __int64 frameIndex = 0; // Logical presentation attempt, independent of swapchain slot.
 	};
 
 	/// Host software presentation outcome for a frame timing record.
