@@ -6,11 +6,13 @@
 
 应用从 [App](../platform/architecture.zh.md) 借用 [IRenderingContext](../../../IsatroniaFrame/Isatronia/Rendering/IRenderingContext.h)。用 `nativeWindowHandle()` 获取宿主窗口句柄，用 `backendType() const` 获取当前 `BackendType`，用 `supports` 查询声明的能力。公共上下文接口和值类型不依赖具体后端、`ddraw.h` 或 `d3d12.h`。
 
-`RenderingContext` 持有注入的后端，管理队列、公共校验、帧序号和对外结果。后端通过内部接口 `IRenderBackend` 接收批次，负责设备资源、同步、绘制和呈现。后端指明是否需要等到 `endFrame` 才能确认结果，并返回实际调用时刻、结果及捕获的像素。消费或丢弃输入后不得继续持有借用的引用。
+`RenderingContext` 持有注入的后端，管理队列、公共校验、帧序号和对外结果。新增效果可修改 Rendering 和后端源码。前端可识别 `Crossfade` 等具体命令。后端通过内部接口 `IRenderBackend` 接收批次，负责设备资源、同步、绘制和呈现。后端指明是否由 `endFrame` 确认结果，返回实际调用时刻、结果及捕获的像素。消费或丢弃输入后不得继续持有借用的引用。
 
 ## 图像命令
 
-[RenderTypes.h](../../../IsatroniaFrame/Isatronia/Rendering/RenderTypes.h) 定义单图命令 `RenderCommand2D`。该命令携带借用的图像、目标矩形 `RECT` 和缩放模式。[观察指针](../framework/architecture.zh.md)及图像须保持有效，直到命令被消费或丢弃。排队期间不得释放或搬移图像。
+每条已受理的图像命令按提交顺序占一个位置。目标矩形 `RECT` 和进度等参数按值入队。所有图像均借用至命令被消费或丢弃，期间须保持[观察指针](../framework/architecture.zh.md)有效，不得释放或搬移图像。
+
+[RenderTypes.h](../../../IsatroniaFrame/Isatronia/Rendering/RenderTypes.h) 中的单图命令 `RenderCommand2D` 适用以下模式和跳过规则。
 
 - 默认模式 `Fixed` 从目标原点按原始尺寸绘制。
 - `Repeat` 平铺目标区域。

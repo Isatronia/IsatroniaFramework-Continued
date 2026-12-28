@@ -6,11 +6,13 @@ English | [中文](architecture.zh.md)
 
 Application code borrows [IRenderingContext](../../../IsatroniaFrame/Isatronia/Rendering/IRenderingContext.h) from [App](../platform/architecture.md). Use `nativeWindowHandle()` for the host window, `backendType() const` for the active `BackendType` and `supports` for declared capabilities. Keep the public context and value types independent of concrete backends, `ddraw.h` and `d3d12.h`.
 
-`RenderingContext` owns the injected backend, queues, common validation, frame sequence and published results. Through the internal `IRenderBackend` interface, a backend receives a batch, manages device resources and synchronization, draws and presents. It indicates whether `endFrame` must finalize the attempt and returns the actual call times, outcome and any captured pixels. It must release borrowed inputs after consumption or discard.
+`RenderingContext` owns the injected backend, queues, common validation, frame sequence and published results. For new effects, developers can modify Rendering and backend source code. The front end may recognize concrete commands such as `Crossfade`. Through the internal `IRenderBackend` interface, the backend receives a batch, manages device resources and synchronization, draws and presents. It indicates whether `endFrame` must finalize the attempt and returns the actual call times, outcome and any captured pixels. It must release borrowed inputs after consumption or discard.
 
 ## Image commands
 
-[RenderTypes.h](../../../IsatroniaFrame/Isatronia/Rendering/RenderTypes.h) defines the single-image command `RenderCommand2D`. It carries a borrowed image, destination `RECT` and scaling mode. Keep the [observer](../framework/architecture.md) and its image valid until consumption or discard. Do not release or relocate the image while queued.
+Each accepted image command occupies one place in submission order. At submission, copy the destination `RECT` and parameters such as progress by value. Borrow all input images until consumption or discard. Keep their [observers](../framework/architecture.md) valid and do not release or relocate the images during that time.
+
+The following modes and skip rules apply to the single-image command `RenderCommand2D` in [RenderTypes.h](../../../IsatroniaFrame/Isatronia/Rendering/RenderTypes.h).
 
 - `Fixed` draws at native size from the destination origin by default.
 - `Repeat` tiles the destination.
