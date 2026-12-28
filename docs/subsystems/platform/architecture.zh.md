@@ -16,10 +16,16 @@
 
 ## 后端选择
 
-[RenderingBackend.cpp](../../../IsatroniaFrame/Isatronia/Platform/RenderingBackend.cpp) 接受 `--backend=` 和 `/backend=`，参数值不区分大小写。显式指定 `d3d12` 和 `ddraw` 会分别解析为 Direct3D 12 和 DirectDraw。Direct2D（`D2DApp`）已在 `NVIDIA GeForce RTX 2070` 完成硬件一致性验证（`G03`，提交 `b54c3a8`）后退役。
+[RenderingBackend.cpp](../../../IsatroniaFrame/Isatronia/Platform/RenderingBackend.cpp) 接收 `--backend=` 和 `/backend=`，值不区分大小写。`IsBackendSupported` 和 `BuildFallbackChain` 将显式指定的 `d3d12` 和 `ddraw` 分别解析为 Direct3D 12 和 DirectDraw。默认或未知请求、`Auto`、已退役的 `d2d` 及不支持的 `opengl` 或 `gl` 均选择 DDraw。显式选择的受支持后端初始化失败时须报告错误，应用不得静默切换到其他后端。
 
-`IsBackendSupported` 与 `BuildFallbackChain` 为非显式请求（`Auto`）、已退役请求（旧版 `--backend=d2d`）、不受支持的请求（`OpenGL`）以及未知请求构成可扩展的回退链；目前这些请求均回退到 `DDraw`，为未来的 `D3D12 -> OpenGL -> DDraw` 回退链预留空间。当显式指定的受支持后端（`d3d12` 或 `ddraw`）初始化失败时，应用会明确报错失败，且不得静默回退到其他后端。
+## 应用生命周期
 
-`D3D12App`（`IsatroniaFrame/Isatronia/Platform/D3D12App.h`）管理 Win32 窗口，并通过 `D3D12Device` 与渲染管线驱动交换链生命周期、垂直同步呈现、窗口尺寸调整与销毁。初始化失败时，`D3D12App::initialize()` 会清理已创建的局部资源并抛出 `std::runtime_error`，且不弹出模态对话框。
+启动入口创建所选后端，通过[渲染上下文](../rendering/architecture.zh.md)注入统一的 `App`。`App` 持有窗口、消息循环和上下文。应用代码借用上下文来绘制和查询。只有启动装配需要知道具体后端。
 
-调用方可用的操作和能力见[渲染接口](../rendering/architecture.zh.md)。
+1. 先创建窗口，再用句柄和客户区尺寸初始化设备资源。失败时释放已创建的资源，向调用方抛出 `std::runtime_error`，不进入消息循环。D3D12 初始化不弹出模态对话框。
+2. 将尺寸变化传给当前后端。D3D12 忽略尺寸为零或未改变的情况，调整交换链大小前等待已提交的工作完成。仅移动窗口不得触发 GPU 等待。同步或调整大小失败时停止渲染。
+3. 退出时停止接收新帧，丢弃待处理输入。后端在销毁窗口前完成未结束的设备工作并释放资源。借用的图像须等相关命令处理完毕或丢弃后才可释放。
+
+## 应用迁移
+
+将基类 `DDApp` 或 `D3D12App` 改为 `App`，对应头文件换成 `Platform/App.h`。应用更新逻辑保留在同一个子类中。通过 [IsatroniaFramework.h](../../../IsatroniaFrame/Isatronia/IsatroniaFramework.h) 引入公共声明。命令提交、时序查询和回读均通过 `IRenderingContext` 完成。移除为使用 `ReadbackImage` 引入的 `D3D12Renderer.h` 依赖。设备诊断留在后端专用代码中。

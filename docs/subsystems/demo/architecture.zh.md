@@ -6,10 +6,14 @@
 
 `IsatroniaDemoProject` 构建为链接 `IsatroniaFrame` 静态库的 `WIN32` 应用程序。它是默认的 Visual Studio 启动项目，调试器工作目录为 `IsatroniaDemoProject/`。美术资源目录（`/rcs/` 与 `/IsatroniaDemoProject/rcs/`）排除在 Git 之外。
 
-[WinMain](../../../IsatroniaDemoProject/Code/Main.cpp) 根据[平台的后端选择](../platform/architecture.zh.md)创建 `DemoApp<D3D12App>` 或 `DemoApp<DDApp>` 实例，初始化失败时不静默回退。它初始化应用并返回消息循环的结果。构造、初始化或消息循环抛出的异常若传到入口，程序会显示“Demo failed to start.”并返回 1。
+[WinMain](../../../IsatroniaDemoProject/Code/Main.cpp) 按[平台选择规则](../platform/architecture.zh.md)将所选后端注入统一的 `DemoApp`（继承自 `App`），初始化后返回消息循环的结果。[DemoApp](../../../IsatroniaDemoProject/Code/Windows/DemoApp.cpp) 通过 [IRenderingContext](../rendering/architecture.zh.md) 绘制和请求回读，无需后端模板参数、类型判断或向下转型。
 
-[DemoApp](../../../IsatroniaDemoProject/Code/Windows/DemoApp.cpp) 在内存中生成一幅 64 × 64 的深浅蓝色棋盘图，每格为 8 × 8 像素。每次更新先开始一帧，再以重复模式提交覆盖整个客户区的图块，然后呈现并结束该帧。如果[图像](../resource/architecture.zh.md)无效或尚未加载，应用会跳过提交，继续执行该帧的其余步骤。
+演示程序在内存中生成一幅 64 × 64 的深浅蓝色棋盘图，每格为 8 × 8 像素。每次更新以 `Repeat` 模式提交图块，平铺整个客户区。[图块](../resource/architecture.zh.md)无效或未加载时跳过该次提交，继续执行本帧。去掉 `--smoke-test` 可交互检查调整窗口大小后的覆盖情况和输入。交互模式下，启动或消息循环的异常传到入口时显示“Demo failed to start.”并返回 1。
 
 ## 冒烟测试
 
-传入 `--smoke-test` 可启用[平台冒烟模式](../platform/architecture.zh.md)。有关通过 `CTest` 自动执行 `--backend=d3d12` 和 `--backend=ddraw` 冒烟运行，以及去掉 `--smoke-test` 交互运行以观察图案和调整窗口大小后的覆盖情况，请参阅[构建验证](../../development/build.zh.md)。
+分别用 `--backend=d3d12` 和 `--backend=ddraw` 运行 `--smoke-test`。在 `--asset-root=<directory>` 指定的目录下提供[必需资源](../../development/build.zh.md)。未指定时，若工作目录包含 `rcs/` 则使用工作目录，否则使用上级目录。输入缺失或无效时，报告对应路径并失败。冒烟模式出错时输出诊断并返回 1，不要求交互确认。
+
+在图块上方的 (16, 16) 绘制真实精灵的 `idle` 帧。为本次尝试请求回读，在 `endFrame` 后检查呈现结果。请求被接受时，须核对帧号，并确认选中的不透明精灵像素在回读范围内且颜色与两种图块颜色均不同。明确不支持回读时，仅有呈现状态可作为输出证据。若请求已被接受但捕获失败，检查也失败。
+
+呈现成功无法证明精灵已绘制。排除图块颜色也无法识别错误纹理。报告 [System 覆盖范围](../../development/testing.zh.md)时须记录这些局限。

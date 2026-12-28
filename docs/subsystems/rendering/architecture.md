@@ -2,28 +2,49 @@
 
 English | [中文](architecture.zh.md)
 
+## Application and backend
+
+Application code borrows [IRenderingContext](../../../IsatroniaFrame/Isatronia/Rendering/IRenderingContext.h) from [App](../platform/architecture.md). Use `nativeWindowHandle()` for the host window, `backendType() const` for the active `BackendType` and `supports` for declared capabilities. Keep the public context and value types independent of concrete backends, `ddraw.h` and `d3d12.h`.
+
+`RenderingContext` owns the injected backend, queues, common validation, frame sequence and published results. Through the internal `IRenderBackend` interface, a backend receives a batch, manages device resources and synchronization, draws and presents. It indicates whether `endFrame` must finalize the attempt and returns the actual call times, outcome and any captured pixels. It must release borrowed inputs after consumption or discard.
+
 ## Image commands
 
-[RenderTypes.h](../../../IsatroniaFrame/Isatronia/Rendering/RenderTypes.h) defines `RenderCommand2D`. Each command carries an image, a destination `RECT` and a scaling mode. Keep the image alive until the backend consumes the command. See [Framework](../framework/architecture.md) for observer lifetime.
+[RenderTypes.h](../../../IsatroniaFrame/Isatronia/Rendering/RenderTypes.h) defines `RenderCommand2D`. Each command carries a borrowed image, destination `RECT` and scaling mode. Keep the [observer](../framework/architecture.md) and its image valid until consumption or discard. Do not release or relocate the image while queued.
 
-- `Fixed` requests native size at the destination origin. This is the default.
-- `Repeat` requests tiles across the destination.
-- `Stretch` requests one image scaled to fill the destination.
+- `Fixed` draws at native size from the destination origin by default.
+- `Repeat` tiles the destination.
+- `Stretch` scales one image to fill the destination.
+
+Skip a null or unloaded image, invalid source dimensions, insufficient pixels or an empty tiling or scaling area. Continue with the remaining commands. Skipping a command alone does not fail presentation.
 
 ## Frame interface
 
-[IRenderingContext](../../../IsatroniaFrame/Isatronia/Rendering/IRenderingContext.h) accepts commands through `submit` and flushes them through `present`. The default implementations of `beginFrame`, `endFrame` and `drawDebugText` do nothing. The context also exposes the native window handle, `backendType() const` returning the active `BackendType`, and `lastFrameTiming()`.
+Call `beginFrame()`, enqueue images with `submit(RenderCommand2D&&)` and overlays with `drawDebugText(x, y, text)`, then call `present()` and `endFrame()`. Serialize frame control. At `present`, detach one batch atomically with respect to concurrent submissions and readback requests. Preserve queue order within images and within overlays. Inputs accepted after the cutoff belong to the next attempt. Finalizing the detached batch must not drain them.
 
-`RenderTypes.h` defines `FramePresentStatus` (`NotPresented`, `Succeeded`, `Failed`) and `FrameTimingRecord` (`frameIndex`, `frameStartTime`, `presentCallStartTime`, `presentCallEndTime`, `status`, `errorCode`). The initial unpresented state has `frameIndex` 0 and status `FramePresentStatus::NotPresented`. `errorCode` is `__int32` (`0` on success, or the `HRESULT` error code on failure). Timestamps record host software API call times using `Framework::Clock` (`steady_clock`), not physical display scanout or photon emission time.
+Consume or discard each batch exactly once. Attempts before initialization, with an unavailable device or while stopped fail immediately. Stop clears pending images, text, requests and unread captures. Recovery must never replay discarded work.
 
-Records increment `frameIndex` per presentation attempt, keep timestamps monotonic within each frame (`frameStartTime <= presentCallStartTime <= presentCallEndTime`) and across consecutive frames (`prev.presentCallEndTime <= next.frameStartTime`), and distinguish succeeded from failed presentations. `D3D12App` records the result during `present()` (covering unavailable device or stopped state and the `Present(1, 0)` VSync call outcome). `DDApp` records immediate failure during `present()` when the surface is unavailable, unlocked or stopped, and finalizes successful or failed `Unlock`, `Flip` or `Blt` outcomes during `endFrame()`.
+| Backend | During `present` | During `endFrame` |
+|---|---|---|
+| D3D12 | Finalize early failures or the VSync `Present(1, 0)` result | Keep the result |
+| DDraw | Fail immediately if stopped or the surface is unavailable or unlocked. Otherwise draw in software on the locked surface | Release any held lock. Preserve an earlier failure. Otherwise report an `Unlock` failure or the result of windowed `Blt` or fullscreen `Flip` |
 
-Each `present()` attempt consumes or discards all pending `RenderCommand2D` commands and debug text entries belonging to that frame regardless of success or failure. `D3D12App::stopRendering()`, `DDApp::endFrame()`, and `DDApp::stopRendering()` (as well as failed or stopped presentation paths in `D3D12App`) likewise discard pending commands and debug text, so failed or stopped frames never leak stale `ObserverPtr<Image>` commands into subsequent frames.
+## Timing
 
-The Direct3D 12 2D pipeline splits responsibilities across `D3D12Device` (`IsatroniaFrame/Isatronia/Rendering/D3D12Device.h`, device, DXGI swapchain, and debug layer), `D3D12FrameRing` (`IsatroniaFrame/Isatronia/Rendering/D3D12Frame.h`, per-frame command allocator, fence synchronization, and deferred resource release), and `D3D12Renderer` (`IsatroniaFrame/Isatronia/Rendering/D3D12Renderer.h` with `Sprite.hlsl`, straight-alpha blending for `Fixed`, `Repeat`, and `Stretch`, and a revision-checked texture cache keyed by image ID and invalidated when `(revision, width, height)` changes).
+Read `lastFrameTiming()` after `endFrame` for either backend. The initial `FrameTimingRecord` has `frameIndex = 0`, `FramePresentStatus::NotPresented` and zero error. Increment the logical index once per attempt, including failures. Finalization never increments it again. Record `Succeeded` with zero or `Failed` with a nonzero `HRESULT` in the `__int32` field `errorCode`.
 
-`D3D12App::drawDebugText` uses a built-in 8×8 ASCII bitmap font atlas (`0x20`–`0x7E`, rendering a visible fallback box for characters outside `0x20`–`0x7E`) with no GDI, Direct2D, or DirectWrite dependency, drawn through the 2D sprite pipeline before `Present`.
+Use `Framework::Clock` for host times. Bracket only the actual presentation call. If it never starts, set both call timestamps to the failure time. Preserve `prev.presentCallEndTime <= frameStartTime <= presentCallStartTime <= presentCallEndTime`. These times exclude any estimate of physical scanout or light emission.
 
-## Capability queries
+## Optional readback
 
-Use `supports` to check optional features. `D3D12App` (`IsatroniaFrame/Isatronia/Platform/D3D12App.h`) declares `HardwareAcceleration`, `AlphaBlending`, `ShaderSupport`, and `D3D12Support`. [DDApp](../../../IsatroniaFrame/Isatronia/Platform/DDApp.h) reports no optional capabilities. These are backend declarations, not hardware measurements. Direct2D has been retired; see [Windows platform](../platform/architecture.md) for runtime selection and legacy `d2d` fallback.
+Call `requestNextFrameReadback()` on the context and check its result. D3D12 accepts requests. DDraw explicitly reports unsupported. Use `bool takeLastReadback(ReadbackImage&)` to retrieve a completed capture. `FrameBufferFetch` does not indicate CPU readback. Without a request, skip capture and any additional wait for it.
+
+A request applies only to the next presentation attempt. Publish an image only if both capture and presentation succeed. If capture alone fails, preserve the presentation result. If `Present` fails after capture, discard the pixels. Failure cannot return stale pixels or silently retry the request.
+
+The shared `ReadbackImage` carries `width`, `height`, tightly packed RGBA8 `rgbaPixels` and the matching logical `frameIndex`, independent of swapchain slot. Even with concurrent readers, only one take can succeed per result. Return `false` when none is available.
+
+## Backend behavior and capabilities
+
+D3D12 declares `HardwareAcceleration`, `AlphaBlending`, `ShaderSupport` and `D3D12Support`. DDraw declares no optional capabilities. These declarations do not measure hardware performance.
+
+`D3D12Device` owns the device, DXGI swapchain and debug layer. `D3D12FrameRing` manages per-frame allocators, fences and deferred release. `D3D12Renderer` uses straight alpha for all three modes. A cached texture requires the same live image ID, revision, width and height. Reusing a released ID must never reuse stale pixels. Before presentation the sprite pipeline draws debug text with an 8×8 ASCII atlas (`0x20`–`0x7E`, visible box otherwise) without GDI, Direct2D or DirectWrite. `DDBackend` retains DirectDraw surface handling and its own text overlay.
