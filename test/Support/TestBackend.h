@@ -9,6 +9,7 @@
 #include "Isatronia/Rendering/IRenderBackend.h"
 
 #include <atomic>
+#include <functional>
 #include <utility>
 
 namespace Isatronia::TestSupport
@@ -67,6 +68,11 @@ namespace Isatronia::TestSupport
 				return Rendering::BackendFrameResult{ mFailureTime, mFailureTime, error, std::nullopt };
 			}
 
+			if (mOnBatch)
+			{
+				mOnBatch(batch);
+			}
+
 			Rendering::BackendFrameResult result{ mCallStart, mCallEnd, mPresentError, std::nullopt };
 			if (batch.captureReadback && supportsReadback())
 			{
@@ -95,6 +101,8 @@ namespace Isatronia::TestSupport
 		}
 
 	public:
+		// Observe borrowed inputs only during consumption, before any simulated presentation.
+		std::function<void(const Rendering::RenderBatch&)> mOnBatch;
 		Rendering::BackendType mType = Rendering::BackendType::D3D12;
 		std::atomic<bool> mAvailable{ false };
 		std::atomic<bool> mReadbackSupported{ true };

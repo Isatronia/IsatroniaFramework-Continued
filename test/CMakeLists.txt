@@ -84,6 +84,7 @@ isatronia_register_gtest_target(
 _isatronia_add_gtest_executable(IsatroniaRenderingUnitTests IsatroniaTestLogicSupport
     SOURCES
         Rendering/Unit/RenderBackendTests.cpp
+        Rendering/Unit/RenderingContextTests.cpp
 )
 isatronia_register_gtest_target(
     TARGET IsatroniaRenderingUnitTests
