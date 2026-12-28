@@ -15,9 +15,9 @@ revise G01 --criteria "AC01 reject invalid bounds" --reason "Clarify input"
 status G01
 ```
 
-Propose from any worktree. Add only unassigned children. Give a reason when revising the title or criteria and preserve IDs. Proposals reserve no branch or files and cannot enter implementation. Cancel with transition G01 CANCELLED --reason withdrawn. Open proposals block release.
+Propose from any worktree. Add only unassigned children. For unbound proposals, revise accepts a title, criteria, --level and --questions. Give a reason and retain all existing AC and Q identifiers. L1 cannot have children. Proposals reserve no branch or files and cannot enter implementation. Cancel with transition G01 CANCELLED --reason withdrawn. Open proposals block release.
 
-After explicit user approval, create and switch to a clean topic at the current dev tip, then bind it as below. Supply --writes at approval for L1. For an already approved plan without an ID use create AUTO --approved directly. Legacy branch-bound proposals retain their transition path.
+After explicit user approval, create and switch to a clean topic at the current dev tip, then bind it as below. Supply --writes at approval for L1. For an already approved plan without an ID use create AUTO --approved directly. Legacy proposals keep their branch and also require --approved. Both paths record user approval. PROPOSED can only move to APPROVED or CANCELLED, never BLOCKED.
 
 ```text
 transition G01 APPROVED --approved

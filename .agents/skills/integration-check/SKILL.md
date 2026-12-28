@@ -1,13 +1,13 @@
 ---
 name: integration-check
-description: Verify a complete local topic and merge the reviewed commit into dev. Use after the last atomic commit.
+description: Verify a complete local topic and merge the reviewed commit into dev. Coordinator only, after independent candidate review and explicit user approval.
 ---
 
 # Integrate a goal
 
 Apply [integration and release](../../../docs/development/workflow.md#integration-and-release). Use the [CLI setup](../../../docs/development/tools.md) from the repository root. Check `git status -sb`, `git branch --show-current`, `git log --oneline dev..HEAD` and `git diff --check dev HEAD`. Confirm untracked files are unrelated. Inspect the whole diff and individual commits for ownership, necessity and atomicity. If dev moved, follow [recovery](../../../docs/development/tasks.md#recover).
 
-Use the latest effective goal. Match earlier acceptances to their reviewed commits. Verify the combined branch at its final tip and confirm cancelled corrections left no changes. Apply the [review policy](../../../docs/development/workflow.md#review). Use an [independent reviewer](../independent-review/SKILL.md) when required. Resolve every blocking finding and repeat affected checks before READY. Run `Invoke-Governance verify` and stop on failure.
+Use the latest effective goal. Match earlier acceptances to their reviewed commits. Verify the combined branch at its final tip and confirm cancelled corrections left no changes. Apply the [review policy](../../../docs/development/workflow.md#review). For tracked goals require READY first. At every level require a separate [independent review](../independent-review/SKILL.md) of the final candidate against dev. Stop unless the verdict is PASS and the user then explicitly approved integrating this candidate. Check both commit IDs against the review and approval context. If either changed, repeat review and obtain new approval. Run `Invoke-Governance verify` and stop on failure.
 
 For a new topic, replace the example ID, branch and verification summary with actual values. Omit the cleanup option for a pre-existing branch and omit the goal for L0.
 

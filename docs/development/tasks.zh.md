@@ -15,9 +15,9 @@ revise G01 --criteria "AC01 reject invalid bounds" --reason "Clarify input"
 status G01
 ```
 
-在任意工作树提案。仅可增加未分配的子任务，修改标题或验收条件须说明原因，保留原编号。提案不占用分支或文件，不允许实施。取消用 transition G01 CANCELLED --reason withdrawn。未关闭的提案阻止发布。
+在任意工作树提案。仅可增加未分配的子任务，未绑定提案可用 revise 修改标题、验收条件、--level 和 --questions。须说明原因并保留全部已有 AC 和 Q 编号。L1 不允许有子任务。提案不占用分支或文件，不允许实施。取消用 transition G01 CANCELLED --reason withdrawn。未关闭的提案阻止发布。
 
-用户明确批准后，从最新 dev 新建并切换到干净的任务分支，再按下例绑定。L1 在批准时提供 --writes。已获批且尚未编号可直接 create AUTO --approved。保留旧版已绑定分支的提案兼容路径。
+用户明确批准后，从最新 dev 新建并切换到干净的任务分支，再按下例绑定。L1 在批准时提供 --writes。已获批且尚未编号可直接 create AUTO --approved。旧版提案保留绑定分支，同样要求 --approved。两条路径都记录用户批准。PROPOSED 只能进入 APPROVED 或 CANCELLED，不能进入 BLOCKED。
 
 ```text
 transition G01 APPROVED --approved
