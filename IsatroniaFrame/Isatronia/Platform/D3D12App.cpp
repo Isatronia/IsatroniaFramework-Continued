@@ -154,7 +154,14 @@ namespace Isatronia::Windows
 			: Rendering::FramePresentStatus::Failed;
 		_mLastFrameTiming.errorCode = SUCCEEDED(hr) ? 0 : static_cast<__int32>(hr);
 
-		if (captureReadback && _mRenderer.hasPendingReadback())
+		if (DXGI_ERROR_DEVICE_REMOVED == hr || DXGI_ERROR_DEVICE_RESET == hr || DXGI_ERROR_DEVICE_HUNG == hr)
+		{
+			_mStopFlag.store(true);
+			clearPendingFrameData();
+			return;
+		}
+
+		if (SUCCEEDED(hr) && captureReadback && _mRenderer.hasPendingReadback())
 		{
 			Rendering::ReadbackImage captured;
 			const bool ok = _mRenderer.consumeReadback(_mDevice, _mFrameRing, captured);
@@ -162,6 +169,7 @@ namespace Isatronia::Windows
 			_mHasLastReadback = ok;
 			if (ok)
 			{
+				captured.frameIndex = _mFrameCounter;
 				_mLastReadback = std::move(captured);
 			}
 			else
@@ -366,10 +374,15 @@ namespace Isatronia::Windows
 		return _mInitialized;
 	}
 
-	void D3D12App::requestNextFrameReadback()
+	Rendering::ReadbackRequestResult D3D12App::requestNextFrameReadback()
 	{
 		std::lock_guard<std::mutex> lock(_mQueueMutex);
+		if (!_mInitialized.load() || _mStopFlag.load())
+		{
+			return Rendering::ReadbackRequestResult::Unavailable;
+		}
 		_mCaptureNextReadback = true;
+		return Rendering::ReadbackRequestResult::Accepted;
 	}
 
 	bool D3D12App::takeLastReadback(Rendering::ReadbackImage& _OUT)

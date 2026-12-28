@@ -23,14 +23,6 @@
 
 namespace Isatronia::Rendering
 {
-	/// CPU-side backbuffer capture converted to row-major top-to-bottom R8G8B8A8.
-	struct ReadbackImage
-	{
-		unsigned __int32 width = 0;
-		unsigned __int32 height = 0;
-		std::vector<unsigned __int8> rgbaPixels;
-	};
-
 	/// Renders 2D Image commands and bitmap debug text through D3D12Device and D3D12FrameRing.
 	class D3D12Renderer
 	{

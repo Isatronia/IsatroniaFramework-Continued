@@ -6,9 +6,9 @@
 //--------------------------------------------------------------------------------------
 #include "DemoApp.h"
 
+#include <cstdio>
 #include <stdexcept>
 #include <string>
-#include <type_traits>
 #include <vector>
 
 #include "Isatronia/Platform/DDApp.h"
@@ -211,11 +211,14 @@ void DemoApp<Backend>::initialize()
 template<typename Backend>
 void DemoApp<Backend>::update(const Isatronia::Framework::Timer& timer)
 {
-	if constexpr (std::is_same_v<Backend, Isatronia::Windows::D3D12App>)
+	using Isatronia::Rendering::ReadbackRequestResult;
+	ReadbackRequestResult request = ReadbackRequestResult::Unavailable;
+	if (this->mSmokeTest)
 	{
-		if (this->mSmokeTest)
+		request = this->mRenderingContext->requestNextFrameReadback();
+		if (ReadbackRequestResult::Unavailable == request)
 		{
-			this->requestNextFrameReadback();
+			throw std::runtime_error("Smoke-test rendering context unavailable.");
 		}
 	}
 
@@ -232,18 +235,22 @@ void DemoApp<Backend>::update(const Isatronia::Framework::Timer& timer)
 			throw std::runtime_error("Smoke-test frame presentation failed.");
 		}
 
-		if constexpr (std::is_same_v<Backend, Isatronia::Windows::D3D12App>)
+		if (ReadbackRequestResult::Unsupported == request)
+		{
+			std::fputs("Smoke test checked presentation status only. CPU readback unsupported.\n", stderr);
+		}
+		else
 		{
 			Isatronia::Rendering::ReadbackImage readback;
-			if (!this->takeLastReadback(readback))
+			if (!this->mRenderingContext->takeLastReadback(readback) || timing.frameIndex != readback.frameIndex)
 			{
-				throw std::runtime_error("Smoke-test D3D12 readback unavailable.");
+				throw std::runtime_error("Smoke-test readback missing or from a different frame.");
 			}
 			const unsigned __int32 checkX = static_cast<unsigned __int32>(16 + mSmokeSampleX);
 			const unsigned __int32 checkY = static_cast<unsigned __int32>(16 + mSmokeSampleY);
 			if (checkX >= readback.width || checkY >= readback.height)
 			{
-				throw std::runtime_error("Smoke-test sprite sample lies outside D3D12 readback bounds.");
+				throw std::runtime_error("Smoke-test sprite sample lies outside readback bounds.");
 			}
 			const size_t offset =
 				(static_cast<size_t>(checkY) * static_cast<size_t>(readback.width) + static_cast<size_t>(checkX)) * 4U;
@@ -254,7 +261,7 @@ void DemoApp<Backend>::update(const Isatronia::Framework::Timer& timer)
 			const bool isLightChecker = (140 == r && 196 == g && 220 == b);
 			if (isDarkChecker || isLightChecker)
 			{
-				throw std::runtime_error("Smoke-test D3D12 frame rendered only checkerboard at sprite location.");
+				throw std::runtime_error("Smoke-test frame rendered only checkerboard at sprite location.");
 			}
 		}
 	}

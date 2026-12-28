@@ -43,6 +43,8 @@ namespace Isatronia::Windows
 		void beginFrame() override;
 		void present() override;
 		Isatronia::Rendering::FrameTimingRecord lastFrameTiming() const override;
+		[[nodiscard]] Isatronia::Rendering::ReadbackRequestResult requestNextFrameReadback() override;
+		[[nodiscard]] bool takeLastReadback(Isatronia::Rendering::ReadbackImage& _OUT) override;
 
 		//------------------------------------------------------------------------------
 		// App overrides
@@ -62,8 +64,6 @@ namespace Isatronia::Windows
 		bool hasInfoQueue() const;
 		std::optional<unsigned __int64> debugLayerErrorCount() const;
 		bool isInitialized() const;
-		void requestNextFrameReadback();
-		bool takeLastReadback(Isatronia::Rendering::ReadbackImage& _OUT);
 
 	protected:
 		explicit D3D12App(HINSTANCE hInstance);
@@ -86,7 +86,7 @@ namespace Isatronia::Windows
 		std::atomic<bool> _mStopFlag{ false };
 
 		bool _mCaptureNextReadback;
-		bool _mInitialized;
+		std::atomic<bool> _mInitialized;
 
 		unsigned __int64 _mFrameCounter;
 		Framework::TimePoint _mCurrentFrameStartTime;

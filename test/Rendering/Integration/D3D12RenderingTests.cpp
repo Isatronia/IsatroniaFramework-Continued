@@ -68,7 +68,7 @@ TEST(D3D12Rendering, AsymmetricRgbaFixedRepeatStretch)
 	img->setImage(&info, std::move(pixels));
 	img->setLoadState(true);
 
-	app.requestNextFrameReadback();
+	ASSERT_EQ(Rendering::ReadbackRequestResult::Accepted, app.requestNextFrameReadback());
 	app.beginFrame();
 	app.submit(Rendering::RenderCommand2D{ img, RECT{ 16, 20, 20, 24 }, Rendering::ScaleMode::Fixed });
 	app.submit(Rendering::RenderCommand2D{ img, RECT{ 32, 16, 44, 28 }, Rendering::ScaleMode::Repeat });
@@ -142,7 +142,7 @@ TEST(D3D12Rendering, StraightAlphaBlending)
 	Framework::ObserverPtr<Resource::Image> blueHalfImg = Resource::ImageManager::get(blueHalfId);
 	Framework::ObserverPtr<Resource::Image> greenZeroImg = Resource::ImageManager::get(greenZeroId);
 
-	app.requestNextFrameReadback();
+	ASSERT_EQ(Rendering::ReadbackRequestResult::Accepted, app.requestNextFrameReadback());
 	app.beginFrame();
 	app.submit(Rendering::RenderCommand2D{ redImg, RECT{ 10, 10, 26, 26 }, Rendering::ScaleMode::Fixed });
 	app.submit(Rendering::RenderCommand2D{ blueHalfImg, RECT{ 14, 14, 30, 30 }, Rendering::ScaleMode::Fixed });
@@ -181,7 +181,7 @@ TEST(D3D12Rendering, ResourceIdReuseAndRevisionInvalidation)
 	// 1. Solid Red 8x8.
 	const size_t id = CreateManagedSolidImage(8, 8, 255, 0, 0, 255);
 	Framework::ObserverPtr<Resource::Image> img = Resource::ImageManager::get(id);
-	app.requestNextFrameReadback();
+	ASSERT_EQ(Rendering::ReadbackRequestResult::Accepted, app.requestNextFrameReadback());
 	app.beginFrame();
 	app.submit(Rendering::RenderCommand2D{ img, RECT{ 10, 10, 18, 18 }, Rendering::ScaleMode::Fixed });
 	app.present();
@@ -202,7 +202,7 @@ TEST(D3D12Rendering, ResourceIdReuseAndRevisionInvalidation)
 	img->setPixel(8, 0, pxBlue);
 	EXPECT_EQ(revGreen, img->getRevision());
 
-	app.requestNextFrameReadback();
+	ASSERT_EQ(Rendering::ReadbackRequestResult::Accepted, app.requestNextFrameReadback());
 	app.beginFrame();
 	app.submit(Rendering::RenderCommand2D{ img, RECT{ 10, 10, 18, 18 }, Rendering::ScaleMode::Fixed });
 	app.present();
@@ -221,7 +221,7 @@ TEST(D3D12Rendering, ResourceIdReuseAndRevisionInvalidation)
 	Framework::ObserverPtr<Resource::Image> reusedImg = Resource::ImageManager::get(reusedId);
 	EXPECT_GT(reusedImg->getRevision(), revBeforeRelease);
 
-	app.requestNextFrameReadback();
+	ASSERT_EQ(Rendering::ReadbackRequestResult::Accepted, app.requestNextFrameReadback());
 	app.beginFrame();
 	app.submit(Rendering::RenderCommand2D{ reusedImg, RECT{ 10, 10, 18, 18 }, Rendering::ScaleMode::Fixed });
 	app.present();
@@ -234,7 +234,7 @@ TEST(D3D12Rendering, ResourceIdReuseAndRevisionInvalidation)
 
 	// 4. Dimension change on same id: 8x8 -> 12x6 Magenta.
 	PopulateSolidImage(*reusedImg, 12, 6, 255, 0, 255, 255);
-	app.requestNextFrameReadback();
+	ASSERT_EQ(Rendering::ReadbackRequestResult::Accepted, app.requestNextFrameReadback());
 	app.beginFrame();
 	app.submit(Rendering::RenderCommand2D{ reusedImg, RECT{ 10, 10, 22, 16 }, Rendering::ScaleMode::Fixed });
 	app.present();
@@ -254,7 +254,7 @@ TEST(D3D12Rendering, ResourceIdReuseAndRevisionInvalidation)
 	Framework::ObserverPtr<Resource::Image> clearedImg = Resource::ImageManager::get(clearedId);
 	EXPECT_GT(clearedImg->getRevision(), revBeforeClear);
 
-	app.requestNextFrameReadback();
+	ASSERT_EQ(Rendering::ReadbackRequestResult::Accepted, app.requestNextFrameReadback());
 	app.beginFrame();
 	app.submit(Rendering::RenderCommand2D{ clearedImg, RECT{ 10, 10, 18, 18 }, Rendering::ScaleMode::Fixed });
 	app.present();
@@ -295,7 +295,7 @@ TEST(D3D12Rendering, FailedPresentDiscardAndLifetime)
 	PopulateSolidImage(*imgB, 16, 16, 0, 0, 255, 255);
 	Framework::ObserverPtr<Resource::Image> obsB(imgB);
 
-	app.requestNextFrameReadback();
+	ASSERT_EQ(Rendering::ReadbackRequestResult::Accepted, app.requestNextFrameReadback());
 	app.beginFrame();
 	app.submit(Rendering::RenderCommand2D{ obsB, RECT{ 40, 40, 56, 56 }, Rendering::ScaleMode::Fixed });
 	app.present();
@@ -324,7 +324,7 @@ TEST(D3D12Rendering, FailedPresentDiscardAndLifetime)
 	imgC.reset();
 
 	app.reinitializeForTest();
-	app.requestNextFrameReadback();
+	ASSERT_EQ(Rendering::ReadbackRequestResult::Accepted, app.requestNextFrameReadback());
 	app.beginFrame();
 	app.submit(Rendering::RenderCommand2D{ obsB, RECT{ 60, 40, 76, 56 }, Rendering::ScaleMode::Fixed });
 	app.present();
@@ -345,7 +345,7 @@ TEST(D3D12Rendering, BuiltInAsciiDebugText)
 
 	app.initialize();
 
-	app.requestNextFrameReadback();
+	ASSERT_EQ(Rendering::ReadbackRequestResult::Accepted, app.requestNextFrameReadback());
 	app.beginFrame();
 	app.drawDebugText(8, 8, L"AB\n\u4E2D");
 	app.present();
@@ -380,7 +380,7 @@ TEST(D3D12Rendering, BuiltInAsciiDebugText)
 		}
 	}
 
-	app.requestNextFrameReadback();
+	ASSERT_EQ(Rendering::ReadbackRequestResult::Accepted, app.requestNextFrameReadback());
 	app.beginFrame();
 	app.drawDebugText(8, 8, allAscii);
 	app.present();
@@ -434,7 +434,7 @@ TEST(D3D12Rendering, ConcurrentTakeLastReadback)
 	bool presentOk = true;
 	for (__int32 frame = 0; frame < 10; ++frame)
 	{
-		app.requestNextFrameReadback();
+		ASSERT_EQ(Rendering::ReadbackRequestResult::Accepted, app.requestNextFrameReadback());
 		app.beginFrame();
 		app.present();
 		app.endFrame();

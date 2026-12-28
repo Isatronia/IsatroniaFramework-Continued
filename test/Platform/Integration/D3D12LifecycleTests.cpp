@@ -85,7 +85,7 @@ TEST(D3D12Lifecycle, InitFailureCleanupAndPreInitPresent)
 		app.initialize();
 		ASSERT_TRUE(app.isInitialized());
 
-		app.requestNextFrameReadback();
+		ASSERT_EQ(Rendering::ReadbackRequestResult::Accepted, app.requestNextFrameReadback());
 		app.beginFrame();
 		app.present();
 		app.endFrame();
@@ -113,7 +113,7 @@ TEST(D3D12Lifecycle, ClearVSyncResizeAndExit)
 	ASSERT_TRUE(app.isInitialized());
 
 	// Initial empty frame clear at 160x120.
-	app.requestNextFrameReadback();
+	ASSERT_EQ(Rendering::ReadbackRequestResult::Accepted, app.requestNextFrameReadback());
 	app.beginFrame();
 	app.present();
 	app.endFrame();
@@ -131,7 +131,7 @@ TEST(D3D12Lifecycle, ClearVSyncResizeAndExit)
 
 	// Resize to 240x160.
 	app.triggerResize(240, 160, SIZE_RESTORED);
-	app.requestNextFrameReadback();
+	ASSERT_EQ(Rendering::ReadbackRequestResult::Accepted, app.requestNextFrameReadback());
 	app.beginFrame();
 	app.present();
 	app.endFrame();
@@ -158,7 +158,7 @@ TEST(D3D12Lifecycle, ClearVSyncResizeAndExit)
 
 	// Restore to 192x128.
 	app.triggerResize(192, 128, SIZE_RESTORED);
-	app.requestNextFrameReadback();
+	ASSERT_EQ(Rendering::ReadbackRequestResult::Accepted, app.requestNextFrameReadback());
 	app.beginFrame();
 	app.present();
 	app.endFrame();
@@ -173,7 +173,7 @@ TEST(D3D12Lifecycle, ClearVSyncResizeAndExit)
 	// Move and resize back to 160x120.
 	app.triggerMove(32, 48);
 	app.triggerResize(160, 120, SIZE_RESTORED);
-	app.requestNextFrameReadback();
+	ASSERT_EQ(Rendering::ReadbackRequestResult::Accepted, app.requestNextFrameReadback());
 	app.beginFrame();
 	app.present();
 	app.endFrame();
@@ -221,7 +221,7 @@ TEST(D3D12Lifecycle, FenceStressAndDebugLayer)
 		}
 		if (19 == frame)
 		{
-			app.requestNextFrameReadback();
+			ASSERT_EQ(Rendering::ReadbackRequestResult::Accepted, app.requestNextFrameReadback());
 		}
 		app.beginFrame();
 		app.submit(Rendering::RenderCommand2D{ img, RECT{ 12, 12, 28, 28 }, Rendering::ScaleMode::Fixed });

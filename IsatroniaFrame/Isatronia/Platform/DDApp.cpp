@@ -117,6 +117,7 @@ namespace Isatronia::Windows
 		mFrameLocked = false;
 		if ( nullptr == mlpDDSurefacePrimary )
 		{
+			_mSurfaceAvailable.store(false);
 			mFrameLockError = E_POINTER;
 			return;
 		}
@@ -128,6 +129,10 @@ namespace Isatronia::Windows
 			NULL);
 		if ( FAILED(hr) )
 		{
+			if (DDERR_SURFACELOST == hr)
+			{
+				_mSurfaceAvailable.store(false);
+			}
 			mFrameLockError = hr;
 			return;
 		}
@@ -182,6 +187,10 @@ namespace Isatronia::Windows
 		const HRESULT unlockHr = mlpDDSurefacePrimary->Unlock(NULL);
 		if ( FAILED(unlockHr) )
 		{
+			if (DDERR_SURFACELOST == unlockHr)
+			{
+				_mSurfaceAvailable.store(false);
+			}
 			recordFrameFailure(mPendingFrameTiming, static_cast<__int32>(unlockHr));
 			mFrameLocked = false;
 			clearPendingFrameData();
@@ -217,6 +226,10 @@ namespace Isatronia::Windows
 
 		if ( FAILED(presentHr) )
 		{
+			if (DDERR_SURFACELOST == presentHr)
+			{
+				_mSurfaceAvailable.store(false);
+			}
 			clearPendingFrameData();
 			if ( mFullScreenState )
 			{
@@ -230,6 +243,7 @@ namespace Isatronia::Windows
 			return;
 		}
 
+		_mSurfaceAvailable.store(true);
 		if ( !mDebugTexts.empty() )
 		{
 			HDC hdc = nullptr;
@@ -249,6 +263,18 @@ namespace Isatronia::Windows
 			}
 		}
 		mDebugTexts.clear();
+	}
+
+	Rendering::ReadbackRequestResult DDApp::requestNextFrameReadback()
+	{
+		return _mSurfaceAvailable.load() && !mStopFlag.load()
+			? Rendering::ReadbackRequestResult::Unsupported
+			: Rendering::ReadbackRequestResult::Unavailable;
+	}
+
+	bool DDApp::takeLastReadback(Rendering::ReadbackImage&)
+	{
+		return false;
 	}
 
 	void DDApp::drawDebugText(__int32 x, __int32 y, const std::wstring& text)
@@ -717,7 +743,7 @@ namespace Isatronia::Windows
 
 	void DDApp::initialize()
 	{
-		// TODO:
+		_mSurfaceAvailable.store(false);
 		if ( !initMainWindow() )
 		{
 			MessageBoxA(0, "InitWindow Failed.", "", MB_OK);
@@ -732,7 +758,7 @@ namespace Isatronia::Windows
 		}
 
 		onResize();
-
+		_mSurfaceAvailable.store(true);
 		return;
 	}
 

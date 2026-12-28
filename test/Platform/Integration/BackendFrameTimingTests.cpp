@@ -7,6 +7,7 @@
 #include <gtest/gtest.h>
 
 #include <memory>
+#include <vector>
 
 #include "Support/ScopeExit.h"
 #include "Support/ScopedResourceManagers.h"
@@ -19,6 +20,7 @@ namespace
 	using Isatronia::Rendering::FramePresentStatus;
 	using Isatronia::Rendering::FrameTimingRecord;
 	using Isatronia::Rendering::ReadbackImage;
+	using Isatronia::Rendering::ReadbackRequestResult;
 	using Isatronia::Rendering::RenderCommand2D;
 	using Isatronia::Rendering::ScaleMode;
 	using Isatronia::Resource::Image;
@@ -40,6 +42,8 @@ TEST(BackendFrameTiming, D3D12PhasesAndReadback)
 	TestD3D12App app(GetModuleHandleW(nullptr), 160, 120);
 	ScopeExit stopCleanup([&app]() { app.stopRendering(); });
 
+	Isatronia::Rendering::IRenderingContext& context = app;
+	EXPECT_EQ(ReadbackRequestResult::Unavailable, context.requestNextFrameReadback());
 	const FrameTimingRecord initRec = app.lastFrameTiming();
 	EXPECT_EQ(0ULL, initRec.frameIndex);
 	EXPECT_EQ(FramePresentStatus::NotPresented, initRec.status);
@@ -66,8 +70,9 @@ TEST(BackendFrameTiming, D3D12PhasesAndReadback)
 	app.initialize();
 	ASSERT_TRUE(app.isInitialized());
 
-	// Phase 2: frame1 readback confirms pre-init items discarded.
-	app.requestNextFrameReadback();
+	// Repeated requests coalesce into the same capture, with no pre-init items.
+	ASSERT_EQ(ReadbackRequestResult::Accepted, context.requestNextFrameReadback());
+	ASSERT_EQ(ReadbackRequestResult::Accepted, context.requestNextFrameReadback());
 	app.beginFrame();
 	app.present();
 	app.endFrame();
@@ -80,7 +85,10 @@ TEST(BackendFrameTiming, D3D12PhasesAndReadback)
 	EXPECT_LE(rec1.presentCallStartTime, rec1.presentCallEndTime);
 
 	ReadbackImage rbFrame1;
-	ASSERT_TRUE(app.takeLastReadback(rbFrame1));
+	ASSERT_TRUE(context.takeLastReadback(rbFrame1));
+	EXPECT_EQ(rec1.frameIndex, rbFrame1.frameIndex);
+	EXPECT_FALSE(context.takeLastReadback(rbFrame1));
+	EXPECT_EQ(rec1.frameIndex, rbFrame1.frameIndex);
 	ASSERT_EQ(160U, rbFrame1.width);
 	ASSERT_EQ(120U, rbFrame1.height);
 	EXPECT_TRUE(ReadbackPixelEquals(rbFrame1, 12, 12, 0, 0, 0, 255));
@@ -101,6 +109,7 @@ TEST(BackendFrameTiming, D3D12PhasesAndReadback)
 
 	// Phase 4: stopped_fail via public stopRendering().
 	app.stopRendering();
+	EXPECT_EQ(ReadbackRequestResult::Unavailable, context.requestNextFrameReadback());
 	app.beginFrame();
 	app.present();
 	app.endFrame();
@@ -138,7 +147,7 @@ TEST(BackendFrameTiming, D3D12PhasesAndReadback)
 	app.reinitializeForTest();
 	ASSERT_TRUE(app.isInitialized());
 
-	app.requestNextFrameReadback();
+	ASSERT_EQ(ReadbackRequestResult::Accepted, context.requestNextFrameReadback());
 	app.beginFrame();
 	app.submit(RenderCommand2D{ imageB, RECT{ 40, 40, 56, 56 }, ScaleMode::Fixed });
 	app.present();
@@ -152,7 +161,8 @@ TEST(BackendFrameTiming, D3D12PhasesAndReadback)
 	EXPECT_LE(recoverRec.presentCallStartTime, recoverRec.presentCallEndTime);
 
 	ReadbackImage rbRecover;
-	ASSERT_TRUE(app.takeLastReadback(rbRecover));
+	ASSERT_TRUE(context.takeLastReadback(rbRecover));
+	EXPECT_EQ(recoverRec.frameIndex, rbRecover.frameIndex);
 	ASSERT_EQ(160U, rbRecover.width);
 	ASSERT_EQ(120U, rbRecover.height);
 	EXPECT_TRUE(ReadbackPixelEquals(rbRecover, 12, 12, 0, 0, 0, 255));
@@ -180,6 +190,8 @@ TEST(BackendFrameTiming, DDrawPhasesAndDiscard)
 	ScopedImageManager imageManager;
 	TestDDApp app(GetModuleHandleW(nullptr));
 
+	Isatronia::Rendering::IRenderingContext& context = app;
+	EXPECT_EQ(ReadbackRequestResult::Unavailable, context.requestNextFrameReadback());
 	const FrameTimingRecord initRec = app.lastFrameTiming();
 	EXPECT_EQ(0ULL, initRec.frameIndex);
 	EXPECT_EQ(FramePresentStatus::NotPresented, initRec.status);
@@ -206,6 +218,8 @@ TEST(BackendFrameTiming, DDrawPhasesAndDiscard)
 	ImageManager::release(preInitId);
 
 	app.initialize();
+	EXPECT_EQ(ReadbackRequestResult::Unsupported, context.requestNextFrameReadback());
+	EXPECT_EQ(ReadbackRequestResult::Unsupported, context.requestNextFrameReadback());
 
 	// frame1
 	app.beginFrame();
@@ -218,6 +232,13 @@ TEST(BackendFrameTiming, DDrawPhasesAndDiscard)
 	EXPECT_LE(failRec.presentCallEndTime, rec1.frameStartTime);
 	EXPECT_LE(rec1.frameStartTime, rec1.presentCallStartTime);
 	EXPECT_LE(rec1.presentCallStartTime, rec1.presentCallEndTime);
+
+	ReadbackImage untouched{ 1, 1, { 1, 2, 3, 4 }, 42 };
+	EXPECT_FALSE(context.takeLastReadback(untouched));
+	EXPECT_EQ(42ULL, untouched.frameIndex);
+	EXPECT_EQ(1U, untouched.width);
+	EXPECT_EQ(1U, untouched.height);
+	EXPECT_EQ((std::vector<unsigned __int8>{ 1, 2, 3, 4 }), untouched.rgbaPixels);
 
 	// frame2
 	app.beginFrame();
@@ -233,6 +254,7 @@ TEST(BackendFrameTiming, DDrawPhasesAndDiscard)
 
 	// stopped_fail regression (no double increment).
 	app.setStopFlagForTest(true);
+	EXPECT_EQ(ReadbackRequestResult::Unavailable, context.requestNextFrameReadback());
 	app.beginFrame();
 	app.present();
 	app.endFrame();
@@ -253,6 +275,7 @@ TEST(BackendFrameTiming, DDrawPhasesAndDiscard)
 	ASSERT_TRUE(imageA.isValid() && imageB.isValid());
 
 	app.setStopFlagForTest(true);
+	EXPECT_EQ(ReadbackRequestResult::Unavailable, context.requestNextFrameReadback());
 	app.beginFrame();
 	app.submit(RenderCommand2D{ imageA, RECT{ 0, 0, 4, 4 }, ScaleMode::Fixed });
 	app.drawDebugText(0, 0, L"stale-a");
@@ -266,6 +289,7 @@ TEST(BackendFrameTiming, DDrawPhasesAndDiscard)
 
 	// recover_b
 	app.setStopFlagForTest(false);
+	EXPECT_EQ(ReadbackRequestResult::Unsupported, context.requestNextFrameReadback());
 	app.beginFrame();
 	app.submit(RenderCommand2D{ imageB, RECT{ 0, 0, 4, 4 }, ScaleMode::Fixed });
 	app.present();

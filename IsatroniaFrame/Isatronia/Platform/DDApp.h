@@ -53,6 +53,8 @@ namespace Isatronia::Windows
 
 		void* nativeWindowHandle() const override { return mhMainWnd; }
 		Isatronia::Rendering::FrameTimingRecord lastFrameTiming() const override;
+		[[nodiscard]] Isatronia::Rendering::ReadbackRequestResult requestNextFrameReadback() override;
+		[[nodiscard]] bool takeLastReadback(Isatronia::Rendering::ReadbackImage& _OUT) override;
 
 		Isatronia::Rendering::BackendType backendType() const override
 		{
@@ -94,6 +96,9 @@ namespace Isatronia::Windows
 		void recordFrameFailure(Isatronia::Rendering::FrameTimingRecord& record, __int32 errorCode);
 		// WARNING - Must run in Draw func!!!!
 		__int32 drawImageToDDSurface(Image& ubmp, DDSURFACEDESC2 ddsd, const RECT SrcRect, const RECT DestRect, Isatronia::Rendering::ScaleMode drawMode);
+
+	private:
+		std::atomic<bool> _mSurfaceAvailable{ false };
 
 	protected:
 		using CoordCalculator = std::function<std::pair<__int32, __int32>(
