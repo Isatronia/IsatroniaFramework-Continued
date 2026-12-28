@@ -30,6 +30,8 @@
 //------------------------------------------------------------
 #include "Rendering/RenderTypes.h"
 #include "Rendering/IRenderingContext.h"
+#include "Rendering/IRenderBackend.h"
+#include "Rendering/RenderingContext.h"
 
 //------------------------------------------------------------
 // Platform

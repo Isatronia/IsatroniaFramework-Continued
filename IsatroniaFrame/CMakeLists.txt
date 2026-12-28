@@ -16,8 +16,6 @@ add_library(IsatroniaFrame STATIC
     Isatronia/Physics/QuadTree.cpp
     Isatronia/Physics/RigidBody.cpp
     Isatronia/Platform/App.cpp
-    Isatronia/Platform/D3D12App.cpp
-    Isatronia/Platform/DDApp.cpp
     Isatronia/Platform/FramePacer.cpp
     Isatronia/Platform/RenderingBackend.cpp
     Isatronia/Rendering/D3D12Backend.cpp
@@ -61,8 +59,6 @@ add_library(IsatroniaFrame STATIC
     Isatronia/Physics/QuadTree.h
     Isatronia/Physics/RigidBody.h
     Isatronia/Platform/App.h
-    Isatronia/Platform/D3D12App.h
-    Isatronia/Platform/DDApp.h
     Isatronia/Platform/FramePacer.h
     Isatronia/Platform/RenderingBackend.h
     Isatronia/Rendering/D3D12Backend.h

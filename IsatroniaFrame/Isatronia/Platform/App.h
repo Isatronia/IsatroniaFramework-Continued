@@ -6,101 +6,79 @@
 //--------------------------------------------------------------------------------------
 #pragma once
 
-#include <iostream>
-#include <cassert>
-#include <wrl.h>
-#include <queue>
-#include <functional>
-
 #include "FramePacer.h"
 #include "../Framework/Timer.h"
-#include "../Resource/Image.h"
-#include "../Exceptions/Exception.h"
-#include "../Rendering/IRenderingContext.h"
+#include "../Rendering/RenderingContext.h"
 
-// defines: Change these settings to control your App.
-#define CLIENT_WIDTH		1920
-#define CLIENT_HEIGHT		1080
-#define CLIENT_BPP			32
-#define CLIENT_FRAMERATE	60
-#define WINDOW_CAPTION		L"Isatronia Application"
+#include <Windows.h>
 
-// Here is Class definiation
-namespace Isatronia::Windows {
+#include <functional>
+#include <memory>
+#include <string>
+
+#define CLIENT_WIDTH        1920
+#define CLIENT_HEIGHT       1080
+#define CLIENT_BPP          32
+#define CLIENT_FRAMERATE    60
+#define WINDOW_CAPTION      L"Isatronia Application"
+
+namespace Isatronia::Windows
+{
 	using KeyDownEventRecall = std::function<void(WPARAM, LPARAM)>;
 
 	class App
 	{
+	public:
+		App(const App&) = delete;
+		App& operator=(const App&) = delete;
+
+		[[nodiscard]] static App* getApp() { return _mApp; }
+		[[nodiscard]] HINSTANCE getAppInst() const { return _mhAppInst; }
+		[[nodiscard]] HWND getMainWnd() const { return _mhMainWnd; }
+		[[nodiscard]] float getAspectRatio() const;
+		void setSmokeTest(bool _ENABLED) { mSmokeTest = _ENABLED; }
+		void setFrameRate(unsigned __int32 _FPS);
+		[[nodiscard]] unsigned __int32 getFrameRate() const;
+		[[nodiscard]] const FramePacer& getFramePacer() const;
+
+		/// Borrow the same context across stops and reinitialization. App owns its lifetime.
+		[[nodiscard]] Rendering::IRenderingContext& renderingContext() { return _mContext; }
+		[[nodiscard]] const Rendering::IRenderingContext& renderingContext() const { return _mContext; }
+		void stopRendering() noexcept;
+		virtual void initialize();
+		__int32 run();
+		virtual LRESULT msgProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam);
+
 	protected:
-
-		static App* mApp;
-
-		HINSTANCE	mhAppInst;
-		HWND		mhMainWnd;
-
-		bool		mAppPaused;
-		bool		mMinimized;
-		bool		mMaximized;
-		bool		mResizeing;
-
-		Framework::Timer mTimer;
-
-		RECT	mClientRect;
-
-		std::wstring mMainWndCaption;
-		__int32 mClientWidth;
-		__int32 mClientHeight;
-		__int32 mClientBPP;
-		FramePacer mFramePacer;
-		bool mSmokeTest;
-		bool mDestroying;
-
-		//------------------------------------------------------------------------------
-		// Abstract rendering context (set by subclass in initialize)
-		//------------------------------------------------------------------------------
-		Isatronia::Rendering::IRenderingContext* mRenderingContext;
-
-
-		// constructor and destructor
-	protected:
-		App(HINSTANCE hInstance);
-		App(const App& res) = delete;
-		App& operator=(const App& res) = delete;
+		App(HINSTANCE _INSTANCE, std::unique_ptr<Rendering::IRenderBackend> _BACKEND);
 		virtual ~App();
 
-	public:
-		// get pointer 2 this App class
-		static App* getApp();
-		// get this app's instance
-		HINSTANCE			getAppInst();
-		HWND				getMainWnd();
-		float				getAspectRatio();
-		void				setSmokeTest(bool enabled);
-		void				setFrameRate(unsigned __int32 framerate);
-		unsigned __int32	getFrameRate() const;
-		const FramePacer&	getFramePacer() const;
+		void shutdown() noexcept;
+		void setPaused(bool paused);
+		virtual void update(const Framework::Timer& _TIMER);
+		virtual void draw(const Framework::Timer& _TIMER) = 0;
 
-		__int32 run();
+		virtual void onMouseDown(WPARAM, __int32, __int32) {}
+		virtual void onMouseUp(WPARAM, __int32, __int32) {}
+		virtual void onMouseMove(WPARAM, __int32, __int32) {}
 
-		virtual void	initialize();
-		virtual LRESULT msgProc(HWND hwnd, UINT mMessage, WPARAM wParam, LPARAM lParam);
+	private:
+		void initMainWindow();
 
 	protected:
+		std::wstring mMainWndCaption = WINDOW_CAPTION;
+		__int32 mClientWidth = CLIENT_WIDTH;
+		__int32 mClientHeight = CLIENT_HEIGHT;
+		bool mSmokeTest = false;
 
-		void setPaused(bool paused);
-
-		virtual bool initMainWindow();
-		bool createCommandObjects();
-		void flushCommandQueue();
-
-		// Three func about window
-		virtual void onResize();
-		virtual void update(const Framework::Timer& Timer);
-		virtual void draw(const Framework::Timer& Timer) = 0;
-
-		// to be override for handling mouse input.
-		virtual void onMouseDown(WPARAM btnState, __int32 x, __int32 y) { return; };
-		virtual void onMouseUp(WPARAM btnState, __int32 x, __int32 y) { return; };
-		virtual void onMouseMove(WPARAM btnState, __int32 x, __int32 y) { return; };
+	private:
+		static App* _mApp;
+		HINSTANCE _mhAppInst;
+		HWND _mhMainWnd = nullptr;
+		bool _mAppPaused = false;
+		bool _mDestroying = false;
+		Framework::Timer _mTimer;
+		FramePacer _mFramePacer{ CLIENT_FRAMERATE };
+		Rendering::RenderingContext _mContext;
 	};
 }

@@ -120,6 +120,7 @@ isatronia_register_gtest_target(
 _isatronia_add_gtest_executable(IsatroniaPlatformIntegrationTests IsatroniaTestDeviceSupport
     SOURCES
         Platform/Integration/AppFrameRateTests.cpp
+        Platform/Integration/AppLifecycleTests.cpp
         Platform/Integration/BackendCapabilitiesTests.cpp
         Platform/Integration/D3D12LifecycleTests.cpp
         Platform/Integration/BackendFrameTimingTests.cpp

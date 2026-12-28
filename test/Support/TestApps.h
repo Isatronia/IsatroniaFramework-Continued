@@ -15,8 +15,8 @@
 #include <utility>
 
 #include "Isatronia/Platform/App.h"
-#include "Isatronia/Platform/D3D12App.h"
-#include "Isatronia/Platform/DDApp.h"
+#include "Isatronia/Rendering/D3D12Backend.h"
+#include "Isatronia/Rendering/DDBackend.h"
 #include "Isatronia/Rendering/RenderTypes.h"
 
 namespace Isatronia::TestSupport
@@ -29,110 +29,90 @@ namespace Isatronia::TestSupport
 		unsigned __int8 a = 0;
 	};
 
-	class TestApp : public Isatronia::Windows::App
+	class TestApp : public Windows::App
 	{
 	public:
-		explicit TestApp(HINSTANCE hInstance)
-			: Isatronia::Windows::App(hInstance)
+		explicit TestApp(HINSTANCE _INSTANCE, std::unique_ptr<Rendering::IRenderBackend> _BACKEND =
+			std::make_unique<Rendering::DDBackend>())
+			: App(_INSTANCE, std::move(_BACKEND))
 		{
-			return;
 		}
 
-	protected:
-		void draw(const Isatronia::Framework::Timer&) override
+		// Keep the original frame assertions concise while exercising the actual borrowed context.
+		Rendering::BackendType backendType() const { return renderingContext().backendType(); }
+		bool supports(Rendering::BackendCapability _CAP) const { return renderingContext().supports(_CAP); }
+		void beginFrame() { renderingContext().beginFrame(); }
+		void submit(Rendering::RenderCommand2D&& _CMD) { renderingContext().submit(std::move(_CMD)); }
+		void drawDebugText(__int32 _X, __int32 _Y, const std::wstring& _TEXT)
 		{
-			return;
+			renderingContext().drawDebugText(_X, _Y, _TEXT);
 		}
-	};
-
-	class TestD3D12App : public Isatronia::Windows::D3D12App
-	{
-	public:
-		TestD3D12App(HINSTANCE hInstance, __int32 width = 160, __int32 height = 120)
-			: Isatronia::Windows::D3D12App(hInstance)
+		void present() { renderingContext().present(); }
+		void endFrame() { renderingContext().endFrame(); }
+		Rendering::FrameTimingRecord lastFrameTiming() const { return renderingContext().lastFrameTiming(); }
+		[[nodiscard]] Rendering::ReadbackRequestResult requestNextFrameReadback()
 		{
-			mClientWidth = width;
-			mClientHeight = height;
-			return;
+			return renderingContext().requestNextFrameReadback();
+		}
+		[[nodiscard]] bool takeLastReadback(Rendering::ReadbackImage& _OUT)
+		{
+			return renderingContext().takeLastReadback(_OUT);
 		}
 
-		void triggerResize(__int32 _W, __int32 _H, WPARAM sizeType = SIZE_RESTORED)
+		void triggerResize(__int32 _W, __int32 _H, WPARAM _TYPE = SIZE_RESTORED)
 		{
-			const LPARAM lParam = MAKELPARAM(static_cast<WORD>(_W), static_cast<WORD>(_H));
-			SendMessageW(getMainWnd(), WM_SIZE, sizeType, lParam);
-			return;
+			SendMessageW(getMainWnd(), WM_SIZE, _TYPE, MAKELPARAM(static_cast<WORD>(_W), static_cast<WORD>(_H)));
 		}
 
 		void triggerMove(__int32 _X, __int32 _Y)
 		{
-			const LPARAM lParam = MAKELPARAM(static_cast<WORD>(_X), static_cast<WORD>(_Y));
-			SendMessageW(getMainWnd(), WM_MOVE, 0, lParam);
-			return;
-		}
-
-		void destroyWindowForTest()
-		{
-			if (nullptr != mhMainWnd && IsWindow(mhMainWnd))
-			{
-				mDestroying = true;
-				DestroyWindow(mhMainWnd);
-				mhMainWnd = nullptr;
-				mDestroying = false;
-			}
-			else
-			{
-				mhMainWnd = nullptr;
-			}
-			return;
+			SendMessageW(getMainWnd(), WM_MOVE, 0, MAKELPARAM(static_cast<WORD>(_X), static_cast<WORD>(_Y)));
 		}
 
 		void reinitializeForTest()
 		{
-			destroyWindowForTest();
+			shutdown();
 			initialize();
-			return;
 		}
 
 	protected:
-		void draw(const Isatronia::Framework::Timer&) override
-		{
-			return;
-		}
+		void draw(const Framework::Timer&) override {}
 	};
 
-	class TestDDApp : public Isatronia::Windows::DDApp
+	class TestD3D12App : public TestApp
 	{
+	private:
+		// Capture a diagnostic reference before transferring ownership to App.
+		struct Device
+		{
+			std::unique_ptr<Rendering::D3D12Backend> backend = std::make_unique<Rendering::D3D12Backend>();
+			Rendering::D3D12Backend& diagnostics = *backend;
+		};
+
+		TestD3D12App(HINSTANCE _INSTANCE, __int32 _WIDTH, __int32 _HEIGHT, Device _DEVICE)
+			: TestApp(_INSTANCE, std::move(_DEVICE.backend)), _mDevice(_DEVICE.diagnostics)
+		{
+			mClientWidth = _WIDTH;
+			mClientHeight = _HEIGHT;
+		}
+
 	public:
-		explicit TestDDApp(HINSTANCE hInstance)
-			: Isatronia::Windows::DDApp(hInstance)
-		{
-			return;
-		}
-
-		TestDDApp(HINSTANCE _INSTANCE, std::unique_ptr<Rendering::IRenderBackend> _BACKEND)
-			: Isatronia::Windows::DDApp(_INSTANCE, std::move(_BACKEND))
+		TestD3D12App(HINSTANCE _INSTANCE, __int32 _WIDTH = 160, __int32 _HEIGHT = 120)
+			: TestD3D12App(_INSTANCE, _WIDTH, _HEIGHT, Device{})
 		{
 		}
 
-		void reinitializeForTest()
-		{
-			stopRendering();
-			if (nullptr != mhMainWnd && IsWindow(mhMainWnd))
-			{
-				mDestroying = true;
-				DestroyWindow(mhMainWnd);
-				mhMainWnd = nullptr;
-				mDestroying = false;
-			}
-			initialize();
-		}
+		const Rendering::D3D12AdapterInfo& adapterInfo() const { return _mDevice.adapterInfo(); }
+		bool isInitialized() const { return _mDevice.isAvailable(); }
+		bool isDebugLayerEnabled() const { return _mDevice.isDebugLayerEnabled(); }
+		bool hasInfoQueue() const { return _mDevice.hasInfoQueue(); }
+		std::optional<unsigned __int64> debugLayerErrorCount() const { return _mDevice.debugLayerErrorCount(); }
 
-	protected:
-		void draw(const Isatronia::Framework::Timer&) override
-		{
-			return;
-		}
+	private:
+		const Rendering::D3D12Backend& _mDevice;
 	};
+
+	using TestDDApp = TestApp;
 
 	inline PixelRgba ReadPixel(
 		const Isatronia::Rendering::ReadbackImage& _IMG,

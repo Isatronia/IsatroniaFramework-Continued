@@ -6,344 +6,276 @@
 //--------------------------------------------------------------------------------------
 #include "App.h"
 
+#include <chrono>
+#include <stdexcept>
 #include <thread>
-
-
+#include <utility>
 
 namespace Isatronia::Windows
 {
-	LRESULT CALLBACK
-		AppMainWndProc(HWND hwnd, UINT mMessage, WPARAM wParam, LPARAM lParam)
+	LRESULT CALLBACK AppMainWndProc(HWND _WINDOW, UINT _MSG, WPARAM _WPARAM, LPARAM _LPARAM)
 	{
-		// Forward hwnd on because we can get messages (e.g., WM_CREATE)
-		// before CreateWindow returns, and thus before mhMainWnd is valid.
-		return App::getApp()->msgProc(hwnd, mMessage, wParam, lParam);
+		App* const app = App::getApp();
+		return nullptr != app ? app->msgProc(_WINDOW, _MSG, _WPARAM, _LPARAM)
+			: DefWindowProc(_WINDOW, _MSG, _WPARAM, _LPARAM);
 	}
 
-	App* App::mApp = nullptr;
+	App* App::_mApp = nullptr;
 
-	App::App(HINSTANCE hInstance)
-		: mFramePacer(CLIENT_FRAMERATE)
+	App::App(HINSTANCE _INSTANCE, std::unique_ptr<Rendering::IRenderBackend> _BACKEND)
+		: _mhAppInst(_INSTANCE), _mContext(std::move(_BACKEND))
 	{
-		mhAppInst = hInstance;
-		mhMainWnd = NULL;
-
-		// member Init
-		mAppPaused = false;
-		mMinimized = false;
-		mMaximized = false;
-		mResizeing = false;
-
-		mMainWndCaption = WINDOW_CAPTION;
-		mClientWidth = CLIENT_WIDTH;
-		mClientHeight = CLIENT_HEIGHT;
-		mClientBPP = CLIENT_BPP;
-		mSmokeTest = false;
-		mDestroying = false;
-		mRenderingContext = nullptr;
-		assert(nullptr == mApp);
-		mApp = this;
-		return;
+		if (nullptr != _mApp)
+		{
+			throw std::logic_error("Only one application can own the message loop.");
+		}
+		_mApp = this;
 	}
 
 	App::~App()
 	{
-		mDestroying = true;
-		if (nullptr != mhMainWnd && IsWindow(mhMainWnd))
-		{
-			DestroyWindow(mhMainWnd);
-			mhMainWnd = nullptr;
-		}
-		if (this == mApp)
-		{
-			mApp = nullptr;
-		}
+		shutdown();
+		_mApp = nullptr;
 	}
 
-	LRESULT App::msgProc(HWND hwnd, UINT mMessage, WPARAM wParam, LPARAM lParam)
+	void App::stopRendering() noexcept
 	{
-		// TODO: 在此处添加实现代码.
-		switch ( mMessage )
-		{
-		case WM_ACTIVATE:
-			setPaused(WA_INACTIVE == LOWORD(wParam));
-			return 0;
-		case WM_COMMAND:
-		{
-		}
-		break;
-		case WM_KEYDOWN:
-			switch ( wParam )
-			{
-			case VK_ESCAPE:
-				PostQuitMessage(0);
-				break;
-			case VK_F2:
-				setPaused(!mAppPaused);
-				break;
-			default:
-				break;
-			}
-			break;
-		case WM_PAINT:
-		{
-			PAINTSTRUCT ps;
-			HDC hdc = BeginPaint(hwnd, &ps);
-			// TODO: 在此处添加使用 hdc 的任何绘图代码...
-			EndPaint(hwnd, &ps);
-		}
-		break;
-		case WM_MOVE:
-		{
-			onResize();
-		}
-		break;
-		case WM_DESTROY:
-			if (!mDestroying)
-			{
-				PostQuitMessage(0);
-			}
-			break;
-		default:
-			return DefWindowProc(hwnd, mMessage, wParam, lParam);
-		}
-		return 0;
+		_mContext.stop();
 	}
 
-	App* App::getApp()
+	void App::shutdown() noexcept
 	{
-		// TODO: 在此处添加实现代码.
-		return mApp;
-	}
-
-	HINSTANCE App::getAppInst()
-	{
-		// TODO: 在此处添加实现代码.
-		return mhAppInst;
-	}
-
-	HWND App::getMainWnd()
-	{
-		// TODO: 在此处添加实现代码.
-		return mhMainWnd;
-	}
-
-	float App::getAspectRatio()
-	{
-		// TODO: 在此处添加实现代码.
-		return (float) mClientWidth / mClientHeight;
-	}
-
-	void App::setSmokeTest(bool enabled)
-	{
-		mSmokeTest = enabled;
-	}
-
-	__int32 App::run()
-	{
-		MSG mMessage = { 0 };
-		bool frameRendered = false;
-
-		const Framework::TimePoint loopStart = Framework::Clock::now();
-		mTimer.reset(loopStart);
-		mFramePacer.reset(loopStart);
-		if (mAppPaused)
+		_mDestroying = true;
+		stopRendering();
+		if (nullptr != _mhMainWnd && IsWindow(_mhMainWnd))
 		{
-			mTimer.stop(loopStart);
-			mFramePacer.pause(loopStart);
+			DestroyWindow(_mhMainWnd);
 		}
-
-		while (WM_QUIT != mMessage.message)
-		{
-			// If there are Window messages then process them.
-			if (PeekMessage(&mMessage, 0, 0, 0, PM_REMOVE))
-			{
-				TranslateMessage(&mMessage);
-				DispatchMessage(&mMessage);
-			}
-			// Otherwise, do animation/game stuff.
-			else
-			{
-				if (mAppPaused)
-				{
-					Sleep(10);
-				}
-				else
-				{
-					const Framework::TimePoint now = Framework::Clock::now();
-					if (mFramePacer.tryConsumeFrame(now))
-					{
-						mTimer.frameBegin(now);
-						update(mTimer);
-						mTimer.sign(now);
-						frameRendered = true;
-					}
-					else
-					{
-						const Framework::Duration remaining = mFramePacer.timeUntilNextFrame(now);
-						if (std::chrono::milliseconds(2) < remaining)
-						{
-							Sleep(1);
-						}
-						else
-						{
-							std::this_thread::yield();
-						}
-					}
-				}
-
-				if (mSmokeTest && frameRendered)
-				{
-					PostQuitMessage(0);
-					frameRendered = false;
-				}
-			}
-		}
-
-		return 0;
+		_mhMainWnd = nullptr;
+		_mDestroying = false;
 	}
 
 	void App::initialize()
 	{
-		if ( !initMainWindow() )
+		if (nullptr != _mhMainWnd)
 		{
-			MessageBoxA(0, "InitWindow Failed.", "", MB_OK);
-			throw( std::runtime_error("InitWindow Failed.") );
-			return;
+			throw std::logic_error("Application window already initialized.");
 		}
-		onResize();
-
-		return;
-	}
-
-	void App::onResize()
-	{
-		if ( nullptr != mhMainWnd )
+		try
 		{
-			GetWindowRect(mhMainWnd, &mClientRect);
+			initMainWindow();
+			_mContext.initialize(_mhMainWnd, static_cast<unsigned __int32>(mClientWidth),
+				static_cast<unsigned __int32>(mClientHeight));
 		}
-		return;
+		catch (...)
+		{
+			shutdown();
+			throw;
+		}
 	}
 
-	void App::update(const Framework::Timer& Timer)
+	void App::initMainWindow()
 	{
+		if (nullptr == _mhAppInst || 0 >= mClientWidth || 0 >= mClientHeight)
+		{
+			throw std::runtime_error("Invalid main window instance or client dimensions.");
+		}
 
+		WNDCLASSEX wc{};
+		wc.cbSize = sizeof(wc);
+		wc.style = CS_DBLCLKS | CS_OWNDC | CS_HREDRAW | CS_VREDRAW;
+		wc.lpfnWndProc = AppMainWndProc;
+		wc.hInstance = _mhAppInst;
+		wc.hIcon = LoadIcon(nullptr, IDI_APPLICATION);
+		wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
+		wc.hbrBackground = static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH));
+		wc.lpszClassName = L"IsatroniaMainWnd";
+		wc.hIconSm = wc.hIcon;
+		if (!RegisterClassEx(&wc) && ERROR_CLASS_ALREADY_EXISTS != GetLastError())
+		{
+			throw std::runtime_error("RegisterClassEx failed for the main window.");
+		}
+
+		constexpr DWORD style = WS_OVERLAPPEDWINDOW;
+		RECT outer = { 0, 0, mClientWidth, mClientHeight };
+		if (!AdjustWindowRect(&outer, style, FALSE))
+		{
+			throw std::runtime_error("AdjustWindowRect failed for the main window.");
+		}
+		_mhMainWnd = CreateWindowEx(0, wc.lpszClassName, mMainWndCaption.c_str(), style, 0, 0,
+			outer.right - outer.left, outer.bottom - outer.top, nullptr, nullptr, _mhAppInst, nullptr);
+		if (nullptr == _mhMainWnd)
+		{
+			throw std::runtime_error("CreateWindowEx failed for the main window.");
+		}
+
+		ShowWindow(_mhMainWnd, SW_SHOW);
+		UpdateWindow(_mhMainWnd);
+		RECT client{};
+		if (!GetClientRect(_mhMainWnd, &client) || 0 >= client.right || 0 >= client.bottom)
+		{
+			throw std::runtime_error("Cannot obtain the main window client size.");
+		}
+		mClientWidth = client.right;
+		mClientHeight = client.bottom;
 	}
 
-	//void App::draw(const UvcTimer& Timer)
-	//{
-	//	// TODO: 在此处添加实现代码.
-	//}
-
-
-
-	void App::setFrameRate(unsigned __int32 framerate)
+	LRESULT App::msgProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
 	{
-		mFramePacer.setTargetFrameRate(framerate);
+		switch (message)
+		{
+		case WM_ACTIVATE:
+			setPaused(WA_INACTIVE == LOWORD(wParam));
+			return 0;
+		case WM_KEYDOWN:
+			if (VK_ESCAPE == wParam)
+			{
+				PostQuitMessage(0);
+			}
+			else if (VK_F2 == wParam)
+			{
+				setPaused(!_mAppPaused);
+			}
+			return 0;
+		case WM_PAINT:
+		{
+			PAINTSTRUCT ps{};
+			BeginPaint(hwnd, &ps);
+			EndPaint(hwnd, &ps);
+			return 0;
+		}
+		case WM_SIZE:
+			// Window creation and teardown may dispatch messages before the backend is ready.
+			if (!_mDestroying && nullptr != _mContext.nativeWindowHandle())
+			{
+				const unsigned __int32 width = LOWORD(lParam);
+				const unsigned __int32 height = HIWORD(lParam);
+				if (0 != width && 0 != height)
+				{
+					mClientWidth = static_cast<__int32>(width);
+					mClientHeight = static_cast<__int32>(height);
+				}
+				_mContext.resize(width, height);
+			}
+			return 0;
+		case WM_CLOSE:
+			stopRendering();
+			break;
+		case WM_DESTROY:
+			if (!_mDestroying)
+			{
+				stopRendering();
+				_mhMainWnd = nullptr;
+				PostQuitMessage(0);
+			}
+			return 0;
+		}
+		return DefWindowProc(hwnd, message, wParam, lParam);
+	}
+
+	float App::getAspectRatio() const
+	{
+		return static_cast<float>(mClientWidth) / mClientHeight;
+	}
+
+	__int32 App::run()
+	{
+		if (nullptr == _mContext.nativeWindowHandle())
+		{
+			throw std::logic_error("Initialize the application before entering its message loop.");
+		}
+		MSG message{};
+		bool smokeCompleted = false;
+		const Framework::TimePoint loopStart = Framework::Clock::now();
+		_mTimer.reset(loopStart);
+		_mFramePacer.reset(loopStart);
+		if (_mAppPaused)
+		{
+			_mTimer.stop(loopStart);
+			_mFramePacer.pause(loopStart);
+		}
+
+		while (WM_QUIT != message.message)
+		{
+			if (PeekMessage(&message, nullptr, 0, 0, PM_REMOVE))
+			{
+				TranslateMessage(&message);
+				DispatchMessage(&message);
+				continue;
+			}
+			if (_mAppPaused)
+			{
+				Sleep(10);
+				continue;
+			}
+			const Framework::TimePoint now = Framework::Clock::now();
+			if (_mFramePacer.tryConsumeFrame(now))
+			{
+				_mTimer.frameBegin(now);
+				update(_mTimer);
+				_mTimer.sign(now);
+				if (mSmokeTest)
+				{
+					smokeCompleted = true;
+					PostQuitMessage(0);
+				}
+			}
+			else if (std::chrono::milliseconds(2) < _mFramePacer.timeUntilNextFrame(now))
+			{
+				Sleep(1);
+			}
+			else
+			{
+				std::this_thread::yield();
+			}
+		}
+		if (mSmokeTest && !smokeCompleted)
+		{
+			throw std::runtime_error("Smoke test ended before the first frame.");
+		}
+		return 0;
+	}
+
+	void App::update(const Framework::Timer& _TIMER)
+	{
+		_mContext.beginFrame();
+		draw(_TIMER);
+		_mContext.present();
+		_mContext.endFrame();
+	}
+
+	void App::setFrameRate(unsigned __int32 _FPS)
+	{
+		_mFramePacer.setTargetFrameRate(_FPS);
 	}
 
 	unsigned __int32 App::getFrameRate() const
 	{
-		return mFramePacer.targetFrameRate();
+		return _mFramePacer.targetFrameRate();
 	}
 
 	const FramePacer& App::getFramePacer() const
 	{
-		return mFramePacer;
+		return _mFramePacer;
 	}
 
 	void App::setPaused(bool paused)
 	{
-		if (mAppPaused == paused)
+		if (_mAppPaused == paused)
 		{
 			return;
 		}
 		const Framework::TimePoint now = Framework::Clock::now();
-		mAppPaused = paused;
-		if (mAppPaused)
+		_mAppPaused = paused;
+		if (_mAppPaused)
 		{
-			mTimer.stop(now);
-			mFramePacer.pause(now);
+			_mTimer.stop(now);
+			_mFramePacer.pause(now);
 		}
 		else
 		{
-			mTimer.start(now);
-			mFramePacer.resume(now);
+			_mTimer.start(now);
+			_mFramePacer.resume(now);
 		}
 	}
-
-	bool App::initMainWindow()
-	{
-		// TODO: 在此处添加实现代码.
-		WNDCLASSEX wc;
-		if ( nullptr == mhAppInst )
-		{
-			MessageBoxW(0, L"Null instance.", 0, MB_OK);
-			return false;
-		}
-
-		memset(&wc, 0, sizeof(wc));
-
-		wc.cbSize = sizeof(WNDCLASSEX);
-		wc.style = CS_DBLCLKS | CS_OWNDC |
-			CS_HREDRAW | CS_VREDRAW;
-		wc.lpfnWndProc = AppMainWndProc;
-		wc.cbClsExtra = 0;
-		wc.cbWndExtra = 0;
-		wc.hInstance = mhAppInst;
-		wc.hIcon = LoadIcon(NULL, IDI_APPLICATION);
-		wc.hCursor = LoadCursor(NULL, IDC_ARROW);
-		wc.hbrBackground = NULL;
-		wc.lpszMenuName = NULL;
-		wc.lpszClassName = L"MainWnd";
-		wc.hIconSm = LoadIcon(NULL, IDI_APPLICATION);
-
-		if ( !RegisterClassEx(&wc) )
-		{
-			MessageBoxW(0, L"RegisterClass Failed.", 0, MB_OK);
-			return false;
-		}
-
-		RECT r = { 0,0,mClientWidth, mClientHeight };
-		AdjustWindowRect(&r, WS_OVERLAPPEDWINDOW, false);
-		__int32 width = r.right - r.left;
-		__int32 height = r.bottom - r.top;
-
-		if ( !( mhMainWnd = CreateWindowEx(
-
-			NULL,														// extrened style
-			L"MainWnd",													// class
-			mMainWndCaption.c_str(),									//title
-			WS_OVERLAPPEDWINDOW,										// windows style //| WS_VISIBLE
-			0,															// initial x, y
-			0,
-			mClientWidth,												// initial width, height
-			mClientHeight,
-			NULL,														// handle to parent
-			NULL,														// handle to menu
-			mhAppInst,													// instance of this application
-			NULL
-		) ) )
-		{
-			MessageBoxW(0, L"CreateWindow Failed.", 0, MB_OK);
-			return false;
-		}
-
-		ShowWindow(mhMainWnd, SW_SHOW);
-		UpdateWindow(mhMainWnd);
-
-		return true;
-	}
-
-	bool App::createCommandObjects()
-	{
-		// TODO: 在此处添加实现代码.
-		return true;
-	}
-
-	void App::flushCommandQueue()
-	{
-		// TODO: 在此处添加实现代码.
-	}
-
 }

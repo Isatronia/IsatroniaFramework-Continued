@@ -45,7 +45,7 @@ TEST(BackendFrameTiming, D3D12PhasesAndReadback)
 	TestD3D12App app(GetModuleHandleW(nullptr), 160, 120);
 	ScopeExit stopCleanup([&app]() { app.stopRendering(); });
 
-	Isatronia::Rendering::IRenderingContext& context = app;
+	Isatronia::Rendering::IRenderingContext& context = app.renderingContext();
 	EXPECT_EQ(ReadbackRequestResult::Unavailable, context.requestNextFrameReadback());
 	const FrameTimingRecord initRec = app.lastFrameTiming();
 	EXPECT_EQ(0ULL, initRec.frameIndex);
@@ -259,7 +259,7 @@ TEST(BackendFrameTiming, DDrawPhasesAndDiscard)
 	ObservedDDBackend& device = *backend;
 	TestDDApp app(GetModuleHandleW(nullptr), std::move(backend));
 
-	Isatronia::Rendering::IRenderingContext& context = app;
+	Isatronia::Rendering::IRenderingContext& context = app.renderingContext();
 	EXPECT_EQ(ReadbackRequestResult::Unavailable, context.requestNextFrameReadback());
 	const FrameTimingRecord initRec = app.lastFrameTiming();
 	EXPECT_EQ(0ULL, initRec.frameIndex);
@@ -408,9 +408,19 @@ TEST(BackendFrameTiming, DDrawLockUnlockAndPresentFailures)
 	auto backend = std::make_unique<ObservedDDBackend>();
 	ObservedDDBackend& device = *backend;
 	TestDDApp app(GetModuleHandleW(nullptr), std::move(backend));
-	Isatronia::Rendering::IRenderingContext& context = app;
+	Isatronia::Rendering::IRenderingContext& context = app.renderingContext();
 	device.mRejectWindow = true;
-	EXPECT_THROW(app.initialize(), std::runtime_error);
+	try
+	{
+		app.initialize();
+		FAIL() << "Missing DirectDraw initialization failure";
+	}
+	catch (const std::runtime_error& error)
+	{
+		EXPECT_NE(std::string::npos, std::string(error.what()).find("DirectDraw"));
+	}
+	EXPECT_EQ(Isatronia::Rendering::BackendType::DDraw, context.backendType());
+	EXPECT_THROW(app.run(), std::logic_error);
 	EXPECT_EQ(nullptr, app.getMainWnd());
 	EXPECT_EQ(ReadbackRequestResult::Unavailable, context.requestNextFrameReadback());
 	device.mRejectWindow = false;
