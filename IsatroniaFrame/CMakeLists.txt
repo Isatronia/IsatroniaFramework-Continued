@@ -65,6 +65,7 @@ add_library(IsatroniaFrame STATIC
     Isatronia/Rendering/D3D12Device.h
     Isatronia/Rendering/D3D12Frame.h
     Isatronia/Rendering/D3D12Renderer.h
+    Isatronia/Rendering/IRenderBackend.h
     Isatronia/Rendering/IRenderingContext.h
     Isatronia/Rendering/RenderTypes.h
     Isatronia/Resource/Animation.h
