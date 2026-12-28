@@ -18,6 +18,7 @@ namespace Isatronia::Rendering
 	class D3D12Backend : public IRenderBackend
 	{
 	public:
+		D3D12Backend() = default;
 		~D3D12Backend() override;
 		void initialize(void* window, unsigned __int32 width, unsigned __int32 height) override;
 		void resize(unsigned __int32 _WIDTH, unsigned __int32 _HEIGHT) override;
@@ -25,7 +26,11 @@ namespace Isatronia::Rendering
 
 		[[nodiscard]] BackendType backendType() const noexcept override { return BackendType::D3D12; }
 		[[nodiscard]] bool supports(BackendCapability _CAP) const noexcept override;
-		[[nodiscard]] bool isAvailable() const noexcept override { return _mAvailable.load(); }
+		[[nodiscard]] bool isAvailable() const noexcept override
+		{
+			return _mAvailable.load() && !_mFrameRing.requiresGpuIdle();
+		}
+
 		[[nodiscard]] bool supportsReadback() const noexcept override { return true; }
 
 		void beginFrame() override;
@@ -38,6 +43,8 @@ namespace Isatronia::Rendering
 		[[nodiscard]] std::optional<unsigned __int64> debugLayerErrorCount() const { return _mDevice.debugLayerErrorCount(); }
 
 	protected:
+		explicit D3D12Backend(D3D12FrameRing::Signal _SIGNAL) : _mFrameRing(_SIGNAL) {}
+
 		virtual HRESULT presentVSync();
 		virtual bool consumeReadback(ReadbackImage& _OUT);
 		[[nodiscard]] bool hasPendingReadback() const { return _mRenderer.hasPendingReadback(); }

@@ -474,6 +474,22 @@ TEST(D3D12Rendering, ConcurrentTakeLastReadback)
 
 namespace
 {
+	class SignalFailureBackend final : public Rendering::D3D12Backend
+	{
+	public:
+		SignalFailureBackend() : D3D12Backend(signal) {}
+
+		void failNextSignal() { _mFailNext = true; }
+
+	private:
+		static HRESULT signal(ID3D12CommandQueue* _QUEUE, ID3D12Fence* _FENCE, UINT64 _VALUE) noexcept
+		{
+			return std::exchange(_mFailNext, false) ? E_FAIL : _QUEUE->Signal(_FENCE, _VALUE);
+		}
+
+		inline static thread_local bool _mFailNext = false;
+	};
+
 	class ControlledD3D12Backend final : public Rendering::D3D12Backend
 	{
 	public:
@@ -501,6 +517,50 @@ namespace
 		unsigned __int32 mRecorded = 0;
 		unsigned __int32 mConsumes = 0;
 	};
+}
+
+TEST(D3D12Rendering, SignalFailureBlocksReadbackUntilResize)
+{
+	using Rendering::ReadbackRequestResult;
+	const HWND window = CreateWindowExW(0, L"STATIC", L"", WS_POPUP, 0, 0, 160, 120,
+		nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+	ASSERT_NE(nullptr, window);
+	ScopeExit cleanup([window]() { DestroyWindow(window); });
+	auto backend = std::make_unique<SignalFailureBackend>();
+	SignalFailureBackend& device = *backend;
+	Rendering::RenderingContext context(std::move(backend));
+	context.initialize(window, 160, 120);
+	Rendering::ReadbackImage image;
+	auto frame = [&]()
+	{
+		context.beginFrame();
+		context.present();
+		context.endFrame();
+		return context.lastFrameTiming();
+	};
+
+	ASSERT_EQ(ReadbackRequestResult::Accepted, context.requestNextFrameReadback());
+	device.failNextSignal();
+	ASSERT_TRUE(TimingRecordFailed(frame()));
+	EXPECT_FALSE(device.isAvailable());
+	EXPECT_FALSE(context.takeLastReadback(image));
+	for (unsigned __int32 i = 0; i < 2; ++i)
+	{
+		EXPECT_EQ(ReadbackRequestResult::Unavailable, context.requestNextFrameReadback());
+		EXPECT_TRUE(TimingRecordFailed(frame()));
+		EXPECT_FALSE(context.takeLastReadback(image));
+	}
+
+	context.resize(192, 128);
+	ASSERT_TRUE(device.isAvailable());
+	ASSERT_TRUE(TimingRecordSucceeded(frame()));
+	EXPECT_FALSE(context.takeLastReadback(image));
+	ASSERT_EQ(ReadbackRequestResult::Accepted, context.requestNextFrameReadback());
+	ASSERT_TRUE(TimingRecordSucceeded(frame()));
+	ASSERT_TRUE(context.takeLastReadback(image));
+	EXPECT_EQ(5ULL, image.frameIndex);
+	EXPECT_EQ(192U, image.width);
+	EXPECT_EQ(128U, image.height);
 }
 
 TEST(D3D12Rendering, ReadbackFailureIsolationAndRecovery)

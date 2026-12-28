@@ -44,15 +44,14 @@ namespace Isatronia::Rendering
 
 	void D3D12Backend::resize(unsigned __int32 _WIDTH, unsigned __int32 _HEIGHT)
 	{
-		if (!isAvailable() || 0 == _WIDTH || 0 == _HEIGHT
+		// A blocked frame ring can recover through the existing resize synchronization.
+		if (!_mAvailable.load() || 0 == _WIDTH || 0 == _HEIGHT
 			|| (_WIDTH == _mDevice.width() && _HEIGHT == _mDevice.height()))
 		{
 			return;
 		}
-		if (!_mFrameRing.waitForGpuIdle(_mDevice.commandQueue()) || !_mDevice.resize(_WIDTH, _HEIGHT))
-		{
-			_mAvailable.store(false);
-		}
+		_mAvailable.store(false);
+		_mAvailable.store(_mFrameRing.waitForGpuIdle(_mDevice.commandQueue()) && _mDevice.resize(_WIDTH, _HEIGHT));
 	}
 
 	void D3D12Backend::stop() noexcept

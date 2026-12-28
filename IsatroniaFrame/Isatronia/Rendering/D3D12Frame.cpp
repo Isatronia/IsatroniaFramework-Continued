@@ -11,13 +11,14 @@
 
 namespace Isatronia::Rendering
 {
-	D3D12FrameRing::D3D12FrameRing()
+	D3D12FrameRing::D3D12FrameRing(Signal _SIGNAL)
 		: _mFenceEvent(nullptr),
 		  _mNextFenceValue(0),
 		  _mActiveFrameIndex(std::nullopt),
 		  _mCommandListOpen(false),
 		  _mInitialized(false),
-		  _mRequiresGpuIdle(false)
+		  _mRequiresGpuIdle(false),
+		  _mSignal(_SIGNAL)
 	{
 	}
 
@@ -85,7 +86,7 @@ namespace Isatronia::Rendering
 
 	bool D3D12FrameRing::beginFrame(unsigned __int32 frameIndex)
 	{
-		if (!_mInitialized || _mRequiresGpuIdle || _mFrames.size() <= static_cast<size_t>(frameIndex))
+		if (!_mInitialized || requiresGpuIdle() || _mFrames.size() <= static_cast<size_t>(frameIndex))
 		{
 			return false;
 		}
@@ -139,7 +140,8 @@ namespace Isatronia::Rendering
 		queue->ExecuteCommandLists(1, lists);
 
 		const unsigned __int64 fenceVal = ++_mNextFenceValue;
-		if (FAILED(queue->Signal(_mFence.Get(), static_cast<UINT64>(fenceVal))))
+		const HRESULT hr = _mSignal ? _mSignal(queue, _mFence.Get(), fenceVal) : queue->Signal(_mFence.Get(), fenceVal);
+		if (FAILED(hr))
 		{
 			// Do not record the unsignaled value on the frame; require an explicit GPU idle wait before reuse.
 			_mRequiresGpuIdle = true;
