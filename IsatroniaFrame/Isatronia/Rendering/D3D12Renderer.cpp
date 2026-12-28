@@ -1140,18 +1140,20 @@ namespace Isatronia::Rendering
 
 		const unsigned __int8* const pSrcBase = static_cast<const unsigned __int8*>(pMapped);
 		unsigned __int8* const pDstBase = outImage.rgbaPixels.data();
+		const unsigned __int32 width = _mPendingReadbackWidth;
 		for (unsigned __int32 y = 0; y < _mPendingReadbackHeight; ++y)
 		{
 			const unsigned __int8* const pSrcRow = pSrcBase + static_cast<size_t>(y) * static_cast<size_t>(_mPendingReadbackRowPitch);
-			unsigned __int8* const pDstRow = pDstBase + static_cast<size_t>(y) * static_cast<size_t>(_mPendingReadbackWidth) * 4u;
-			for (unsigned __int32 x = 0; x < _mPendingReadbackWidth; ++x)
+			unsigned __int8* const pDstRow = pDstBase + static_cast<size_t>(y) * width * 4u;
+			for (unsigned __int32 x = 0; x < width; ++x)
 			{
 				const size_t offset = static_cast<size_t>(x) * 4u;
-				// Convert DXGI_FORMAT_B8G8R8A8_UNORM backbuffer bytes into R8G8B8A8.
-				pDstRow[offset + 0] = pSrcRow[offset + 2];
-				pDstRow[offset + 1] = pSrcRow[offset + 1];
-				pDstRow[offset + 2] = pSrcRow[offset + 0];
-				pDstRow[offset + 3] = pSrcRow[offset + 3];
+				// Swap red and blue in one packed pixel without assuming aligned or typed storage.
+				unsigned __int32 bgra;
+				std::memcpy(&bgra, pSrcRow + offset, sizeof(bgra));
+				const unsigned __int32 rgba = (bgra & 0xff00ff00u)
+					| ((bgra & 0x00ff0000u) >> 16) | ((bgra & 0x000000ffu) << 16);
+				std::memcpy(pDstRow + offset, &rgba, sizeof(rgba));
 			}
 		}
 
