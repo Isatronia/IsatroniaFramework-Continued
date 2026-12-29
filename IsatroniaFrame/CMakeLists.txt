@@ -66,6 +66,7 @@ add_library(IsatroniaFrame STATIC
     Isatronia/Rendering/D3D12Frame.h
     Isatronia/Rendering/D3D12Renderer.h
     Isatronia/Rendering/DDBackend.h
+    Isatronia/Rendering/Effects/Crossfade/CrossfadePixel.h
     Isatronia/Rendering/IRenderBackend.h
     Isatronia/Rendering/IRenderingContext.h
     Isatronia/Rendering/RenderingContext.h

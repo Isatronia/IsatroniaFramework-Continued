@@ -83,6 +83,7 @@ isatronia_register_gtest_target(
 # Rendering / Unit
 _isatronia_add_gtest_executable(IsatroniaRenderingUnitTests IsatroniaTestLogicSupport
     SOURCES
+        Rendering/Unit/CrossfadePixelTests.cpp
         Rendering/Unit/RenderBackendTests.cpp
         Rendering/Unit/RenderingContextTests.cpp
 )
