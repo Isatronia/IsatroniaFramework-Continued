@@ -144,6 +144,7 @@ isatronia_register_gtest_target(
 # Rendering / Integration
 _isatronia_add_gtest_executable(IsatroniaRenderingIntegrationTests IsatroniaTestDeviceSupport
     SOURCES
+        Rendering/Integration/BackendLifetimeTests.cpp
         Rendering/Integration/BackendSamplingTests.cpp
         Rendering/Integration/D3D12RenderingTests.cpp
         Rendering/Integration/DDrawBlendTests.cpp
