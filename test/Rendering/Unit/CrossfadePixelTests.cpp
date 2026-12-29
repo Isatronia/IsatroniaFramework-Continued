@@ -68,6 +68,17 @@ namespace
 		}
 	}
 
+	TEST(CrossfadeReference, RoundsExactHalvesUpOverTranslucentBlack)
+	{
+		const Rgba8 transparent{};
+		const Rgba8 color{ 21, 20, 22, 51 };
+		const Rgba8 background{ 0, 0, 0, 51 };
+		// The visible color weight is 5/14. Red is exactly 7.5, green and blue straddle it.
+		const Rgba8 expected{ 8, 7, 8, 71 };
+		EXPECT_EQ(expected, ReferenceCrossfade(transparent, color, background, 0.5));
+		EXPECT_EQ(expected, ReferenceCrossfade(color, transparent, background, 0.5));
+	}
+
 	TEST(CrossfadeReference, CompositesOnceBeforeRounding)
 	{
 		const Rgba8 transparent{ 0, 0, 255, 0 };
