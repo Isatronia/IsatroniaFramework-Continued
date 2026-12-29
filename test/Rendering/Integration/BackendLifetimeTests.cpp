@@ -149,11 +149,8 @@ namespace
 		EXPECT_EQ(4ULL, context.lastFrameTiming().frameIndex);
 		EXPECT_EQ(ReadbackRequestResult::Unavailable, context.requestNextFrameReadback());
 		EXPECT_FALSE(context.takeLastReadback(stale));
-		context.beginFrame();
-		context.present();
-		finish(E_FAIL);
-		EXPECT_EQ(previous.presentCallStartTime, previous.presentCallEndTime);
 
+		// Restart directly. A stopped present here would drain a mistakenly retained batch.
 		ASSERT_EQ(id, CreateManagedSolidImage(1, 1, 255, 0, 255, 255));
 		context.initialize(window, 12, 5);
 		ASSERT_EQ(ReadbackRequestResult::Accepted, context.requestNextFrameReadback());
@@ -174,6 +171,12 @@ namespace
 		context.present();
 		finish(S_OK);
 		ASSERT_NO_FATAL_FAILURE(CheckImage(context, -1, g_black));
+
+		context.stop();
+		context.beginFrame();
+		context.present();
+		finish(E_FAIL);
+		EXPECT_EQ(previous.presentCallStartTime, previous.presentCallEndTime);
 		EXPECT_EQ(8ULL, previous.frameIndex);
 	}
 }
