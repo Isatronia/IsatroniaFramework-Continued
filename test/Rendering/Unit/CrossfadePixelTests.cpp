@@ -60,6 +60,24 @@ namespace
 		EXPECT_DOUBLE_EQ(0.3, pixel.a);
 	}
 
+	TEST(CrossfadePixel, PreservesHalfUnitsBeforeSurfaceComposition)
+	{
+		const auto pixel = Isatronia::Rendering::CrossfadeByteProducts(
+			RGBAInfo(0, 0, 255, 0), RGBAInfo(85, 0, 0, 147), 0.5);
+		EXPECT_EQ(6247.5, pixel.r);
+		EXPECT_EQ(0.0, pixel.b);
+		EXPECT_EQ(73.5, pixel.a);
+	}
+
+	TEST(CrossfadeReference, RoundsOnceToNativeChannelWidths)
+	{
+		const Rgba8 black{ 0, 0, 0, 255 };
+		const Rgba8 white{ 255, 255, 255, 255 };
+		EXPECT_EQ((Rgba8{ 132, 130, 132, 255 }), ReferenceCrossfade(black, white, black, 0.5, { 31, 63, 31 }));
+		// Red 4 rounds to zero in RGB565 before the next draw.
+		EXPECT_EQ(0, ReferenceCrossfade({}, {}, { 4, 0, 0, 255 }, 0.5, { 31, 63, 31 })[0]);
+	}
+
 	TEST(CrossfadeReference, MatchesHandCalculatedMidpoints)
 	{
 		for (const auto& _CASE : Isatronia::TestSupport::g_crossfadeCases)
