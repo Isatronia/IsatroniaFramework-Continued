@@ -82,7 +82,7 @@ namespace Isatronia::Rendering
 			unsigned __int32 height = 0;
 			unsigned __int32 descriptorSlot = 0;
 			Microsoft::WRL::ComPtr<ID3D12Resource> texture;
-			unsigned __int64 lastUsedStamp = 0;
+			unsigned __int64 lastUsedFence = 0;
 		};
 
 		struct FrameVertexBuffer
@@ -110,8 +110,6 @@ namespace Isatronia::Rendering
 		std::vector<std::vector<unsigned __int32>> _mPendingFreeSlots;
 		std::vector<FrameVertexBuffer> _mPerFrameVertexBuffers;
 		unsigned __int64 _mImageUploadCount = 0;
-		unsigned __int64 _mFrameStamp;
-		std::vector<unsigned __int64> _mFrameSlotStamps;
 		unsigned __int32 _mSrvDescriptorSize;
 		unsigned __int64 _mReadbackCapacityBytes;
 		unsigned __int32 _mPendingReadbackWidth;

@@ -364,6 +364,100 @@ TEST(D3D12Rendering, CrossfadeReusesBothTexturesAndRefreshesOnlyChangedInput)
 	draw(0.5, 5, { 0, 255, 0, 255 });
 }
 
+TEST(D3D12Rendering, CrossfadeReclaimsDescriptorsWithoutReadbackOrEmptyFrame)
+{
+	using Framework::ObserverPtr;
+	using Resource::Image;
+	constexpr size_t count = Rendering::D3D12Renderer::MaxDescriptors;
+	std::vector<Image> images(count);
+	for (Image& _IMAGE : images)
+	{
+		PopulateSolidImage(_IMAGE, 1, 1, 0, 255, 0, 255);
+	}
+	SetTestPixel(images[count - 2], 0, { 255, 0, 0, 255 });
+	SetTestPixel(images.back(), 0, { 0, 0, 255, 255 });
+	TestD3D12App app(GetModuleHandleW(nullptr));
+	ScopeExit stopCleanup([&app]() { app.stopRendering(); });
+	app.initialize();
+	Rendering::IRenderingContext& context = app.renderingContext();
+
+	// The atlas and 511 pairs leave one free descriptor for the next pair.
+	context.beginFrame();
+	for (size_t i = 0; count - 2 > i; i += 2)
+	{
+		ASSERT_TRUE(context.submit({ ObserverPtr<Image>(&images[i]), ObserverPtr<Image>(&images[i + 1]), 0.5 }, {}));
+	}
+	context.present();
+	context.endFrame();
+	ASSERT_TRUE(TimingRecordSucceeded(context.lastFrameTiming()));
+
+	Rendering::Crossfade pair{ ObserverPtr<Image>(&images[count - 2]), ObserverPtr<Image>(&images.back()), 0.5 };
+	context.beginFrame();
+	ASSERT_TRUE(context.submit(pair, {}));
+	context.present();
+	context.endFrame();
+	ASSERT_TRUE(TimingRecordSucceeded(context.lastFrameTiming()));
+
+	context.beginFrame();
+	ASSERT_EQ(Rendering::ReadbackRequestResult::Accepted, context.requestNextFrameReadback());
+	pair.progress = 0.25;
+	ASSERT_TRUE(context.submit(pair, {}));
+	context.present();
+	context.endFrame();
+	ASSERT_TRUE(TimingRecordSucceeded(context.lastFrameTiming()));
+	Rendering::ReadbackImage result;
+	ASSERT_TRUE(context.takeLastReadback(result));
+	ASSERT_EQ(3ULL, result.frameIndex);
+	ExpectCrossfadePixel(result, 0, 0, { 191, 0, 64, 255 });
+	EXPECT_TRUE(IsDebugLayerClean(app));
+}
+
+TEST(D3D12Rendering, CrossfadeStreamsRevisionsAcrossDescriptorCapacity)
+{
+	using Framework::ObserverPtr;
+	using Resource::Image;
+	// Three generations of 171 pairs exceed the heap by three image descriptors.
+	constexpr size_t pairs = Rendering::D3D12Renderer::MaxDescriptors / 6 + 1;
+	std::vector<Image> images(2 * pairs);
+	for (Image& _IMAGE : images)
+	{
+		PopulateSolidImage(_IMAGE, 1, 1, 0, 0, 0, 255);
+	}
+	TestD3D12App app(GetModuleHandleW(nullptr));
+	ScopeExit stopCleanup([&app]() { app.stopRendering(); });
+	app.initialize();
+	Rendering::IRenderingContext& context = app.renderingContext();
+	for (unsigned __int32 frame = 1; 4 >= frame; ++frame)
+	{
+		SCOPED_TRACE(frame);
+		context.beginFrame();
+		if (4 == frame)
+		{
+			ASSERT_EQ(Rendering::ReadbackRequestResult::Accepted, context.requestNextFrameReadback());
+		}
+		const unsigned __int8 green = static_cast<unsigned __int8>(frame * 32);
+		for (size_t i = 0; pairs > i; ++i)
+		{
+			Image& a = images[2 * i];
+			Image& b = images[2 * i + 1];
+			SetTestPixel(a, 0, { 255, green, 0, 255 });
+			SetTestPixel(b, 0, { 0, green, 255, 255 });
+			const LONG x = static_cast<LONG>(i % 64);
+			const LONG y = static_cast<LONG>(i / 64);
+			ASSERT_TRUE(context.submit({ ObserverPtr<Image>(&a), ObserverPtr<Image>(&b), 0.5 }, { x, y, x + 1, y + 1 }));
+		}
+		context.present();
+		context.endFrame();
+		ASSERT_TRUE(TimingRecordSucceeded(context.lastFrameTiming()));
+	}
+	Rendering::ReadbackImage result;
+	ASSERT_TRUE(context.takeLastReadback(result));
+	ASSERT_EQ(4ULL, result.frameIndex);
+	ExpectCrossfadePixel(result, 0, 0, { 128, 128, 128, 255 });
+	ExpectCrossfadePixel(result, (pairs - 1) % 64, (pairs - 1) / 64, { 128, 128, 128, 255 });
+	EXPECT_TRUE(IsDebugLayerClean(app));
+}
+
 TEST(D3D12Rendering, CrossfadeRollsBackWhenSecondDescriptorDoesNotFit)
 {
 	using Framework::ObserverPtr;

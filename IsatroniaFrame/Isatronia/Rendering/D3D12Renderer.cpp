@@ -340,8 +340,7 @@ namespace Isatronia::Rendering
 	} // namespace
 
 	D3D12Renderer::D3D12Renderer()
-		: _mFrameStamp(0),
-		  _mSrvDescriptorSize(0),
+		: _mSrvDescriptorSize(0),
 		  _mReadbackCapacityBytes(0),
 		  _mPendingReadbackWidth(0),
 		  _mPendingReadbackHeight(0),
@@ -411,8 +410,6 @@ namespace Isatronia::Rendering
 		const unsigned __int32 frameCount = frameRing.frameCount();
 		_mPerFrameVertexBuffers.resize(frameCount);
 		_mPendingFreeSlots.resize(frameCount);
-		_mFrameStamp = 0;
-		_mFrameSlotStamps.assign(frameCount, 0);
 		_mInitialized = true;
 		return true;
 	}
@@ -449,31 +446,14 @@ namespace Isatronia::Rendering
 			return false;
 		}
 
-		// Reclaim descriptor slots only after beginFrame() confirms frameIndex's prior GPU work completed.
-		for (unsigned __int32 _SLOT : _mPendingFreeSlots[frameIndex])
+		const auto releaseSlots = [&](unsigned __int32 _INDEX)
 		{
-			_mFreeDescriptorSlots.push_back(_SLOT);
-		}
-		_mPendingFreeSlots[frameIndex].clear();
-		_mFrameSlotStamps[frameIndex] = 0;
-
-		if ((std::numeric_limits<unsigned __int64>::max)() == _mFrameStamp)
-		{
-			frameRing.discardCurrentRecording();
-			return false;
-		}
-		const unsigned __int64 currentStamp = _mFrameStamp + 1;
-
-		unsigned __int64 inFlightMinStamp = currentStamp;
-		for (size_t k = 0; k < _mFrameSlotStamps.size(); ++k)
-		{
-			if (k != static_cast<size_t>(frameIndex)
-				&& 0 != _mFrameSlotStamps[k]
-				&& _mFrameSlotStamps[k] < inFlightMinStamp)
-			{
-				inFlightMinStamp = _mFrameSlotStamps[k];
-			}
-		}
+			std::vector<unsigned __int32>& slots = _mPendingFreeSlots[_INDEX];
+			_mFreeDescriptorSlots.insert(_mFreeDescriptorSlots.end(), slots.begin(), slots.end());
+			slots.clear();
+		};
+		// beginFrame also blocks reuse after a failed Signal until GPU idle is confirmed.
+		releaseSlots(frameIndex);
 
 		ID3D12GraphicsCommandList* const pCmdList = frameRing.commandList();
 		if (nullptr == pCmdList)
@@ -488,7 +468,6 @@ namespace Isatronia::Rendering
 		std::vector<Microsoft::WRL::ComPtr<ID3D12Resource>> stagedNewTextures;
 		std::vector<Microsoft::WRL::ComPtr<ID3D12Resource>> retiredTextures;
 		std::vector<unsigned __int32> retiredSlots;
-		std::vector<TextureKey> touchedKeys;
 		std::unordered_set<TextureKey, TextureKeyHash> usedThisFrame;
 
 		auto rollbackBeforeSubmit = [&]()
@@ -506,6 +485,73 @@ namespace Isatronia::Rendering
 		std::vector<DrawBatchItem> drawItems;
 		drawItems.reserve(commands.size());
 		const float whiteTint[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+
+		// A full heap can stall Present, so reclaim against actual fences even if the swapchain never rotates.
+		const auto reclaimDescriptor = [&](const TextureKey& key)
+		{
+			const unsigned __int64 completed = frameRing.lastCompletedFence();
+			if (UINT64_MAX == completed)
+			{
+				return false;
+			}
+
+			unsigned __int64 oldest = UINT64_MAX;
+			unsigned __int32 pending = frameRing.frameCount();
+			for (unsigned __int32 i = 0; i < frameRing.frameCount(); ++i)
+			{
+				if (_mPendingFreeSlots[i].empty())
+				{
+					continue;
+				}
+				const unsigned __int64 fence = frameRing.submittedFence(i);
+				if (fence <= completed)
+				{
+					releaseSlots(i);
+					return true;
+				}
+				if (fence < oldest)
+				{
+					oldest = fence;
+					pending = i;
+				}
+			}
+
+			// Staged textures have their own slots. Only cache hits are pinned by this recording.
+			auto victim = _mTextureCache.end();
+			for (auto it = _mTextureCache.begin(); it != _mTextureCache.end(); ++it)
+			{
+				if (usedThisFrame.contains(it->first))
+				{
+					continue;
+				}
+				const unsigned __int64 fence = it->second.lastUsedFence;
+				if (it->first == key && fence <= completed)
+				{
+					victim = it;
+					oldest = fence;
+					break;
+				}
+				if (fence < oldest)
+				{
+					victim = it;
+					oldest = fence;
+				}
+			}
+			if (UINT64_MAX == oldest || (oldest > completed && !frameRing.waitForFenceValue(oldest)))
+			{
+				return false;
+			}
+			if (victim == _mTextureCache.end())
+			{
+				releaseSlots(pending);
+			}
+			else
+			{
+				_mFreeDescriptorSlots.push_back(victim->second.descriptorSlot);
+				_mTextureCache.erase(victim);
+			}
+			return true;
+		};
 
 		// Phase A: Resolve/upload textures using transactional staging before entering the render target pass.
 		const auto resolveTexture = [&](const Resource::Image& image, unsigned __int32& descriptorSlot)
@@ -530,40 +576,11 @@ namespace Isatronia::Rendering
 			if (stagedIt == stagedUpdates.end() && cacheIt != _mTextureCache.end() && matches(cacheIt->second))
 			{
 				descriptorSlot = cacheIt->second.descriptorSlot;
-				if (usedThisFrame.insert(key).second)
-				{
-					touchedKeys.push_back(key);
-				}
+				usedThisFrame.insert(key);
 				return true;
 			}
 
-			if (_mFreeDescriptorSlots.empty())
-			{
-				auto victimIt = _mTextureCache.end();
-				unsigned __int64 oldestStamp = 0;
-				for (auto it = _mTextureCache.begin(); it != _mTextureCache.end(); ++it)
-				{
-					if (it->first == key
-						|| usedThisFrame.contains(it->first)
-						|| stagedUpdates.contains(it->first))
-					{
-						continue;
-					}
-					if (it->second.lastUsedStamp < inFlightMinStamp
-						&& (victimIt == _mTextureCache.end() || it->second.lastUsedStamp < oldestStamp))
-					{
-						oldestStamp = it->second.lastUsedStamp;
-						victimIt = it;
-					}
-				}
-				if (victimIt != _mTextureCache.end())
-				{
-					_mFreeDescriptorSlots.push_back(victimIt->second.descriptorSlot);
-					_mTextureCache.erase(victimIt);
-				}
-			}
-
-			if (_mFreeDescriptorSlots.empty())
+			if (_mFreeDescriptorSlots.empty() && !reclaimDescriptor(key))
 			{
 				return false;
 			}
@@ -625,11 +642,6 @@ namespace Isatronia::Rendering
 				retiredTextures.push_back(stagedIt->second.texture);
 				retiredSlots.push_back(stagedIt->second.descriptorSlot);
 			}
-			else if (cacheIt != _mTextureCache.end())
-			{
-				retiredTextures.push_back(cacheIt->second.texture);
-				retiredSlots.push_back(cacheIt->second.descriptorSlot);
-			}
 
 			D3D12_TEXTURE_COPY_LOCATION dstLoc{};
 			dstLoc.pResource = newTexture.Get();
@@ -661,7 +673,6 @@ namespace Isatronia::Rendering
 			cachedEntry.height = texHeight;
 			cachedEntry.descriptorSlot = newSlot;
 			cachedEntry.texture = newTexture;
-			cachedEntry.lastUsedStamp = currentStamp;
 			stagedUpdates[key] = cachedEntry;
 			descriptorSlot = newSlot;
 			return true;
@@ -1028,20 +1039,22 @@ namespace Isatronia::Rendering
 
 		// Commit transactional Phase A state only after submission and fence signal succeed.
 		_mImageUploadCount += stagedUploadBuffers.size();
-		_mFrameStamp = currentStamp;
-		_mFrameSlotStamps[frameIndex] = currentStamp;
-		for (const TextureKey& _KEY : touchedKeys)
+		const unsigned __int64 submitted = frameRing.submittedFence(frameIndex);
+		for (const TextureKey& _KEY : usedThisFrame)
 		{
-			auto cacheIt = _mTextureCache.find(_KEY);
-			if (cacheIt != _mTextureCache.end())
-			{
-				cacheIt->second.lastUsedStamp = currentStamp;
-			}
+			_mTextureCache.at(_KEY).lastUsedFence = submitted;
 		}
 		for (auto& [id, entry] : stagedUpdates)
 		{
-			entry.lastUsedStamp = currentStamp;
-			_mTextureCache[id] = entry;
+			// A replaced version may already have been evicted to make space during recording.
+			CachedTexture& previous = _mTextureCache[id];
+			if (nullptr != previous.texture)
+			{
+				retiredTextures.push_back(previous.texture);
+				retiredSlots.push_back(previous.descriptorSlot);
+			}
+			entry.lastUsedFence = submitted;
+			previous = entry;
 		}
 		for (Microsoft::WRL::ComPtr<ID3D12Resource>& _UPLOAD : stagedUploadBuffers)
 		{
@@ -1082,11 +1095,6 @@ namespace Isatronia::Rendering
 		{
 			_mHasPendingReadback = false;
 			return false;
-		}
-
-		for (unsigned __int64& _STAMP : _mFrameSlotStamps)
-		{
-			_STAMP = 0;
 		}
 
 		const unsigned __int64 totalMappedBytes = static_cast<unsigned __int64>(_mPendingReadbackRowPitch)
@@ -1172,8 +1180,6 @@ namespace Isatronia::Rendering
 		_mFreeDescriptorSlots.clear();
 		_mPendingFreeSlots.clear();
 		_mPerFrameVertexBuffers.clear();
-		_mFrameSlotStamps.clear();
-		_mFrameStamp = 0;
 		_mReadbackBuffer.Reset();
 		_mFontAtlasTexture.Reset();
 		_mSrvHeap.Reset();

@@ -47,6 +47,14 @@ namespace Isatronia::Rendering
 		unsigned __int32 frameCount() const;
 		/// Returns raw GetCompletedValue(): UINT64_MAX indicates device removal, 0 when uninitialized/no fence.
 		unsigned __int64 lastCompletedFence() const;
+		/// Fence from the last successful submission in this slot, or zero before its first submission.
+		[[nodiscard]] unsigned __int64 submittedFence(unsigned __int32 _INDEX) const
+		{
+			return _mFrames.at(_INDEX).fenceValue;
+		}
+
+		/// Wait only for a previously signaled value without draining the open recording's resources.
+		bool waitForFenceValue(unsigned __int64 targetValue);
 		bool isInitialized() const;
 		/// Readback requests can observe a blocked submission concurrently with frame work.
 		[[nodiscard]] bool requiresGpuIdle() const noexcept { return _mRequiresGpuIdle.load(); }
@@ -64,7 +72,6 @@ namespace Isatronia::Rendering
 		};
 
 		bool closeCurrentRecording();
-		bool waitForFenceValue(unsigned __int64 targetValue);
 
 	private:
 		std::vector<FrameContext> _mFrames;
