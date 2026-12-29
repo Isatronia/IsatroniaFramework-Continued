@@ -45,6 +45,14 @@ namespace Isatronia::Rendering {
 		ScaleMode scaleMode = ScaleMode::Fixed;
 	};
 
+	/// Borrow both images until consumption or discard. Placement is supplied separately.
+	struct Crossfade
+	{
+		Framework::ObserverPtr<Resource::Image> first;
+		Framework::ObserverPtr<Resource::Image> second;
+		double progress = 0.0;
+	};
+
 	/// A platform-neutral debug text overlay entry.
 	struct DebugText2D
 	{

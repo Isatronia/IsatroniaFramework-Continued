@@ -6,11 +6,13 @@
 
 应用从 [App](../platform/architecture.zh.md) 借用 [IRenderingContext](../../../IsatroniaFrame/Isatronia/Rendering/IRenderingContext.h)。用 `nativeWindowHandle()` 获取宿主窗口句柄，用 `backendType() const` 获取当前 `BackendType`，用 `supports` 查询声明的能力。公共上下文接口和值类型不依赖具体后端、`ddraw.h` 或 `d3d12.h`。
 
-`RenderingContext` 持有注入的后端，管理队列、公共校验、帧序号和对外结果。后端通过内部接口 `IRenderBackend` 接收批次，负责设备资源、同步、绘制和呈现。后端指明是否需要等到 `endFrame` 才能确认结果，并返回实际调用时刻、结果及捕获的像素。消费或丢弃输入后不得继续持有借用的引用。
+`RenderingContext` 持有注入的后端，管理队列、公共校验、帧序号和对外结果。新增效果可修改 Rendering 和后端源码。前端可识别 `Crossfade` 等具体命令。后端通过内部接口 `IRenderBackend` 接收批次，负责设备资源、同步、绘制和呈现。后端指明是否由 `endFrame` 确认结果，返回实际调用时刻、结果及捕获的像素。消费或丢弃输入后不得继续持有借用的引用。
 
 ## 图像命令
 
-[RenderTypes.h](../../../IsatroniaFrame/Isatronia/Rendering/RenderTypes.h) 定义 `RenderCommand2D`。每条命令携带借用的图像、目标矩形 `RECT` 和缩放模式。[观察指针](../framework/architecture.zh.md)及图像须保持有效，直到命令被消费或丢弃。排队期间不得释放或搬移图像。
+每条已受理的图像命令按提交顺序占一个位置。目标矩形 `RECT` 和进度等参数按值入队。所有图像均借用至命令被消费或丢弃，期间须保持[观察指针](../framework/architecture.zh.md)有效，不得释放或搬移图像。
+
+[RenderTypes.h](../../../IsatroniaFrame/Isatronia/Rendering/RenderTypes.h) 中的单图命令 `RenderCommand2D` 适用以下模式和跳过规则。
 
 - 默认模式 `Fixed` 从目标原点按原始尺寸绘制。
 - `Repeat` 从目标原点平铺，边缘保留不完整的图块。
@@ -20,7 +22,7 @@
 
 ## 帧接口
 
-调用 `beginFrame()` 后，用 `submit(RenderCommand2D&&)` 提交图像、用 `drawDebugText(x, y, text)` 提交叠加文字，再调用 `present()` 和 `endFrame()`。帧控制操作串行执行。`present` 原子地划定并取出当前批次，同时确定并发提交和回读请求的归属。图像和文字各自保持入队顺序。分界后接收的输入属于下一次尝试，结束当前批次时不得将其清除。
+调用 `beginFrame()` 后，用 `submit(RenderCommand2D&&)` 提交单图，或提交[双图线性渐变](crossfade.zh.md)。用 `drawDebugText(x, y, text)` 提交叠加文字，再调用 `present()` 和 `endFrame()`。帧控制操作串行执行。`present` 原子地划定并取出当前批次，同时确定并发提交和回读请求的归属。图像和文字各自保持入队顺序。分界后接收的输入属于下一次尝试，结束当前批次时不得将其清除。
 
 每个批次只消费或丢弃一次。未初始化、设备不可用或已停止时，呈现尝试立即失败。停止时清空待处理的图像、文字、请求和未取回的图像结果。恢复时不得重放已丢弃的工作。
 
@@ -64,4 +66,4 @@ DDraw 在 `beginFrame()` 中尝试锁定[呈现源](directdraw.zh.md#呈现与�
 
 D3D12 声明 `HardwareAcceleration`、`AlphaBlending`、`ShaderSupport` 和 `D3D12Support`。DDraw 仅为[软件合成](directdraw.zh.md#直通-alpha)声明 `AlphaBlending`，其 `supports(HardwareAcceleration)` 返回 `false`。这些声明不能衡量硬件性能。
 
-`D3D12Device` 持有设备、DXGI 交换链和调试层。`D3D12FrameRing` 管理逐帧分配器、围栏和延迟释放。`D3D12Renderer` 使用直通 Alpha 混合，`Fixed` 和 `Repeat` 采用点采样，`Stretch` 采用线性过滤并钳制边缘。复用纹理缓存要求同一存活图像的 ID、版本、宽高一致。复用已释放的 ID 时不得复用旧像素。精灵管线在捕获和呈现前用 8×8 ASCII 图集绘制调试文字（`0x20`–`0x7E`，范围外显示方框），不依赖 GDI、Direct2D 或 DirectWrite。
+`D3D12Device` 持有设备、DXGI 交换链和调试层。`D3D12FrameRing` 管理逐帧分配器、围栏和延迟释放。`D3D12Renderer` 对单图使用直通 Alpha 混合，`Fixed` 和 `Repeat` 采用点采样，`Stretch` 采用线性过滤并钳制边缘。复用纹理缓存要求同一存活图像的 ID、版本、宽高一致。复用已释放的 ID 时不得复用旧像素。精灵管线在捕获和呈现前用 8×8 ASCII 图集绘制调试文字（`0x20`–`0x7E`，范围外显示方框），不依赖 GDI、Direct2D 或 DirectWrite。

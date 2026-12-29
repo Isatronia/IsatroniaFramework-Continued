@@ -6,11 +6,13 @@ English | [中文](architecture.zh.md)
 
 Application code borrows [IRenderingContext](../../../IsatroniaFrame/Isatronia/Rendering/IRenderingContext.h) from [App](../platform/architecture.md). Use `nativeWindowHandle()` for the host window, `backendType() const` for the active `BackendType` and `supports` for declared capabilities. Keep the public context and value types independent of concrete backends, `ddraw.h` and `d3d12.h`.
 
-`RenderingContext` owns the injected backend, queues, common validation, frame sequence and published results. Through the internal `IRenderBackend` interface, a backend receives a batch, manages device resources and synchronization, draws and presents. It indicates whether `endFrame` must finalize the attempt and returns the actual call times, outcome and any captured pixels. It must release borrowed inputs after consumption or discard.
+`RenderingContext` owns the injected backend, queues, common validation, frame sequence and published results. For new effects, developers can modify Rendering and backend source code. The front end may recognize concrete commands such as `Crossfade`. Through the internal `IRenderBackend` interface, the backend receives a batch, manages device resources and synchronization, draws and presents. It indicates whether `endFrame` must finalize the attempt and returns the actual call times, outcome and any captured pixels. It must release borrowed inputs after consumption or discard.
 
 ## Image commands
 
-[RenderTypes.h](../../../IsatroniaFrame/Isatronia/Rendering/RenderTypes.h) defines `RenderCommand2D`. Each command carries a borrowed image, destination `RECT` and scaling mode. Keep the [observer](../framework/architecture.md) and its image valid until consumption or discard. Do not release or relocate the image while queued.
+Each accepted image command occupies one place in submission order. At submission, copy the destination `RECT` and parameters such as progress by value. Borrow all input images until consumption or discard. Keep their [observers](../framework/architecture.md) valid and do not release or relocate the images during that time.
+
+The following modes and skip rules apply to the single-image command `RenderCommand2D` in [RenderTypes.h](../../../IsatroniaFrame/Isatronia/Rendering/RenderTypes.h).
 
 - `Fixed` draws at native size from the destination origin by default.
 - `Repeat` tiles from the destination origin, including partial edge tiles.
@@ -20,7 +22,7 @@ Clip to the target without shifting the sampling origin. Skip a null or unloaded
 
 ## Frame interface
 
-Call `beginFrame()`, enqueue images with `submit(RenderCommand2D&&)` and overlays with `drawDebugText(x, y, text)`, then call `present()` and `endFrame()`. Serialize frame control. At `present`, detach one batch atomically with respect to concurrent submissions and readback requests. Preserve queue order within images and within overlays. Inputs accepted after the cutoff belong to the next attempt. Finalizing the detached batch must not drain them.
+Call `beginFrame()`. Enqueue single images with `submit(RenderCommand2D&&)` or submit [two-image crossfades](crossfade.md). Add overlays with `drawDebugText(x, y, text)`, then call `present()` and `endFrame()`. Serialize frame control. At `present`, detach one batch atomically with respect to concurrent submissions and readback requests. Preserve queue order within images and within overlays. Inputs accepted after the cutoff belong to the next attempt. Finalizing the detached batch must not drain them.
 
 Consume or discard each batch exactly once. Attempts before initialization, with an unavailable device or while stopped fail immediately. Stop clears pending images, text, requests and unread captures. Recovery must never replay discarded work.
 
@@ -64,4 +66,4 @@ A successful take transfers the shared `ReadbackImage` to `out` once, even with 
 
 D3D12 declares `HardwareAcceleration`, `AlphaBlending`, `ShaderSupport` and `D3D12Support`. DDraw declares only `AlphaBlending` for [software composition](directdraw.md#straight-alpha). Its `supports(HardwareAcceleration)` returns `false`. These declarations do not measure hardware performance.
 
-`D3D12Device` owns the device, DXGI swapchain and debug layer. `D3D12FrameRing` manages per-frame allocators, fences and deferred release. `D3D12Renderer` uses straight alpha, point sampling for `Fixed` and `Repeat`, and linear filtering with clamped edges for `Stretch`. A cached texture requires the same live image ID, revision, width and height. Reusing a released ID must never reuse stale pixels. Before capture and presentation the sprite pipeline draws debug text with an 8×8 ASCII atlas (`0x20`–`0x7E`, visible box otherwise) without GDI, Direct2D or DirectWrite.
+`D3D12Device` owns the device, DXGI swapchain and debug layer. `D3D12FrameRing` manages per-frame allocators, fences and deferred release. For single images, `D3D12Renderer` uses straight alpha, point sampling for `Fixed` and `Repeat`, and linear filtering with clamped edges for `Stretch`. A cached texture requires the same live image ID, revision, width and height. Reusing a released ID must never reuse stale pixels. Before capture and presentation the sprite pipeline draws debug text with an 8×8 ASCII atlas (`0x20`–`0x7E`, visible box otherwise) without GDI, Direct2D or DirectWrite.

@@ -13,10 +13,11 @@ cbuffer SpriteConstants : register(b0)
     float gViewportWidth;
     float gViewportHeight;
     uint gSamplerMode; // 0 = point-wrap (s0), 1 = linear-clamp (s1)
-    uint gPadding;
+    float gProgress;
 };
 
 Texture2D<float4> gTexture : register(t0);
+Texture2D<float4> gSecondTexture : register(t1);
 SamplerState gPointWrap : register(s0);
 SamplerState gLinearClamp : register(s1);
 
@@ -58,4 +59,11 @@ float4 PSMain(PSInput input) : SV_TARGET
         texColor = gTexture.Sample(gLinearClamp, input.uv);
     }
     return texColor * input.tint;
+}
+
+float4 PSCrossfade(PSInput input) : SV_TARGET
+{
+    float4 a = gTexture.Sample(gPointWrap, input.uv);
+    float4 b = gSecondTexture.Sample(gPointWrap, input.uv);
+    return lerp(float4(a.rgb * a.a, a.a), float4(b.rgb * b.a, b.a), gProgress);
 }

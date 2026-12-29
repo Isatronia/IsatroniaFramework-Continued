@@ -7,8 +7,10 @@
 #include <gtest/gtest.h>
 
 #include <atomic>
+#include <cstdlib>
 #include <iostream>
 #include <memory>
+#include <new>
 #include <stdexcept>
 #include <thread>
 #include <utility>
@@ -16,6 +18,7 @@
 
 #include "Isatronia/Rendering/D3D12Backend.h"
 #include "Isatronia/Rendering/RenderingContext.h"
+#include "Support/CrossfadeReference.h"
 #include "Support/ScopeExit.h"
 #include "Support/ScopedResourceManagers.h"
 #include "Support/SyntheticImageBuilder.h"
@@ -218,6 +221,403 @@ TEST(D3D12Rendering, StraightAlphaBlending)
 	EXPECT_TRUE(PixelsNear(PixelRgba{ 127, 0, 128, 255 }, ReadPixel(rb, 18, 18), 3));
 	EXPECT_TRUE(PixelsNear(PixelRgba{ 0, 0, 128, 255 }, ReadPixel(rb, 28, 28), 3));
 	EXPECT_TRUE(PixelsEqual(PixelRgba{ 0, 0, 0, 255 }, ReadPixel(rb, 48, 48)));
+	EXPECT_TRUE(IsDebugLayerClean(app));
+}
+
+namespace
+{
+	using Isatronia::TestSupport::ReferenceCrossfade;
+	using Isatronia::TestSupport::Rgba8;
+
+	void ExpectCrossfadePixel(const Rendering::ReadbackImage& _IMAGE, unsigned __int32 _X,
+		unsigned __int32 _Y, const Rgba8& _EXPECTED)
+	{
+		ASSERT_LT(_X, _IMAGE.width);
+		ASSERT_LT(_Y, _IMAGE.height);
+		ASSERT_EQ(_IMAGE.width * _IMAGE.height * 4U, _IMAGE.rgbaPixels.size());
+		const PixelRgba actual = ReadPixel(_IMAGE, _X, _Y);
+		std::cout << "BGRA8_UNORM frame=" << _IMAGE.frameIndex << " xy=" << _X << "," << _Y
+			<< " RGB expected=" << +_EXPECTED[0] << "," << +_EXPECTED[1] << "," << +_EXPECTED[2]
+			<< " actual=" << +actual.r << "," << +actual.g << "," << +actual.b << "\n";
+		// UNORM conversion and hardware blending may round RGB by one code. The target stays opaque.
+		EXPECT_NEAR(_EXPECTED[0], actual.r, 1);
+		EXPECT_NEAR(_EXPECTED[1], actual.g, 1);
+		EXPECT_NEAR(_EXPECTED[2], actual.b, 1);
+		EXPECT_EQ(_EXPECTED[3], actual.a);
+	}
+
+	void SetTestPixel(Resource::Image& _IMAGE, unsigned __int32 _X, const Rgba8& _RGBA)
+	{
+		Resource::RGBAInfo pixel(_RGBA[0], _RGBA[1], _RGBA[2], _RGBA[3]);
+		_IMAGE.setPixel(_X, 0, pixel);
+	}
+}
+
+TEST(D3D12Rendering, CrossfadeMatchesReferenceAndRestoresSpritePipeline)
+{
+	using Isatronia::TestSupport::g_crossfadeCases;
+	constexpr unsigned __int32 width = static_cast<unsigned __int32>(std::size(g_crossfadeCases));
+	ScopedImageManager imageManager;
+	const size_t firstId = CreateManagedSolidImage(width, 1, 0, 0, 0, 0);
+	const size_t secondId = CreateManagedSolidImage(width, 1, 0, 0, 0, 0);
+	const size_t backgroundId = CreateManagedSolidImage(width, 1, 0, 0, 0, 0);
+	const size_t markerId = CreateManagedSolidImage(1, 1, 0, 255, 0, 128);
+	const auto first = Resource::ImageManager::get(firstId);
+	const auto second = Resource::ImageManager::get(secondId);
+	const auto background = Resource::ImageManager::get(backgroundId);
+	const auto marker = Resource::ImageManager::get(markerId);
+	for (unsigned __int32 x = 0; x < width; ++x)
+	{
+		SetTestPixel(*first, x, g_crossfadeCases[x].first);
+		SetTestPixel(*second, x, g_crossfadeCases[x].second);
+		SetTestPixel(*background, x, g_crossfadeCases[x].background);
+	}
+
+	TestD3D12App app(GetModuleHandleW(nullptr));
+	ScopeExit stopCleanup([&app]() { app.stopRendering(); });
+	app.initialize();
+	Rendering::IRenderingContext& context = app.renderingContext();
+	const RECT row{ 2, 3, 122, 40 };
+	unsigned __int64 frame = 0;
+	for (double _P : Isatronia::TestSupport::g_crossfadeProgress)
+	{
+		SCOPED_TRACE(_P);
+		std::cout << "progress=" << _P << " RGB tolerance=1 alpha tolerance=0\n";
+		ASSERT_EQ(Rendering::ReadbackRequestResult::Accepted, context.requestNextFrameReadback());
+		context.beginFrame();
+		context.submit({ background, row });
+		ASSERT_TRUE(context.submit({ first, second, _P }, row));
+		context.submit({ marker, { 2, 4, 3, 5 } });
+		ASSERT_TRUE(context.submit({ second, first, _P }, { 2, 5, 2, 5 }));
+		context.drawDebugText(16, 16, L"A");
+		context.present();
+		context.endFrame();
+		ASSERT_TRUE(TimingRecordSucceeded(context.lastFrameTiming()));
+		Rendering::ReadbackImage result;
+		ASSERT_TRUE(context.takeLastReadback(result));
+		ASSERT_EQ(++frame, result.frameIndex);
+		ASSERT_EQ(context.lastFrameTiming().frameIndex, result.frameIndex);
+		ASSERT_EQ(160U, result.width);
+		ASSERT_EQ(120U, result.height);
+		ASSERT_EQ(160U * 120U * 4U, result.rgbaPixels.size());
+		for (unsigned __int32 x = 0; x < width; ++x)
+		{
+			SCOPED_TRACE(x);
+			const Isatronia::TestSupport::CrossfadeCase& sample = g_crossfadeCases[x];
+			ExpectCrossfadePixel(result, x + 2, 3, ReferenceCrossfade(sample.first, sample.second, sample.background, _P));
+			ExpectCrossfadePixel(result, x + 2, 5, ReferenceCrossfade(sample.second, sample.first, { 0, 0, 0, 255 }, _P));
+		}
+		EXPECT_TRUE(PixelsEqual(PixelRgba{ 0, 0, 0, 255 }, ReadPixel(result, 2 + width, 3)));
+		EXPECT_TRUE(PixelsNear(PixelRgba{ 0, 128, 0, 255 }, ReadPixel(result, 2, 4), 1));
+		EXPECT_TRUE(HasWhitePixelInRect(result, 16, 16, 31, 31));
+	}
+	EXPECT_TRUE(IsDebugLayerClean(app));
+}
+
+TEST(D3D12Rendering, CrossfadeReusesBothTexturesAndRefreshesOnlyChangedInput)
+{
+	const HWND window = CreateWindowExW(0, L"STATIC", L"", WS_POPUP, 0, 0, 64, 64,
+		nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+	ASSERT_NE(nullptr, window);
+	ScopeExit cleanup([window]() { DestroyWindow(window); });
+	Resource::Image first, second, replacement;
+	PopulateSolidImage(first, 1, 1, 255, 0, 0, 255);
+	PopulateSolidImage(second, 1, 1, 0, 0, 255, 255);
+	PopulateSolidImage(replacement, 1, 1, 255, 255, 255, 255);
+	ASSERT_EQ(0U, first.getId());
+	ASSERT_EQ(0U, second.getId());
+
+	auto backend = std::make_unique<Rendering::D3D12Backend>();
+	const Rendering::D3D12Backend& device = *backend;
+	Rendering::RenderingContext context(std::move(backend));
+	context.initialize(window, 64, 64);
+	Rendering::Crossfade pair{ Framework::ObserverPtr<Resource::Image>(&first),
+		Framework::ObserverPtr<Resource::Image>(&second) };
+	unsigned __int64 frame = 0;
+	const auto draw = [&](double progress, unsigned __int64 uploads, const Rgba8& expected)
+	{
+		pair.progress = progress;
+		ASSERT_EQ(Rendering::ReadbackRequestResult::Accepted, context.requestNextFrameReadback());
+		context.beginFrame();
+		ASSERT_TRUE(context.submit(pair, {}));
+		context.present();
+		context.endFrame();
+		ASSERT_TRUE(TimingRecordSucceeded(context.lastFrameTiming()));
+		Rendering::ReadbackImage result;
+		ASSERT_TRUE(context.takeLastReadback(result));
+		ASSERT_EQ(++frame, result.frameIndex);
+		std::cout << "progress=" << progress << " uploads=" << device.imageUploadCount() << " ";
+		EXPECT_EQ(uploads, device.imageUploadCount());
+		ExpectCrossfadePixel(result, 0, 0, expected);
+	};
+
+	draw(0.0, 2, { 255, 0, 0, 255 });
+	draw(0.25, 2, { 191, 0, 64, 255 });
+	draw(1.0, 2, { 0, 0, 255, 255 });
+	SetTestPixel(first, 0, { 0, 255, 0, 255 });
+	draw(0.5, 3, { 0, 128, 128, 255 });
+	SetTestPixel(second, 0, { 255, 0, 0, 128 });
+	draw(0.5, 4, { 64, 128, 0, 255 });
+	pair.first = Framework::ObserverPtr<Resource::Image>(&replacement);
+	draw(0.5, 5, { 192, 128, 128, 255 });
+	pair.second = Framework::ObserverPtr<Resource::Image>(&first);
+	draw(0.5, 5, { 128, 255, 128, 255 });
+	pair.first = pair.second;
+	draw(0.5, 5, { 0, 255, 0, 255 });
+}
+
+namespace
+{
+	// Only the rendering test thread arms this counter, and only across renderFrame().
+	thread_local size_t g_failAllocation = 0;
+	thread_local bool g_signaled = false;
+
+	HRESULT ArmFailureAfterSignal(ID3D12CommandQueue* _QUEUE, ID3D12Fence* _FENCE, UINT64 _VALUE) noexcept
+	{
+		const HRESULT hr = _QUEUE->Signal(_FENCE, _VALUE);
+		if (FAILED(hr) || 0 == g_failAllocation)
+		{
+			return hr;
+		}
+		// Finish GPU work first so even a regression cannot release an in-flight upload.
+		const HRESULT wait = _FENCE->SetEventOnCompletion(_VALUE, nullptr);
+		if (SUCCEEDED(wait))
+		{
+			g_signaled = true;
+			g_failAllocation = 1;
+		}
+		return wait;
+	}
+} // namespace
+
+void* operator new(size_t _SIZE)
+{
+	// MSVC checked iterators allocate a two-pointer proxy in noexcept constructors.
+	// Exclude that size during Debug recording only. Check every allocation after Signal.
+	const bool proxy = 0 != _ITERATOR_DEBUG_LEVEL && 2 * sizeof(void*) == _SIZE && !g_signaled;
+	if (0 != g_failAllocation && !proxy && 0 == --g_failAllocation)
+	{
+		throw std::bad_alloc();
+	}
+	if (void* memory = std::malloc(0 == _SIZE ? 1 : _SIZE))
+	{
+		return memory;
+	}
+	throw std::bad_alloc();
+}
+
+void operator delete(void* _MEMORY) noexcept
+{
+	std::free(_MEMORY);
+}
+
+void operator delete(void* _MEMORY, size_t) noexcept
+{
+	std::free(_MEMORY);
+}
+
+TEST(D3D12Rendering, CrossfadeRecoversFromAllocationFailuresWithoutLosingDescriptors)
+{
+	using Framework::ObserverPtr;
+	using Resource::Image;
+	const HWND window = CreateWindowExW(0, L"STATIC", L"", WS_POPUP, 0, 0, 64, 64,
+		nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+	ASSERT_NE(nullptr, window);
+	ScopeExit cleanup([window]() { DestroyWindow(window); });
+	Rendering::D3D12Device device;
+	Rendering::D3D12FrameRing frames(ArmFailureAfterSignal);
+	Rendering::D3D12Renderer renderer;
+	ScopeExit stop([&]()
+	{
+		g_failAllocation = 0;
+		g_signaled = false;
+		frames.shutdown(device.commandQueue());
+	});
+	ASSERT_TRUE(device.initialize(window, 64, 64));
+	ASSERT_TRUE(frames.initialize(device.device(), Rendering::D3D12Device::BufferCount));
+	ASSERT_TRUE(renderer.initialize(device, frames));
+
+	constexpr size_t count = Rendering::D3D12Renderer::MaxDescriptors - 1;
+	std::vector<Image> images(count);
+	for (Image& _IMAGE : images)
+	{
+		PopulateSolidImage(_IMAGE, 1, 1, 255, 0, 0, 255);
+	}
+	SetTestPixel(images[1], 0, { 0, 0, 255, 255 });
+	Rendering::RenderBatch batch;
+	batch.commands.emplace_back(Rendering::CrossfadeCommand{
+		{ ObserverPtr<Image>(&images[0]), ObserverPtr<Image>(&images[1]), 0.5 }, {} });
+	const unsigned __int32 index = device.currentBackBufferIndex();
+
+	// Fail successive recording allocations until the pair reaches Signal. From then
+	// until renderFrame returns, even one allocation would consume the armed failure.
+	for (size_t attempt = 1; ; ++attempt)
+	{
+		SCOPED_TRACE(attempt);
+		g_failAllocation = attempt;
+		const bool rendered = renderer.renderFrame(device, frames, index, batch.commands, batch.debugTexts);
+		const size_t remaining = std::exchange(g_failAllocation, 0);
+		const bool signaled = std::exchange(g_signaled, false);
+		ASSERT_EQ(rendered, signaled);
+		if (rendered)
+		{
+			ASSERT_EQ(1U, remaining);
+			std::cout << "Failed recording attempts before successful Signal: " << attempt - 1 << '\n';
+			ASSERT_LT(1U, attempt);
+			break;
+		}
+		ASSERT_EQ(0U, remaining);
+		ASSERT_EQ(0ULL, renderer.imageUploadCount());
+		ASSERT_FALSE(frames.requiresGpuIdle());
+	}
+	ASSERT_EQ(2ULL, renderer.imageUploadCount());
+
+	// Reuse the pair and require every other image slot, without an empty frame or a reset.
+	for (size_t i = 2; count > i; ++i)
+	{
+		batch.commands.emplace_back(Rendering::RenderCommand2D{ ObserverPtr<Image>(&images[i]), { 1, 0, 2, 1 } });
+	}
+	ASSERT_TRUE(renderer.renderFrame(device, frames, index, batch.commands, batch.debugTexts, true));
+	EXPECT_EQ(count, renderer.imageUploadCount());
+	Rendering::ReadbackImage result;
+	ASSERT_TRUE(renderer.consumeReadback(device, frames, result));
+	ExpectCrossfadePixel(result, 0, 0, { 128, 0, 128, 255 });
+	ExpectCrossfadePixel(result, 1, 0, { 255, 0, 0, 255 });
+}
+
+TEST(D3D12Rendering, CrossfadeReclaimsDescriptorsWithoutReadbackOrEmptyFrame)
+{
+	using Framework::ObserverPtr;
+	using Resource::Image;
+	constexpr size_t count = Rendering::D3D12Renderer::MaxDescriptors;
+	std::vector<Image> images(count);
+	for (Image& _IMAGE : images)
+	{
+		PopulateSolidImage(_IMAGE, 1, 1, 0, 255, 0, 255);
+	}
+	SetTestPixel(images[count - 2], 0, { 255, 0, 0, 255 });
+	SetTestPixel(images.back(), 0, { 0, 0, 255, 255 });
+	TestD3D12App app(GetModuleHandleW(nullptr));
+	ScopeExit stopCleanup([&app]() { app.stopRendering(); });
+	app.initialize();
+	Rendering::IRenderingContext& context = app.renderingContext();
+
+	// The atlas and 511 pairs leave one free descriptor for the next pair.
+	context.beginFrame();
+	for (size_t i = 0; count - 2 > i; i += 2)
+	{
+		ASSERT_TRUE(context.submit({ ObserverPtr<Image>(&images[i]), ObserverPtr<Image>(&images[i + 1]), 0.5 }, {}));
+	}
+	context.present();
+	context.endFrame();
+	ASSERT_TRUE(TimingRecordSucceeded(context.lastFrameTiming()));
+
+	Rendering::Crossfade pair{ ObserverPtr<Image>(&images[count - 2]), ObserverPtr<Image>(&images.back()), 0.5 };
+	context.beginFrame();
+	ASSERT_TRUE(context.submit(pair, {}));
+	context.present();
+	context.endFrame();
+	ASSERT_TRUE(TimingRecordSucceeded(context.lastFrameTiming()));
+
+	context.beginFrame();
+	ASSERT_EQ(Rendering::ReadbackRequestResult::Accepted, context.requestNextFrameReadback());
+	pair.progress = 0.25;
+	ASSERT_TRUE(context.submit(pair, {}));
+	context.present();
+	context.endFrame();
+	ASSERT_TRUE(TimingRecordSucceeded(context.lastFrameTiming()));
+	Rendering::ReadbackImage result;
+	ASSERT_TRUE(context.takeLastReadback(result));
+	ASSERT_EQ(3ULL, result.frameIndex);
+	ExpectCrossfadePixel(result, 0, 0, { 191, 0, 64, 255 });
+	EXPECT_TRUE(IsDebugLayerClean(app));
+}
+
+TEST(D3D12Rendering, CrossfadeStreamsRevisionsAcrossDescriptorCapacity)
+{
+	using Framework::ObserverPtr;
+	using Resource::Image;
+	// Three generations of 171 pairs exceed the heap by three image descriptors.
+	constexpr size_t pairs = Rendering::D3D12Renderer::MaxDescriptors / 6 + 1;
+	std::vector<Image> images(2 * pairs);
+	for (Image& _IMAGE : images)
+	{
+		PopulateSolidImage(_IMAGE, 1, 1, 0, 0, 0, 255);
+	}
+	TestD3D12App app(GetModuleHandleW(nullptr));
+	ScopeExit stopCleanup([&app]() { app.stopRendering(); });
+	app.initialize();
+	Rendering::IRenderingContext& context = app.renderingContext();
+	for (unsigned __int32 frame = 1; 4 >= frame; ++frame)
+	{
+		SCOPED_TRACE(frame);
+		context.beginFrame();
+		if (4 == frame)
+		{
+			ASSERT_EQ(Rendering::ReadbackRequestResult::Accepted, context.requestNextFrameReadback());
+		}
+		const unsigned __int8 green = static_cast<unsigned __int8>(frame * 32);
+		for (size_t i = 0; pairs > i; ++i)
+		{
+			Image& a = images[2 * i];
+			Image& b = images[2 * i + 1];
+			SetTestPixel(a, 0, { 255, green, 0, 255 });
+			SetTestPixel(b, 0, { 0, green, 255, 255 });
+			const LONG x = static_cast<LONG>(i % 64);
+			const LONG y = static_cast<LONG>(i / 64);
+			ASSERT_TRUE(context.submit({ ObserverPtr<Image>(&a), ObserverPtr<Image>(&b), 0.5 }, { x, y, x + 1, y + 1 }));
+		}
+		context.present();
+		context.endFrame();
+		ASSERT_TRUE(TimingRecordSucceeded(context.lastFrameTiming()));
+	}
+	Rendering::ReadbackImage result;
+	ASSERT_TRUE(context.takeLastReadback(result));
+	ASSERT_EQ(4ULL, result.frameIndex);
+	ExpectCrossfadePixel(result, 0, 0, { 128, 128, 128, 255 });
+	ExpectCrossfadePixel(result, (pairs - 1) % 64, (pairs - 1) / 64, { 128, 128, 128, 255 });
+	EXPECT_TRUE(IsDebugLayerClean(app));
+}
+
+TEST(D3D12Rendering, CrossfadeRollsBackWhenSecondDescriptorDoesNotFit)
+{
+	using Framework::ObserverPtr;
+	using Resource::Image;
+	constexpr size_t count = Rendering::D3D12Renderer::MaxDescriptors;
+	std::vector<Image> images(count);
+	for (Image& _IMAGE : images)
+	{
+		PopulateSolidImage(_IMAGE, 1, 1, 255, 0, 0, 255);
+	}
+	SetTestPixel(images.back(), 0, { 0, 0, 255, 255 });
+	const Rendering::Crossfade pair{ ObserverPtr<Image>(&images[count - 2]), ObserverPtr<Image>(&images.back()), 0.5 };
+	TestD3D12App app(GetModuleHandleW(nullptr));
+	ScopeExit stopCleanup([&app]() { app.stopRendering(); });
+	app.initialize();
+	Rendering::IRenderingContext& context = app.renderingContext();
+	ASSERT_EQ(Rendering::ReadbackRequestResult::Accepted, context.requestNextFrameReadback());
+	context.beginFrame();
+	// The font atlas owns one slot. Leave only one free slot for the pair.
+	for (size_t i = 0; count - 2 > i; ++i)
+	{
+		context.submit({ ObserverPtr<Image>(&images[i]), {} });
+	}
+	ASSERT_TRUE(context.submit(pair, {}));
+	context.present();
+	context.endFrame();
+	ASSERT_TRUE(TimingRecordFailed(context.lastFrameTiming()));
+	Rendering::ReadbackImage result;
+	EXPECT_FALSE(context.takeLastReadback(result));
+
+	ASSERT_EQ(Rendering::ReadbackRequestResult::Accepted, context.requestNextFrameReadback());
+	context.beginFrame();
+	ASSERT_TRUE(context.submit(pair, {}));
+	context.present();
+	context.endFrame();
+	ASSERT_TRUE(TimingRecordSucceeded(context.lastFrameTiming()));
+	ASSERT_TRUE(context.takeLastReadback(result));
+	EXPECT_EQ(2ULL, result.frameIndex);
+	ExpectCrossfadePixel(result, 0, 0, { 128, 0, 128, 255 });
 	EXPECT_TRUE(IsDebugLayerClean(app));
 }
 
@@ -567,6 +967,11 @@ TEST(D3D12Rendering, SignalFailureBlocksReadbackUntilResize)
 		nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
 	ASSERT_NE(nullptr, window);
 	ScopeExit cleanup([window]() { DestroyWindow(window); });
+	Resource::Image first, second;
+	PopulateSolidImage(first, 1, 1, 255, 0, 0, 255);
+	PopulateSolidImage(second, 1, 1, 0, 0, 255, 255);
+	const Rendering::Crossfade pair{ Framework::ObserverPtr<Resource::Image>(&first),
+		Framework::ObserverPtr<Resource::Image>(&second), 0.5 };
 	auto backend = std::make_unique<SignalFailureBackend>();
 	SignalFailureBackend& device = *backend;
 	Rendering::RenderingContext context(std::move(backend));
@@ -581,8 +986,10 @@ TEST(D3D12Rendering, SignalFailureBlocksReadbackUntilResize)
 	};
 
 	ASSERT_EQ(ReadbackRequestResult::Accepted, context.requestNextFrameReadback());
+	ASSERT_TRUE(context.submit(pair, {}));
 	device.failNextSignal();
 	ASSERT_TRUE(TimingRecordFailed(frame()));
+	EXPECT_EQ(0ULL, device.imageUploadCount());
 	EXPECT_FALSE(device.isAvailable());
 	EXPECT_FALSE(context.takeLastReadback(image));
 	for (unsigned __int32 i = 0; i < 2; ++i)
@@ -599,11 +1006,15 @@ TEST(D3D12Rendering, SignalFailureBlocksReadbackUntilResize)
 	context.resize(192, 128);
 	ASSERT_TRUE(device.isAvailable());
 	ASSERT_TRUE(TimingRecordSucceeded(frame()));
+	EXPECT_EQ(0ULL, device.imageUploadCount());
 	EXPECT_FALSE(context.takeLastReadback(image));
 	ASSERT_EQ(ReadbackRequestResult::Accepted, context.requestNextFrameReadback());
+	ASSERT_TRUE(context.submit(pair, {}));
 	ASSERT_TRUE(TimingRecordSucceeded(frame()));
+	EXPECT_EQ(2ULL, device.imageUploadCount());
 	ASSERT_TRUE(context.takeLastReadback(image));
 	EXPECT_EQ(5ULL, image.frameIndex);
+	ExpectCrossfadePixel(image, 0, 0, { 128, 0, 128, 255 });
 	EXPECT_EQ(192U, image.width);
 	EXPECT_EQ(128U, image.height);
 }

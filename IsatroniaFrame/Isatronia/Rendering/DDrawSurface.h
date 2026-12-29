@@ -15,6 +15,8 @@
 
 namespace Isatronia::Rendering
 {
+	struct ByteProducts;
+
 	/// Internal CPU view. The caller owns the lock and must discard this view on Unlock.
 	class DDrawSurface
 	{
@@ -25,14 +27,17 @@ namespace Isatronia::Rendering
 		void clear();
 		/// Store straight RGBA without blending, quantized to the surface format.
 		void writePixel(LONG _X, LONG _Y, const Resource::RGBAInfo& _COLOR);
-		/// RenderingContext has already validated the source image and its pixel count.
-		void draw(const RenderCommand2D& command);
+		/// RenderingContext has validated the borrowed images, pixel counts and matching pair dimensions.
+		void draw(const RenderCommand2D& _COMMAND);
+		void draw(const Crossfade& _EFFECT, const RECT& _DESTINATION);
 		[[nodiscard]] std::optional<ReadbackImage> capture() const;
 
 	private:
 		explicit DDrawSurface(const DDSURFACEDESC2& _DESC);
 		[[nodiscard]] BYTE* row(LONG _Y) const;
-		void blendPixel(LONG x, LONG y, const Resource::RGBAInfo& source);
+		void blendPixel(LONG x, LONG y, const ByteProducts& first, const ByteProducts& second, double t);
+		template<typename DrawPixel>
+		void drawClipped(const RenderCommand2D& command, const DrawPixel& drawPixel);
 
 	private:
 		BYTE* _mOrigin;

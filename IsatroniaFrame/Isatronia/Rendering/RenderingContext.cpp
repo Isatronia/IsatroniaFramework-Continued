@@ -5,8 +5,10 @@
 // Licensed under the MIT License.
 //--------------------------------------------------------------------------------------
 #include "RenderingContext.h"
+#include "Effects/Crossfade/CrossfadePixel.h"
 
 #include <algorithm>
+#include <cmath>
 #include <stdexcept>
 #include <utility>
 
@@ -14,23 +16,40 @@ namespace Isatronia::Rendering
 {
 	namespace
 	{
-		bool InvalidCommand(const RenderCommand2D& command)
+		bool ValidImage(Resource::Image* _IMAGE)
 		{
-			Resource::Image* const image = command.image.get();
-			if (nullptr == image || !image->isLoaded())
+			if (nullptr == _IMAGE || !_IMAGE->isLoaded())
 			{
-				return true;
+				return false;
 			}
-			const RECT& rect = command.destination;
-			if (ScaleMode::Fixed != command.scaleMode && (rect.right <= rect.left || rect.bottom <= rect.top))
-			{
-				return true;
-			}
-			const Resource::ImageInfo& info = image->getImageInfo();
+			const Resource::ImageInfo& info = _IMAGE->getImageInfo();
 			const __int32 width = info.getWidth();
 			const __int32 height = info.getHeight();
-			return 0 >= width || 0 >= height
-				|| image->getImage().size() < static_cast<unsigned __int64>(width) * static_cast<unsigned __int64>(height);
+			return 0 < width && 0 < height
+				&& _IMAGE->getImage().size() >= static_cast<unsigned __int64>(width) * height;
+		}
+
+		bool ValidPair(const Crossfade& _EFFECT)
+		{
+			if (!ValidImage(_EFFECT.first.get()) || !ValidImage(_EFFECT.second.get()))
+			{
+				return false;
+			}
+			const Resource::ImageInfo& first = _EFFECT.first->getImageInfo();
+			const Resource::ImageInfo& second = _EFFECT.second->getImageInfo();
+			return first.getWidth() == second.getWidth() && first.getHeight() == second.getHeight();
+		}
+
+		bool InvalidCommand(const ImageCommand& _COMMAND)
+		{
+			if (const CrossfadeCommand* pair = std::get_if<CrossfadeCommand>(&_COMMAND))
+			{
+				return !ValidPair(pair->effect);
+			}
+			const RenderCommand2D& single = std::get<RenderCommand2D>(_COMMAND);
+			const RECT& rect = single.destination;
+			return !ValidImage(single.image.get())
+				|| (ScaleMode::Fixed != single.scaleMode && (rect.right <= rect.left || rect.bottom <= rect.top));
 		}
 	}
 
@@ -139,8 +158,20 @@ namespace Isatronia::Rendering
 		std::lock_guard lock(_mMutex);
 		if (_mRunning)
 		{
-			_mPending.commands.push_back(std::move(_CMD));
+			_mPending.commands.emplace_back(std::move(_CMD));
 		}
+	}
+
+	bool RenderingContext::submit(Crossfade _EFFECT, RECT _DESTINATION)
+	{
+		std::lock_guard lock(_mMutex);
+		if (!_mRunning || std::isnan(_EFFECT.progress) || !ValidPair(_EFFECT))
+		{
+			return false;
+		}
+		_EFFECT.progress = CrossfadeWeight(_EFFECT.progress);
+		_mPending.commands.emplace_back(CrossfadeCommand{ std::move(_EFFECT), _DESTINATION });
+		return true;
 	}
 
 	void RenderingContext::drawDebugText(__int32 _X, __int32 _Y, const std::wstring& _TEXT)

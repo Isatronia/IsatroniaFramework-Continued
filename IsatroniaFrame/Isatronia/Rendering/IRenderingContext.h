@@ -37,6 +37,10 @@ namespace Isatronia::Rendering {
 		/// Submit a 2D render command (thread-safe).
 		virtual void submit(RenderCommand2D&& cmd) = 0;
 
+		/// Queue one native-size draw. Return false without queuing if stopped, the images
+		/// are invalid or differ in size, or progress is NaN. Clamp other progress to [0, 1].
+		[[nodiscard]] virtual bool submit(Crossfade _EFFECT, RECT _DESTINATION) = 0;
+
 		/// Called before a frame's commands are submitted.
 		virtual void beginFrame() {}
 
