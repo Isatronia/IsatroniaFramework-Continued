@@ -49,7 +49,7 @@ TEST(BackendCapabilities, DDrawCapabilities)
 	TestDDApp ddApp(GetModuleHandleW(nullptr));
 	EXPECT_EQ(Rendering::BackendType::DDraw, ddApp.backendType());
 	EXPECT_FALSE(ddApp.supports(Rendering::BackendCapability::HardwareAcceleration));
-	EXPECT_FALSE(ddApp.supports(Rendering::BackendCapability::AlphaBlending));
+	EXPECT_TRUE(ddApp.supports(Rendering::BackendCapability::AlphaBlending));
 	EXPECT_FALSE(ddApp.supports(Rendering::BackendCapability::ShaderSupport));
 	EXPECT_FALSE(ddApp.supports(Rendering::BackendCapability::D3D12Support));
 	EXPECT_FALSE(ddApp.supports(Rendering::BackendCapability::MSAA));

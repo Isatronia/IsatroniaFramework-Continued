@@ -15,10 +15,10 @@
 [RenderTypes.h](../../../IsatroniaFrame/Isatronia/Rendering/RenderTypes.h) 中的单图命令 `RenderCommand2D` 适用以下模式和跳过规则。
 
 - 默认模式 `Fixed` 从目标原点按原始尺寸绘制。
-- `Repeat` 平铺目标区域。
+- `Repeat` 从目标原点平铺，边缘保留不完整的图块。
 - `Stretch` 将一幅图像缩放至填满目标区域。
 
-图像为空或未加载、源尺寸无效、像素不足、平铺或拉伸区域为空时，跳过该命令并继续处理其余命令。跳过单条命令本身不会导致呈现失败。
+按目标边界裁剪时保持采样原点不变。图像为空或未加载、源尺寸无效、像素不足、平铺或拉伸区域为空时，跳过该命令并继续处理其余命令。跳过单条命令本身不会导致呈现失败。
 
 ## 帧接口
 
@@ -26,7 +26,7 @@
 
 每个批次只消费或丢弃一次。未初始化、设备不可用或已停止时，呈现尝试立即失败。停止时清空待处理的图像、文字、请求和未取回的图像结果。恢复时不得重放已丢弃的工作。
 
-DDraw 在 `beginFrame()` 中尝试锁定表面。若 `Lock` 失败，保留错误码供 `present()` 报告。
+DDraw 在 `beginFrame()` 中尝试锁定[呈现源](directdraw.zh.md#呈现与捕获)。若 `Lock` 失败，保留错误码供 `present()` 报告。
 
 | 后端 | 在 `present` 中 | 在 `endFrame` 中 |
 |---|---|---|
@@ -53,8 +53,8 @@ DDraw 在 `beginFrame()` 中尝试锁定表面。若 `Lock` 失败，保留错�
 | 请求时的条件 | 返回值 | 处理 |
 |---|---|---|
 | 未初始化、已停止或已知设备不可用 | `Unavailable` | 不登记请求 |
-| 正常运行但不支持 CPU 回读（DDraw） | `Unsupported` | 不登记请求 |
-| 正常运行且支持 CPU 回读（D3D12） | `Accepted` | 为下一次呈现尝试登记捕获 |
+| 正常运行但不支持 CPU 回读 | `Unsupported` | 不登记请求 |
+| 正常运行且支持 CPU 回读（D3D12 和 DDraw） | `Accepted` | 为下一次呈现尝试登记捕获 |
 
 同一批次内请求幂等。回读保持可用时，重复调用均返回 `Accepted`，共享一次捕获和一份只能取回一次的结果。`present` 取出含回读请求的批次时，丢弃上一份未取回的结果。分界后的请求归入下一批次。未请求时不捕获，也不增加回读等待。
 
@@ -64,6 +64,6 @@ DDraw 在 `beginFrame()` 中尝试锁定表面。若 `Lock` 失败，保留错�
 
 ## 后端行为与能力
 
-D3D12 声明 `HardwareAcceleration`、`AlphaBlending`、`ShaderSupport` 和 `D3D12Support`。DDraw 未声明可选能力。这些声明不能衡量硬件性能。
+D3D12 声明 `HardwareAcceleration`、`AlphaBlending`、`ShaderSupport` 和 `D3D12Support`。DDraw 仅为[软件合成](directdraw.zh.md#直通-alpha)声明 `AlphaBlending`，其 `supports(HardwareAcceleration)` 返回 `false`。这些声明不能衡量硬件性能。
 
-`D3D12Device` 持有设备、DXGI 交换链和调试层。`D3D12FrameRing` 管理逐帧分配器、围栏和延迟释放。`D3D12Renderer` 在三种模式下均使用直通 Alpha 混合。复用纹理缓存要求同一存活图像的 ID、版本、宽高一致。复用已释放的 ID 时不得复用旧像素。精灵管线在呈现前用 8×8 ASCII 图集绘制调试文字（`0x20`–`0x7E`，范围外显示方框），不依赖 GDI、Direct2D 或 DirectWrite。`DDBackend` 保留 DirectDraw 表面处理和自身的文字叠加方式。
+`D3D12Device` 持有设备、DXGI 交换链和调试层。`D3D12FrameRing` 管理逐帧分配器、围栏和延迟释放。`D3D12Renderer` 对单图使用直通 Alpha 混合，`Fixed` 和 `Repeat` 采用点采样，`Stretch` 采用线性过滤并钳制边缘。复用纹理缓存要求同一存活图像的 ID、版本、宽高一致。复用已释放的 ID 时不得复用旧像素。精灵管线在捕获和呈现前用 8×8 ASCII 图集绘制调试文字（`0x20`–`0x7E`，范围外显示方框），不依赖 GDI、Direct2D 或 DirectWrite。
