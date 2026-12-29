@@ -7,8 +7,10 @@
 #include <gtest/gtest.h>
 
 #include <atomic>
+#include <cstdlib>
 #include <iostream>
 #include <memory>
+#include <new>
 #include <stdexcept>
 #include <thread>
 #include <utility>
@@ -362,6 +364,125 @@ TEST(D3D12Rendering, CrossfadeReusesBothTexturesAndRefreshesOnlyChangedInput)
 	draw(0.5, 5, { 128, 255, 128, 255 });
 	pair.first = pair.second;
 	draw(0.5, 5, { 0, 255, 0, 255 });
+}
+
+namespace
+{
+	// Only the rendering test thread arms this counter, and only across renderFrame().
+	thread_local size_t g_failAllocation = 0;
+	thread_local bool g_signaled = false;
+
+	HRESULT ArmFailureAfterSignal(ID3D12CommandQueue* _QUEUE, ID3D12Fence* _FENCE, UINT64 _VALUE) noexcept
+	{
+		const HRESULT hr = _QUEUE->Signal(_FENCE, _VALUE);
+		if (FAILED(hr) || 0 == g_failAllocation)
+		{
+			return hr;
+		}
+		// Finish GPU work first so even a regression cannot release an in-flight upload.
+		const HRESULT wait = _FENCE->SetEventOnCompletion(_VALUE, nullptr);
+		if (SUCCEEDED(wait))
+		{
+			g_signaled = true;
+			g_failAllocation = 1;
+		}
+		return wait;
+	}
+} // namespace
+
+void* operator new(size_t _SIZE)
+{
+	// MSVC checked iterators allocate a two-pointer proxy in noexcept constructors.
+	// Exclude that size during Debug recording only. Check every allocation after Signal.
+	const bool proxy = 0 != _ITERATOR_DEBUG_LEVEL && 2 * sizeof(void*) == _SIZE && !g_signaled;
+	if (0 != g_failAllocation && !proxy && 0 == --g_failAllocation)
+	{
+		throw std::bad_alloc();
+	}
+	if (void* memory = std::malloc(0 == _SIZE ? 1 : _SIZE))
+	{
+		return memory;
+	}
+	throw std::bad_alloc();
+}
+
+void operator delete(void* _MEMORY) noexcept
+{
+	std::free(_MEMORY);
+}
+
+void operator delete(void* _MEMORY, size_t) noexcept
+{
+	std::free(_MEMORY);
+}
+
+TEST(D3D12Rendering, CrossfadeRecoversFromAllocationFailuresWithoutLosingDescriptors)
+{
+	using Framework::ObserverPtr;
+	using Resource::Image;
+	const HWND window = CreateWindowExW(0, L"STATIC", L"", WS_POPUP, 0, 0, 64, 64,
+		nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+	ASSERT_NE(nullptr, window);
+	ScopeExit cleanup([window]() { DestroyWindow(window); });
+	Rendering::D3D12Device device;
+	Rendering::D3D12FrameRing frames(ArmFailureAfterSignal);
+	Rendering::D3D12Renderer renderer;
+	ScopeExit stop([&]()
+	{
+		g_failAllocation = 0;
+		g_signaled = false;
+		frames.shutdown(device.commandQueue());
+	});
+	ASSERT_TRUE(device.initialize(window, 64, 64));
+	ASSERT_TRUE(frames.initialize(device.device(), Rendering::D3D12Device::BufferCount));
+	ASSERT_TRUE(renderer.initialize(device, frames));
+
+	constexpr size_t count = Rendering::D3D12Renderer::MaxDescriptors - 1;
+	std::vector<Image> images(count);
+	for (Image& _IMAGE : images)
+	{
+		PopulateSolidImage(_IMAGE, 1, 1, 255, 0, 0, 255);
+	}
+	SetTestPixel(images[1], 0, { 0, 0, 255, 255 });
+	Rendering::RenderBatch batch;
+	batch.commands.emplace_back(Rendering::CrossfadeCommand{
+		{ ObserverPtr<Image>(&images[0]), ObserverPtr<Image>(&images[1]), 0.5 }, {} });
+	const unsigned __int32 index = device.currentBackBufferIndex();
+
+	// Fail successive recording allocations until the pair reaches Signal. From then
+	// until renderFrame returns, even one allocation would consume the armed failure.
+	for (size_t attempt = 1; ; ++attempt)
+	{
+		SCOPED_TRACE(attempt);
+		g_failAllocation = attempt;
+		const bool rendered = renderer.renderFrame(device, frames, index, batch.commands, batch.debugTexts);
+		const size_t remaining = std::exchange(g_failAllocation, 0);
+		const bool signaled = std::exchange(g_signaled, false);
+		ASSERT_EQ(rendered, signaled);
+		if (rendered)
+		{
+			ASSERT_EQ(1U, remaining);
+			std::cout << "Failed recording attempts before successful Signal: " << attempt - 1 << '\n';
+			ASSERT_LT(1U, attempt);
+			break;
+		}
+		ASSERT_EQ(0U, remaining);
+		ASSERT_EQ(0ULL, renderer.imageUploadCount());
+		ASSERT_FALSE(frames.requiresGpuIdle());
+	}
+	ASSERT_EQ(2ULL, renderer.imageUploadCount());
+
+	// Reuse the pair and require every other image slot, without an empty frame or a reset.
+	for (size_t i = 2; count > i; ++i)
+	{
+		batch.commands.emplace_back(Rendering::RenderCommand2D{ ObserverPtr<Image>(&images[i]), { 1, 0, 2, 1 } });
+	}
+	ASSERT_TRUE(renderer.renderFrame(device, frames, index, batch.commands, batch.debugTexts, true));
+	EXPECT_EQ(count, renderer.imageUploadCount());
+	Rendering::ReadbackImage result;
+	ASSERT_TRUE(renderer.consumeReadback(device, frames, result));
+	ExpectCrossfadePixel(result, 0, 0, { 128, 0, 128, 255 });
+	ExpectCrossfadePixel(result, 1, 0, { 255, 0, 0, 255 });
 }
 
 TEST(D3D12Rendering, CrossfadeReclaimsDescriptorsWithoutReadbackOrEmptyFrame)

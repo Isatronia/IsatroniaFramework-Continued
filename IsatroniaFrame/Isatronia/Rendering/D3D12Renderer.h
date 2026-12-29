@@ -91,6 +91,7 @@ namespace Isatronia::Rendering
 			unsigned __int64 capacityBytes = 0;
 		};
 
+		void discardEmptyCacheEntries() noexcept;
 		bool createRootSignature(ID3D12Device* device);
 		bool createPipelineState(ID3D12Device* device);
 		bool createFontAtlas(D3D12Device& device, D3D12FrameRing& frameRing);

@@ -15,6 +15,7 @@
 #include <limits>
 #include <new>
 #include <unordered_set>
+#include <utility>
 
 namespace Isatronia::Rendering
 {
@@ -421,6 +422,7 @@ namespace Isatronia::Rendering
 		const std::vector<ImageCommand>& commands,
 		const std::vector<DebugText2D>& debugTexts,
 		bool captureReadback)
+	try
 	{
 		if (!_mInitialized
 			|| !device.isInitialized()
@@ -463,22 +465,11 @@ namespace Isatronia::Rendering
 		}
 
 		decltype(_mTextureCache) stagedUpdates;
-		std::vector<unsigned __int32> allocatedSlots;
-		std::vector<Microsoft::WRL::ComPtr<ID3D12Resource>> stagedUploadBuffers;
-		std::vector<Microsoft::WRL::ComPtr<ID3D12Resource>> stagedNewTextures;
-		std::vector<Microsoft::WRL::ComPtr<ID3D12Resource>> retiredTextures;
+		// Until a successful Signal, every new slot belongs to this frame, including
+		// on allocation failure. The next beginFrame reclaims it after any required wait.
+		std::vector<unsigned __int32>& allocatedSlots = _mPendingFreeSlots[frameIndex];
 		std::vector<unsigned __int32> retiredSlots;
 		std::unordered_set<TextureKey, TextureKeyHash> usedThisFrame;
-
-		auto rollbackBeforeSubmit = [&]()
-		{
-			frameRing.discardCurrentRecording();
-			for (unsigned __int32 _SLOT : allocatedSlots)
-			{
-				_mFreeDescriptorSlots.push_back(_SLOT);
-			}
-			allocatedSlots.clear();
-		};
 
 		ID3D12Device* const pDevice = device.device();
 		std::vector<SpriteVertex> vertices;
@@ -499,7 +490,7 @@ namespace Isatronia::Rendering
 			unsigned __int32 pending = frameRing.frameCount();
 			for (unsigned __int32 i = 0; i < frameRing.frameCount(); ++i)
 			{
-				if (_mPendingFreeSlots[i].empty())
+				if (i == frameIndex || _mPendingFreeSlots[i].empty())
 				{
 					continue;
 				}
@@ -632,14 +623,15 @@ namespace Isatronia::Rendering
 			uploadBuffer->Unmap(0, nullptr);
 
 			const unsigned __int32 newSlot = _mFreeDescriptorSlots.back();
-			_mFreeDescriptorSlots.pop_back();
 			allocatedSlots.push_back(newSlot);
-			stagedUploadBuffers.push_back(uploadBuffer);
-			stagedNewTextures.push_back(newTexture);
+			_mFreeDescriptorSlots.pop_back();
 
+			// ExecuteCommandLists may succeed even when Signal fails. Pin both resources
+			// before recording their copy, while growing the frame's release list is safe.
+			frameRing.deferRelease(frameIndex, uploadBuffer);
+			frameRing.deferRelease(frameIndex, newTexture);
 			if (stagedIt != stagedUpdates.end())
 			{
-				retiredTextures.push_back(stagedIt->second.texture);
 				retiredSlots.push_back(stagedIt->second.descriptorSlot);
 			}
 
@@ -690,7 +682,7 @@ namespace Isatronia::Rendering
 			if (!resolveTexture(first, item.descriptorSlot)
 				|| (pair && !resolveTexture(*pair->effect.second, item.secondSlot)))
 			{
-				rollbackBeforeSubmit();
+				frameRing.discardCurrentRecording();
 				return false;
 			}
 			if (pair)
@@ -701,7 +693,7 @@ namespace Isatronia::Rendering
 			const __int32 texHeight = first.getImageInfo().getHeight();
 			if (vertices.size() > static_cast<size_t>((std::numeric_limits<unsigned __int32>::max)() - 6u))
 			{
-				rollbackBeforeSubmit();
+				frameRing.discardCurrentRecording();
 				return false;
 			}
 
@@ -770,7 +762,7 @@ namespace Isatronia::Rendering
 
 				if (vertices.size() > static_cast<size_t>((std::numeric_limits<unsigned __int32>::max)() - 6u))
 				{
-					rollbackBeforeSubmit();
+					frameRing.discardCurrentRecording();
 					return false;
 				}
 
@@ -808,7 +800,7 @@ namespace Isatronia::Rendering
 			if (requiredVertexBytes > static_cast<unsigned __int64>((std::numeric_limits<UINT>::max)())
 				|| requiredVertexBytes > static_cast<unsigned __int64>((std::numeric_limits<size_t>::max)()))
 			{
-				rollbackBeforeSubmit();
+				frameRing.discardCurrentRecording();
 				return false;
 			}
 
@@ -834,7 +826,7 @@ namespace Isatronia::Rendering
 					D3D12_RESOURCE_STATE_GENERIC_READ,
 					newVb))
 				{
-					rollbackBeforeSubmit();
+					frameRing.discardCurrentRecording();
 					return false;
 				}
 
@@ -850,7 +842,7 @@ namespace Isatronia::Rendering
 			const D3D12_RANGE emptyReadRange{ 0, 0 };
 			if (FAILED(frameVb.resource->Map(0, &emptyReadRange, &pMapped)) || nullptr == pMapped)
 			{
-				rollbackBeforeSubmit();
+				frameRing.discardCurrentRecording();
 				return false;
 			}
 			std::memcpy(pMapped, vertices.data(), static_cast<size_t>(requiredVertexBytes));
@@ -1019,45 +1011,27 @@ namespace Isatronia::Rendering
 			pCmdList->ResourceBarrier(1, &toPresentBarrier);
 		}
 
-		// Finish eviction before identifying old versions. Grow the lists while rollback is still safe.
-		try
+		// Eviction is finished. Allocate missing cache nodes now, leaving existing
+		// entries intact until Signal succeeds. Empty nodes never own a descriptor.
+		for (const auto& [id, entry] : stagedUpdates)
 		{
-			for (const auto& [id, entry] : stagedUpdates)
+			const auto [cached, inserted] = _mTextureCache.try_emplace(id);
+			if (!inserted)
 			{
-				const auto cached = _mTextureCache.find(id);
-				if (_mTextureCache.end() != cached)
-				{
-					retiredTextures.push_back(cached->second.texture);
-					retiredSlots.push_back(cached->second.descriptorSlot);
-				}
+				frameRing.deferRelease(frameIndex, cached->second.texture);
+				retiredSlots.push_back(cached->second.descriptorSlot);
 			}
-		}
-		catch (const std::bad_alloc&)
-		{
-			rollbackBeforeSubmit();
-			return false;
 		}
 
 		if (!frameRing.submitAndSignal(device.commandQueue(), frameIndex))
 		{
-			// submitAndSignal() may have failed after ExecuteCommandLists(), so keep new resources and slots alive.
-			for (Microsoft::WRL::ComPtr<ID3D12Resource>& _UPLOAD : stagedUploadBuffers)
-			{
-				frameRing.deferRelease(frameIndex, _UPLOAD);
-			}
-			for (Microsoft::WRL::ComPtr<ID3D12Resource>& _TEX : stagedNewTextures)
-			{
-				frameRing.deferRelease(frameIndex, _TEX);
-			}
-			for (unsigned __int32 _SLOT : allocatedSlots)
-			{
-				_mPendingFreeSlots[frameIndex].push_back(_SLOT);
-			}
+			discardEmptyCacheEntries();
 			return false;
 		}
 
-		// Commit transactional Phase A state only after submission and fence signal succeed.
-		_mImageUploadCount += stagedUploadBuffers.size();
+		// No container growth after ExecuteCommandLists, even on the failure path.
+		_mImageUploadCount += allocatedSlots.size();
+		allocatedSlots.swap(retiredSlots);
 		const unsigned __int64 submitted = frameRing.submittedFence(frameIndex);
 		for (const TextureKey& _KEY : usedThisFrame)
 		{
@@ -1066,19 +1040,7 @@ namespace Isatronia::Rendering
 		for (auto& [id, entry] : stagedUpdates)
 		{
 			entry.lastUsedFence = submitted;
-			_mTextureCache[id] = entry;
-		}
-		for (Microsoft::WRL::ComPtr<ID3D12Resource>& _UPLOAD : stagedUploadBuffers)
-		{
-			frameRing.deferRelease(frameIndex, _UPLOAD);
-		}
-		for (Microsoft::WRL::ComPtr<ID3D12Resource>& _TEX : retiredTextures)
-		{
-			frameRing.deferRelease(frameIndex, _TEX);
-		}
-		for (unsigned __int32 _SLOT : retiredSlots)
-		{
-			_mPendingFreeSlots[frameIndex].push_back(_SLOT);
+			_mTextureCache.at(id) = std::move(entry);
 		}
 
 		if (readbackRecorded)
@@ -1090,6 +1052,17 @@ namespace Isatronia::Rendering
 		}
 
 		return true;
+	}
+	catch (const std::bad_alloc&)
+	{
+		frameRing.discardCurrentRecording();
+		discardEmptyCacheEntries();
+		return false;
+	}
+
+	void D3D12Renderer::discardEmptyCacheEntries() noexcept
+	{
+		std::erase_if(_mTextureCache, [](const auto& _ITEM) { return nullptr == _ITEM.second.texture; });
 	}
 
 	bool D3D12Renderer::consumeReadback(D3D12Device& device, D3D12FrameRing& frameRing, ReadbackImage& outImage)
