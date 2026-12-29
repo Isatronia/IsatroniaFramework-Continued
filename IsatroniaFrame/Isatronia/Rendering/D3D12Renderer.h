@@ -19,7 +19,7 @@
 
 #include "D3D12Device.h"
 #include "D3D12Frame.h"
-#include "RenderTypes.h"
+#include "IRenderBackend.h"
 
 namespace Isatronia::Rendering
 {
@@ -42,7 +42,7 @@ namespace Isatronia::Rendering
 			D3D12Device& device,
 			D3D12FrameRing& frameRing,
 			unsigned __int32 frameIndex,
-			const std::vector<RenderCommand2D>& commands,
+			const std::vector<ImageCommand>& commands,
 			const std::vector<DebugText2D>& debugTexts,
 			bool captureReadback = false);
 		/// Waits for GPU idle, converts the pending BGRA8 readback into RGBA8, and clears pending state.

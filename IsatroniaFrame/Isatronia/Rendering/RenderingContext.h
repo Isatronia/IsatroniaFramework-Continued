@@ -29,6 +29,7 @@ namespace Isatronia::Rendering
 
 		void beginFrame() override;
 		void submit(RenderCommand2D&& _CMD) override;
+		[[nodiscard]] bool submit(Crossfade _EFFECT, RECT _DESTINATION) override;
 		void drawDebugText(__int32 _X, __int32 _Y, const std::wstring& _TEXT) override;
 		void present() override;
 		void endFrame() override;

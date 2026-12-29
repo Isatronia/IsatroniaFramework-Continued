@@ -9,14 +9,23 @@
 #include "IRenderingContext.h"
 
 #include <optional>
+#include <variant>
 #include <vector>
 
 namespace Isatronia::Rendering
 {
+	struct CrossfadeCommand
+	{
+		Crossfade effect;
+		RECT destination;
+	};
+
+	using ImageCommand = std::variant<RenderCommand2D, CrossfadeCommand>;
+
 	/// The context detaches one batch at present. Image observers borrow their targets.
 	struct RenderBatch
 	{
-		std::vector<RenderCommand2D> commands;
+		std::vector<ImageCommand> commands;
 		std::vector<DebugText2D> debugTexts;
 		bool captureReadback = false;
 	};

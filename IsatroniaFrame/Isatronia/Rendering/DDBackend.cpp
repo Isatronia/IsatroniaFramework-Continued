@@ -228,9 +228,14 @@ namespace Isatronia::Rendering
 
 		try
 		{
-			for (const RenderCommand2D& _COMMAND : batch.commands)
+			for (const ImageCommand& _COMMAND : batch.commands)
 			{
-				renderTargetWithTiling(_COMMAND);
+				const RenderCommand2D* single = std::get_if<RenderCommand2D>(&_COMMAND);
+				if (nullptr == single)
+				{
+					return EarlyFailure(E_NOTIMPL);
+				}
+				renderTargetWithTiling(*single);
 			}
 			// GDI needs only the overlay after Blt or Flip. The context releases the batch on return.
 			_mOverlay = batch.debugTexts;

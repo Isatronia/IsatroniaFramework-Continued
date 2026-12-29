@@ -419,7 +419,7 @@ namespace Isatronia::Rendering
 		D3D12Device& device,
 		D3D12FrameRing& frameRing,
 		unsigned __int32 frameIndex,
-		const std::vector<RenderCommand2D>& commands,
+		const std::vector<ImageCommand>& commands,
 		const std::vector<DebugText2D>& debugTexts,
 		bool captureReadback)
 	{
@@ -506,16 +506,22 @@ namespace Isatronia::Rendering
 		const float whiteTint[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
 
 		// Phase A: Resolve/upload textures using transactional staging before entering the render target pass.
-		for (const RenderCommand2D& _CMD : commands)
+		for (const ImageCommand& _COMMAND : commands)
 		{
-			Resource::Image* const pImage = _CMD.image.get();
+			if (!std::holds_alternative<RenderCommand2D>(_COMMAND))
+			{
+				rollbackBeforeSubmit();
+				return false;
+			}
+			const RenderCommand2D& command = std::get<RenderCommand2D>(_COMMAND);
+			Resource::Image* const pImage = command.image.get();
 			if (nullptr == pImage || !pImage->isLoaded())
 			{
 				continue;
 			}
 
-			if ((ScaleMode::Repeat == _CMD.scaleMode || ScaleMode::Stretch == _CMD.scaleMode)
-				&& (_CMD.destination.right <= _CMD.destination.left || _CMD.destination.bottom <= _CMD.destination.top))
+			if ((ScaleMode::Repeat == command.scaleMode || ScaleMode::Stretch == command.scaleMode)
+				&& (command.destination.right <= command.destination.left || command.destination.bottom <= command.destination.top))
 			{
 				continue;
 			}
@@ -723,15 +729,15 @@ namespace Isatronia::Rendering
 				return false;
 			}
 
-			const float left = static_cast<float>(_CMD.destination.left);
-			const float top = static_cast<float>(_CMD.destination.top);
+			const float left = static_cast<float>(command.destination.left);
+			const float top = static_cast<float>(command.destination.top);
 			float right = 0.0f;
 			float bottom = 0.0f;
 			float u1 = 1.0f;
 			float v1 = 1.0f;
 			unsigned __int32 samplerMode = 0;
 
-			switch (_CMD.scaleMode)
+			switch (command.scaleMode)
 			{
 			case ScaleMode::Fixed:
 				right = left + static_cast<float>(texWidth);
@@ -741,15 +747,15 @@ namespace Isatronia::Rendering
 				samplerMode = 0;
 				break;
 			case ScaleMode::Repeat:
-				right = static_cast<float>(_CMD.destination.right);
-				bottom = static_cast<float>(_CMD.destination.bottom);
+				right = static_cast<float>(command.destination.right);
+				bottom = static_cast<float>(command.destination.bottom);
 				u1 = (right - left) / static_cast<float>(texWidth);
 				v1 = (bottom - top) / static_cast<float>(texHeight);
 				samplerMode = 0;
 				break;
 			case ScaleMode::Stretch:
-				right = static_cast<float>(_CMD.destination.right);
-				bottom = static_cast<float>(_CMD.destination.bottom);
+				right = static_cast<float>(command.destination.right);
+				bottom = static_cast<float>(command.destination.bottom);
 				u1 = 1.0f;
 				v1 = 1.0f;
 				samplerMode = 1;
