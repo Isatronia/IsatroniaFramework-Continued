@@ -846,6 +846,11 @@ TEST(D3D12Rendering, SignalFailureBlocksReadbackUntilResize)
 		nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
 	ASSERT_NE(nullptr, window);
 	ScopeExit cleanup([window]() { DestroyWindow(window); });
+	Resource::Image first, second;
+	PopulateSolidImage(first, 1, 1, 255, 0, 0, 255);
+	PopulateSolidImage(second, 1, 1, 0, 0, 255, 255);
+	const Rendering::Crossfade pair{ Framework::ObserverPtr<Resource::Image>(&first),
+		Framework::ObserverPtr<Resource::Image>(&second), 0.5 };
 	auto backend = std::make_unique<SignalFailureBackend>();
 	SignalFailureBackend& device = *backend;
 	Rendering::RenderingContext context(std::move(backend));
@@ -860,8 +865,10 @@ TEST(D3D12Rendering, SignalFailureBlocksReadbackUntilResize)
 	};
 
 	ASSERT_EQ(ReadbackRequestResult::Accepted, context.requestNextFrameReadback());
+	ASSERT_TRUE(context.submit(pair, {}));
 	device.failNextSignal();
 	ASSERT_TRUE(TimingRecordFailed(frame()));
+	EXPECT_EQ(0ULL, device.imageUploadCount());
 	EXPECT_FALSE(device.isAvailable());
 	EXPECT_FALSE(context.takeLastReadback(image));
 	for (unsigned __int32 i = 0; i < 2; ++i)
@@ -878,11 +885,15 @@ TEST(D3D12Rendering, SignalFailureBlocksReadbackUntilResize)
 	context.resize(192, 128);
 	ASSERT_TRUE(device.isAvailable());
 	ASSERT_TRUE(TimingRecordSucceeded(frame()));
+	EXPECT_EQ(0ULL, device.imageUploadCount());
 	EXPECT_FALSE(context.takeLastReadback(image));
 	ASSERT_EQ(ReadbackRequestResult::Accepted, context.requestNextFrameReadback());
+	ASSERT_TRUE(context.submit(pair, {}));
 	ASSERT_TRUE(TimingRecordSucceeded(frame()));
+	EXPECT_EQ(2ULL, device.imageUploadCount());
 	ASSERT_TRUE(context.takeLastReadback(image));
 	EXPECT_EQ(5ULL, image.frameIndex);
+	ExpectCrossfadePixel(image, 0, 0, { 128, 0, 128, 255 });
 	EXPECT_EQ(192U, image.width);
 	EXPECT_EQ(128U, image.height);
 }

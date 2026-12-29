@@ -1019,6 +1019,25 @@ namespace Isatronia::Rendering
 			pCmdList->ResourceBarrier(1, &toPresentBarrier);
 		}
 
+		// Finish eviction before identifying old versions. Grow the lists while rollback is still safe.
+		try
+		{
+			for (const auto& [id, entry] : stagedUpdates)
+			{
+				const auto cached = _mTextureCache.find(id);
+				if (_mTextureCache.end() != cached)
+				{
+					retiredTextures.push_back(cached->second.texture);
+					retiredSlots.push_back(cached->second.descriptorSlot);
+				}
+			}
+		}
+		catch (const std::bad_alloc&)
+		{
+			rollbackBeforeSubmit();
+			return false;
+		}
+
 		if (!frameRing.submitAndSignal(device.commandQueue(), frameIndex))
 		{
 			// submitAndSignal() may have failed after ExecuteCommandLists(), so keep new resources and slots alive.
@@ -1046,15 +1065,8 @@ namespace Isatronia::Rendering
 		}
 		for (auto& [id, entry] : stagedUpdates)
 		{
-			// A replaced version may already have been evicted to make space during recording.
-			CachedTexture& previous = _mTextureCache[id];
-			if (nullptr != previous.texture)
-			{
-				retiredTextures.push_back(previous.texture);
-				retiredSlots.push_back(previous.descriptorSlot);
-			}
 			entry.lastUsedFence = submitted;
-			previous = entry;
+			_mTextureCache[id] = entry;
 		}
 		for (Microsoft::WRL::ComPtr<ID3D12Resource>& _UPLOAD : stagedUploadBuffers)
 		{
