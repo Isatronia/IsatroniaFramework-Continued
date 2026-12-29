@@ -36,16 +36,28 @@ namespace Isatronia::Rendering
 		double a;
 	};
 
+	// Retain both integer endpoints when a surface needs an exact rounding decision.
+	struct ByteProducts
+	{
+		unsigned __int32 r;
+		unsigned __int32 g;
+		unsigned __int32 b;
+		unsigned __int32 a;
+	};
+
+	[[nodiscard]] inline ByteProducts PremultiplyBytes(const Resource::RGBAInfo& _PIXEL) noexcept
+	{
+		const unsigned __int32 a = _PIXEL.a;
+		return { _PIXEL.r * a, _PIXEL.g * a, _PIXEL.b * a, a };
+	}
+
 	[[nodiscard]] inline PremultipliedByteProducts CrossfadeByteProducts(
 		const Resource::RGBAInfo& _A, const Resource::RGBAInfo& _B, double _PROGRESS) noexcept
 	{
+		const ByteProducts a = PremultiplyBytes(_A);
+		const ByteProducts b = PremultiplyBytes(_B);
 		const double t = CrossfadeWeight(_PROGRESS);
-		const auto channel = [&](unsigned __int8 _X, unsigned __int8 _Y)
-		{
-			return std::lerp(static_cast<double>(_A.a) * _X, static_cast<double>(_B.a) * _Y, t);
-		};
-		return { channel(_A.r, _B.r), channel(_A.g, _B.g), channel(_A.b, _B.b),
-			std::lerp(static_cast<double>(_A.a), static_cast<double>(_B.a), t) };
+		return { std::lerp(a.r, b.r, t), std::lerp(a.g, b.g, t), std::lerp(a.b, b.b, t), std::lerp(a.a, b.a, t) };
 	}
 
 	[[nodiscard]] inline PremultipliedPixel CrossfadePixel(

@@ -9,6 +9,8 @@
 
 #include <gtest/gtest.h>
 
+#include <cmath>
+
 namespace
 {
 	using Isatronia::Rendering::CrossfadePixel;
@@ -95,6 +97,33 @@ namespace
 		const Rgba8 expected{ 8, 7, 8, 71 };
 		EXPECT_EQ(expected, ReferenceCrossfade(transparent, color, background, 0.5));
 		EXPECT_EQ(expected, ReferenceCrossfade(color, transparent, background, 0.5));
+	}
+
+	TEST(CrossfadeReference, RoundsInvariantHalfUpAtNonMidpoints)
+	{
+		// Both endpoint composites have red 42.5, so every mixture does too.
+		const Rgba8 a{ 138, 0, 0, 64 };
+		const Rgba8 b{ 53, 0, 0, 192 };
+		const Rgba8 d{ 0, 0, 0, 192 };
+		EXPECT_EQ((Rgba8{ 43, 0, 0, 214 }), ReferenceCrossfade(a, b, d, 0.2));
+		EXPECT_EQ((Rgba8{ 43, 0, 0, 217 }), ReferenceCrossfade(a, b, d, 0.3));
+		EXPECT_EQ((Rgba8{ 43, 0, 0, 220 }), ReferenceCrossfade(a, b, d, 0.4));
+	}
+
+	TEST(CrossfadeReference, DistinguishesAdjacentProgressValuesAtAHalf)
+	{
+		const double below = std::nextafter(0.25, 0.0);
+		const double above = std::nextafter(0.25, 1.0);
+		const Rgba8 a{ 42, 43, 0, 255 };
+		const Rgba8 b{ 44, 41, 0, 255 };
+		EXPECT_EQ((Rgba8{ 42, 43, 0, 255 }), ReferenceCrossfade(a, b, {}, below));
+		EXPECT_EQ((Rgba8{ 43, 43, 0, 255 }), ReferenceCrossfade(a, b, {}, 0.25));
+		EXPECT_EQ((Rgba8{ 43, 42, 0, 255 }), ReferenceCrossfade(a, b, {}, above));
+		const Rgba8 low{ 0, 0, 0, 50 };
+		const Rgba8 high{ 0, 0, 0, 52 };
+		EXPECT_EQ(50, ReferenceCrossfade(low, high, {}, below)[3]);
+		EXPECT_EQ(51, ReferenceCrossfade(low, high, {}, 0.25)[3]);
+		EXPECT_EQ(51, ReferenceCrossfade(low, high, {}, above)[3]);
 	}
 
 	TEST(CrossfadeReference, CompositesOnceBeforeRounding)
