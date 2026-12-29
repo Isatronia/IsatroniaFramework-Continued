@@ -13,10 +13,10 @@ Application code borrows [IRenderingContext](../../../IsatroniaFrame/Isatronia/R
 [RenderTypes.h](../../../IsatroniaFrame/Isatronia/Rendering/RenderTypes.h) defines `RenderCommand2D`. Each command carries a borrowed image, destination `RECT` and scaling mode. Keep the [observer](../framework/architecture.md) and its image valid until consumption or discard. Do not release or relocate the image while queued.
 
 - `Fixed` draws at native size from the destination origin by default.
-- `Repeat` tiles the destination.
+- `Repeat` tiles from the destination origin, including partial edge tiles.
 - `Stretch` scales one image to fill the destination.
 
-Skip a null or unloaded image, invalid source dimensions, insufficient pixels or an empty tiling or scaling area. Continue with the remaining commands. Skipping a command alone does not fail presentation.
+Clip to the target without shifting the sampling origin. Skip a null or unloaded image, invalid source dimensions, insufficient pixels or an empty tiling or scaling area. Continue with the remaining commands. Skipping a command alone does not fail presentation.
 
 ## Frame interface
 
@@ -24,7 +24,7 @@ Call `beginFrame()`, enqueue images with `submit(RenderCommand2D&&)` and overlay
 
 Consume or discard each batch exactly once. Attempts before initialization, with an unavailable device or while stopped fail immediately. Stop clears pending images, text, requests and unread captures. Recovery must never replay discarded work.
 
-On DDraw, `beginFrame()` attempts to lock the surface. Preserve any `Lock` error for `present()`.
+On DDraw, `beginFrame()` attempts to lock the [presentation source](directdraw.md#presentation-and-capture). Preserve any `Lock` error for `present()`.
 
 | Backend | During `present` | During `endFrame` |
 |---|---|---|
@@ -51,8 +51,8 @@ Check the context before the backend capability. Report the first matching resul
 | Condition at request time | Result | Effect |
 |---|---|---|
 | Uninitialized, stopped or device known to be unavailable | `Unavailable` | Do not register a request |
-| Running without CPU readback support (DDraw) | `Unsupported` | Do not register a request |
-| Running with CPU readback support (D3D12) | `Accepted` | Register capture for the next presentation attempt |
+| Running without CPU readback support | `Unsupported` | Do not register a request |
+| Running with CPU readback support (D3D12 and DDraw) | `Accepted` | Register capture for the next presentation attempt |
 
 Requests are idempotent within a batch. While readback remains available, repeated calls return `Accepted` and share one capture and one consumable result. When `present` takes a batch with a request, discard the previous unread result. Later requests belong to the next batch. Without a request, skip capture and any extra wait for it.
 
@@ -62,6 +62,6 @@ A successful take transfers the shared `ReadbackImage` to `out` once, even with 
 
 ## Backend behavior and capabilities
 
-D3D12 declares `HardwareAcceleration`, `AlphaBlending`, `ShaderSupport` and `D3D12Support`. DDraw declares no optional capabilities. These declarations do not measure hardware performance.
+D3D12 declares `HardwareAcceleration`, `AlphaBlending`, `ShaderSupport` and `D3D12Support`. DDraw declares only `AlphaBlending` for [software composition](directdraw.md#straight-alpha). Its `supports(HardwareAcceleration)` returns `false`. These declarations do not measure hardware performance.
 
-`D3D12Device` owns the device, DXGI swapchain and debug layer. `D3D12FrameRing` manages per-frame allocators, fences and deferred release. `D3D12Renderer` uses straight alpha for all three modes. A cached texture requires the same live image ID, revision, width and height. Reusing a released ID must never reuse stale pixels. Before presentation the sprite pipeline draws debug text with an 8×8 ASCII atlas (`0x20`–`0x7E`, visible box otherwise) without GDI, Direct2D or DirectWrite. `DDBackend` retains DirectDraw surface handling and its own text overlay.
+`D3D12Device` owns the device, DXGI swapchain and debug layer. `D3D12FrameRing` manages per-frame allocators, fences and deferred release. `D3D12Renderer` uses straight alpha, point sampling for `Fixed` and `Repeat`, and linear filtering with clamped edges for `Stretch`. A cached texture requires the same live image ID, revision, width and height. Reusing a released ID must never reuse stale pixels. Before capture and presentation the sprite pipeline draws debug text with an 8×8 ASCII atlas (`0x20`–`0x7E`, visible box otherwise) without GDI, Direct2D or DirectWrite.

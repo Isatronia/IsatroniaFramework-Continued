@@ -7,6 +7,8 @@
 #include <gtest/gtest.h>
 
 #include <memory>
+#include <new>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -205,7 +207,7 @@ namespace
 			++mBatches;
 			mCommands = _BATCH.commands.size();
 			mOverlays = _BATCH.debugTexts.size();
-			mCaptureRequested = mCaptureRequested || _BATCH.captureReadback;
+			mCaptureRequested = _BATCH.captureReadback;
 			return DDBackend::present(_BATCH);
 		}
 
@@ -232,10 +234,20 @@ namespace
 			return FAILED(hr) ? hr : mUnlockError;
 		}
 
-		HRESULT presentSurface() override
+		std::optional<ReadbackImage> captureReadback() const override
+		{
+			++mCaptures;
+			if (mFailCapture)
+			{
+				throw std::bad_alloc();
+			}
+			return DDBackend::captureReadback();
+		}
+
+		HRESULT presentSurface(IDirectDrawSurface7& _TARGET, RECT _DEST, IDirectDrawSurface7& _SOURCE, RECT _SRC) override
 		{
 			++mPresents;
-			return FAILED(mPresentError) ? mPresentError : DDBackend::presentSurface();
+			return FAILED(mPresentError) ? mPresentError : DDBackend::presentSurface(_TARGET, _DEST, _SOURCE, _SRC);
 		}
 
 	public:
@@ -251,6 +263,8 @@ namespace
 		size_t mCommands = 0;
 		size_t mOverlays = 0;
 		bool mCaptureRequested = false;
+		bool mFailCapture = false;
+		mutable unsigned __int32 mCaptures = 0;
 	};
 }
 
@@ -288,19 +302,22 @@ TEST(BackendFrameTiming, DDrawPhasesAndDiscard)
 	ImageManager::release(preInitId);
 
 	app.initialize();
-	EXPECT_EQ(ReadbackRequestResult::Unsupported, context.requestNextFrameReadback());
-	EXPECT_EQ(ReadbackRequestResult::Unsupported, context.requestNextFrameReadback());
+	EXPECT_EQ(ReadbackRequestResult::Accepted, context.requestNextFrameReadback());
+	EXPECT_EQ(ReadbackRequestResult::Accepted, context.requestNextFrameReadback());
 
 	// frame1
 	app.beginFrame();
 	app.present();
 	const FrameTimingRecord deferred = context.lastFrameTiming();
+	ReadbackImage first;
+	EXPECT_FALSE(context.takeLastReadback(first));
 	app.endFrame();
 	EXPECT_EQ(failRec.frameIndex, deferred.frameIndex);
 	EXPECT_EQ(1U, device.mBatches);
 	EXPECT_EQ(0U, device.mCommands);
 	EXPECT_EQ(0U, device.mOverlays);
-	EXPECT_FALSE(device.mCaptureRequested);
+	EXPECT_TRUE(device.mCaptureRequested);
+	EXPECT_EQ(1U, device.mCaptures);
 	const FrameTimingRecord rec1 = app.lastFrameTiming();
 	EXPECT_EQ(FramePresentStatus::Succeeded, rec1.status);
 	EXPECT_EQ(0, rec1.errorCode);
@@ -309,6 +326,9 @@ TEST(BackendFrameTiming, DDrawPhasesAndDiscard)
 	EXPECT_LE(rec1.frameStartTime, rec1.presentCallStartTime);
 	EXPECT_LE(rec1.presentCallStartTime, rec1.presentCallEndTime);
 
+	ASSERT_TRUE(context.takeLastReadback(first));
+	EXPECT_EQ(rec1.frameIndex, first.frameIndex);
+	EXPECT_TRUE(ReadbackRectAllBlack(first, 0, 0, 96, 48));
 	ReadbackImage untouched{ 1, 1, { 1, 2, 3, 4 }, 42 };
 	EXPECT_FALSE(context.takeLastReadback(untouched));
 	EXPECT_EQ(42ULL, untouched.frameIndex);
@@ -323,6 +343,8 @@ TEST(BackendFrameTiming, DDrawPhasesAndDiscard)
 	app.endFrame();
 	EXPECT_EQ(1U, device.mOverlays);
 	EXPECT_FALSE(device.mCaptureRequested);
+	EXPECT_EQ(1U, device.mCaptures);
+	EXPECT_FALSE(context.takeLastReadback(untouched));
 	const FrameTimingRecord rec2 = app.lastFrameTiming();
 	EXPECT_EQ(FramePresentStatus::Succeeded, rec2.status);
 	EXPECT_EQ(0, rec2.errorCode);
@@ -352,7 +374,7 @@ TEST(BackendFrameTiming, DDrawPhasesAndDiscard)
 
 	// discard_a_fail
 	const size_t idA = CreateManagedRedImage(100, 4, 4);
-	const size_t idB = CreateManagedRedImage(200, 4, 4);
+	const size_t idB = CreateManagedRedImage(255, 4, 4);
 	ASSERT_NE(idA, idB);
 	ObserverPtr<Image> imageA = ImageManager::get(idA);
 	ObserverPtr<Image> imageB = ImageManager::get(idB);
@@ -373,7 +395,7 @@ TEST(BackendFrameTiming, DDrawPhasesAndDiscard)
 
 	// recover_b
 	app.reinitializeForTest();
-	EXPECT_EQ(ReadbackRequestResult::Unsupported, context.requestNextFrameReadback());
+	EXPECT_EQ(ReadbackRequestResult::Accepted, context.requestNextFrameReadback());
 	app.beginFrame();
 	app.submit(RenderCommand2D{ imageB, RECT{ 0, 0, 4, 4 }, ScaleMode::Fixed });
 	app.present();
@@ -384,6 +406,10 @@ TEST(BackendFrameTiming, DDrawPhasesAndDiscard)
 	EXPECT_EQ(1U, device.mCommands);
 	EXPECT_EQ(0U, device.mOverlays);
 	EXPECT_EQ(discardRec.frameIndex + 1, recoverRec.frameIndex);
+	ASSERT_TRUE(context.takeLastReadback(first));
+	EXPECT_EQ(recoverRec.frameIndex, first.frameIndex);
+	EXPECT_TRUE(ReadbackPixelEquals(first, 0, 0, 255, 0, 0, 255));
+	EXPECT_TRUE(ReadbackPixelEquals(first, 4, 4, 0, 0, 0, 255));
 
 	ImageManager::release(queuedId);
 
@@ -427,10 +453,10 @@ TEST(BackendFrameTiming, DDrawLockUnlockAndPresentFailures)
 	EXPECT_EQ(ReadbackRequestResult::Unavailable, context.requestNextFrameReadback());
 	device.mRejectWindow = false;
 	app.initialize();
-	ASSERT_EQ(ReadbackRequestResult::Unsupported, context.requestNextFrameReadback());
 
 	auto failFrame = [&](HRESULT error, bool immediate)
 	{
+		ASSERT_EQ(ReadbackRequestResult::Accepted, context.requestNextFrameReadback());
 		const FrameTimingRecord previous = context.lastFrameTiming();
 		context.beginFrame();
 		const Isatronia::Framework::TimePoint afterLock = Isatronia::Framework::Clock::now();
@@ -439,6 +465,8 @@ TEST(BackendFrameTiming, DDrawLockUnlockAndPresentFailures)
 		const FrameTimingRecord beforeEnd = context.lastFrameTiming();
 		context.endFrame();
 		const FrameTimingRecord record = context.lastFrameTiming();
+		ReadbackImage discarded;
+		EXPECT_FALSE(context.takeLastReadback(discarded));
 		EXPECT_EQ(previous.frameIndex + (immediate ? 1 : 0), beforeEnd.frameIndex);
 		if (immediate)
 		{
@@ -465,7 +493,7 @@ TEST(BackendFrameTiming, DDrawLockUnlockAndPresentFailures)
 	EXPECT_EQ(1U, device.mLocks);
 	EXPECT_EQ(0U, device.mUnlocks);
 	EXPECT_EQ(0U, device.mPresents);
-	EXPECT_EQ(ReadbackRequestResult::Unsupported, context.requestNextFrameReadback());
+	EXPECT_EQ(ReadbackRequestResult::Accepted, context.requestNextFrameReadback());
 
 	// A held lock still needs releasing. A later Unlock error cannot replace the earlier failure.
 	device.mLockError = S_OK;
@@ -495,7 +523,7 @@ TEST(BackendFrameTiming, DDrawLockUnlockAndPresentFailures)
 	EXPECT_EQ(0U, device.mOverlays);
 	device.mLockError = S_OK;
 	app.reinitializeForTest();
-	ASSERT_EQ(ReadbackRequestResult::Unsupported, context.requestNextFrameReadback());
+	ASSERT_EQ(ReadbackRequestResult::Accepted, context.requestNextFrameReadback());
 	context.beginFrame();
 	context.present();
 	context.endFrame();
@@ -504,10 +532,14 @@ TEST(BackendFrameTiming, DDrawLockUnlockAndPresentFailures)
 	EXPECT_EQ(4U, device.mUnlocks);
 	EXPECT_EQ(2U, device.mPresents);
 	EXPECT_EQ(0U, device.mOverlays);
-	EXPECT_FALSE(device.mCaptureRequested);
+	EXPECT_TRUE(device.mCaptureRequested);
+	EXPECT_EQ(3U, device.mCaptures);
 
+	ASSERT_EQ(ReadbackRequestResult::Accepted, context.requestNextFrameReadback());
 	context.beginFrame();
 	context.present();
+	ReadbackImage discarded;
+	EXPECT_FALSE(context.takeLastReadback(discarded));
 	app.stopRendering();
 	app.stopRendering();
 	context.endFrame();
@@ -516,6 +548,71 @@ TEST(BackendFrameTiming, DDrawLockUnlockAndPresentFailures)
 	EXPECT_EQ(7ULL, context.lastFrameTiming().frameIndex);
 	EXPECT_EQ(FramePresentStatus::Failed, context.lastFrameTiming().status);
 	EXPECT_EQ(ReadbackRequestResult::Unavailable, context.requestNextFrameReadback());
+	EXPECT_FALSE(context.takeLastReadback(discarded));
+}
+
+TEST(BackendFrameTiming, DDrawCaptureFailureDoesNotRetryOrFailPresentation)
+{
+	auto backend = std::make_unique<ObservedDDBackend>();
+	ObservedDDBackend& device = *backend;
+	TestDDApp app(GetModuleHandleW(nullptr), std::move(backend));
+	app.initialize();
+	auto frame = [&app]()
+	{
+		app.beginFrame();
+		app.present();
+		app.endFrame();
+		EXPECT_EQ(FramePresentStatus::Succeeded, app.lastFrameTiming().status);
+	};
+
+	ASSERT_EQ(ReadbackRequestResult::Accepted, app.requestNextFrameReadback());
+	frame();
+	// Leave the first capture unread. A new attempt must invalidate it even if allocation fails.
+	device.mFailCapture = true;
+	ASSERT_EQ(ReadbackRequestResult::Accepted, app.requestNextFrameReadback());
+	frame();
+	ReadbackImage image;
+	EXPECT_FALSE(app.takeLastReadback(image));
+	device.mFailCapture = false;
+	frame();
+	EXPECT_FALSE(app.takeLastReadback(image));
+	EXPECT_EQ(2U, device.mCaptures);
+	EXPECT_EQ(3U, device.mPresents);
+	ASSERT_EQ(ReadbackRequestResult::Accepted, app.requestNextFrameReadback());
+	frame();
+	ASSERT_TRUE(app.takeLastReadback(image));
+	EXPECT_EQ(4ULL, image.frameIndex);
+	app.stopRendering();
+}
+
+TEST(BackendFrameTiming, DDrawResizesWithTheApplicationWindow)
+{
+	TestDDApp app(GetModuleHandleW(nullptr));
+	app.initialize();
+	ASSERT_TRUE(SetWindowPos(app.getMainWnd(), nullptr, 85, 60, 310, 190, SWP_NOACTIVATE | SWP_NOZORDER));
+	RECT client{};
+	ASSERT_TRUE(GetClientRect(app.getMainWnd(), &client));
+	ASSERT_GT(client.right, 0);
+	ASSERT_GT(client.bottom, 0);
+	ScopedImageManager images;
+	const size_t id = CreateManagedRedImage(255, 4, 4);
+	const LONG x = client.right - 1;
+	const LONG y = client.bottom - 1;
+	ASSERT_EQ(ReadbackRequestResult::Accepted, app.requestNextFrameReadback());
+	app.beginFrame();
+	app.submit({ ImageManager::get(id), { x, y, 0, 0 } });
+	app.present();
+	app.endFrame();
+	ASSERT_EQ(FramePresentStatus::Succeeded, app.lastFrameTiming().status);
+	ReadbackImage image;
+	ASSERT_TRUE(app.takeLastReadback(image));
+	EXPECT_EQ(static_cast<DWORD>(client.right), image.width);
+	EXPECT_EQ(static_cast<DWORD>(client.bottom), image.height);
+	EXPECT_TRUE(ReadbackPixelEquals(image, x, y, 255, 0, 0, 255));
+	HDC dc = GetDC(app.getMainWnd());
+	ASSERT_NE(nullptr, dc);
+	ScopeExit release([&]() { ReleaseDC(app.getMainWnd(), dc); });
+	EXPECT_EQ(RGB(255, 0, 0), GetPixel(dc, x, y));
 }
 
 namespace
@@ -619,5 +716,5 @@ INSTANTIATE_TEST_SUITE_P(
 	BackendFrameContract,
 	testing::Values(
 		BackendCase{ Isatronia::Rendering::BackendType::D3D12, ReadbackRequestResult::Accepted, "D3D12" },
-		BackendCase{ Isatronia::Rendering::BackendType::DDraw, ReadbackRequestResult::Unsupported, "DDraw" }),
+		BackendCase{ Isatronia::Rendering::BackendType::DDraw, ReadbackRequestResult::Accepted, "DDraw" }),
 	[](const testing::TestParamInfo<BackendCase>& _CASE) { return std::string(_CASE.param.name); });
