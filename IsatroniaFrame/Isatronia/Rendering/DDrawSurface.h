@@ -15,6 +15,8 @@
 
 namespace Isatronia::Rendering
 {
+	struct ByteProducts;
+
 	/// Internal CPU view. The caller owns the lock and must discard this view on Unlock.
 	class DDrawSurface
 	{
@@ -33,8 +35,7 @@ namespace Isatronia::Rendering
 	private:
 		explicit DDrawSurface(const DDSURFACEDESC2& _DESC);
 		[[nodiscard]] BYTE* row(LONG _Y) const;
-		template<typename T>
-		void blendPixel(LONG x, LONG y, T red, T green, T blue, T alpha);
+		void blendPixel(LONG x, LONG y, const ByteProducts& first, const ByteProducts& second, double t);
 		template<typename DrawPixel>
 		void drawClipped(const RenderCommand2D& command, const DrawPixel& drawPixel);
 

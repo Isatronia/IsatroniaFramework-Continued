@@ -183,6 +183,52 @@ TEST(DDrawAlpha, CrossfadeKeepsHalfUnitsAndTransparentDestinations)
 	EXPECT_EQ(0xff800080UL, pixels[5]); // Two opaque inputs fully cover green.
 }
 
+TEST(DDrawAlpha, CrossfadeRoundsExactHalvesUpForEveryProgress)
+{
+	DWORD pixels[3]{};
+	const DDSURFACEDESC2 desc = Row(pixels, 3, 32, 0xff0000, 0xff00, 0xff, 0xff000000);
+	auto view = DDrawSurface::fromLock(desc, { 0, 0, 3, 1 });
+	ASSERT_TRUE(view);
+	Image first, second;
+	SetRow(first, { RGBAInfo(138, 0, 0, 64), RGBAInfo(0, 191, 0, 170), RGBAInfo(0, 0, 3, 210) });
+	SetRow(second, { RGBAInfo(53, 0, 0, 192), RGBAInfo(0, 128, 0, 254), RGBAInfo(0, 0, 24, 238) });
+
+	// Both endpoints give the same straight channel over each background:
+	// red 42.5, green 127.5 and blue 34.5. Check stored bytes without the oracle.
+	for (double _P : { 0.0, 0.1, 0.2, 0.3, 1.0 / 3.0, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0 })
+	{
+		SCOPED_TRACE(_P);
+		pixels[0] = 0xc0000000;
+		pixels[1] = 0xfe000000;
+		pixels[2] = 0xaa0000ff;
+		view->draw({ ObserverPtr<Image>(&first), ObserverPtr<Image>(&second), _P }, {});
+		EXPECT_EQ(43UL, (pixels[0] >> 16) & 255);
+		EXPECT_EQ(128UL, (pixels[1] >> 8) & 255);
+		EXPECT_EQ(35UL, pixels[2] & 255);
+	}
+}
+
+TEST(DDrawAlpha, CrossfadeSeparatesAdjacentProgressValuesAtAHalf)
+{
+	DWORD pixels[2]{};
+	const DDSURFACEDESC2 desc = Row(pixels, 2, 32, 0xff0000, 0xff00, 0xff, 0xff000000);
+	auto view = DDrawSurface::fromLock(desc, { 0, 0, 2, 1 });
+	ASSERT_TRUE(view);
+	Image first, second;
+	SetRow(first, { RGBAInfo(42, 43, 0), RGBAInfo(0, 0, 0, 50) });
+	SetRow(second, { RGBAInfo(44, 41, 0), RGBAInfo(0, 0, 0, 52) });
+	const auto check = [&](double _T, DWORD _COLOR, DWORD _OPACITY)
+	{
+		pixels[0] = pixels[1] = 0;
+		view->draw({ ObserverPtr<Image>(&first), ObserverPtr<Image>(&second), _T }, {});
+		EXPECT_EQ(_COLOR, pixels[0]);
+		EXPECT_EQ(_OPACITY, pixels[1]);
+	};
+	check(std::nextafter(0.25, 0.0), 0xff2a2b00, 0x32000000);
+	check(0.25, 0xff2b2b00, 0x33000000);
+	check(std::nextafter(0.25, 1.0), 0xff2b2a00, 0x33000000);
+}
+
 TEST(DDrawAlpha, CrossfadeMatchesAllSourceAlphaPairsAtNativePrecision)
 {
 	using Isatronia::TestSupport::ReferenceCrossfade;

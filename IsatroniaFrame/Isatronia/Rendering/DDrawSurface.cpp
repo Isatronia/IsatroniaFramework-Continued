@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <bit>
 #include <cstddef>
+#include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -36,6 +37,29 @@ namespace Isatronia::Rendering
 		DWORD PackChannel(DWORD _VALUE, DWORD _MASK)
 		{
 			return ((_VALUE * ChannelMax(_MASK) + 127) / 255) << std::countr_zero(_MASK);
+		}
+
+		// N and D are affine in progress. Use the quotient only to locate the
+		// nearest half boundary. Test its side before division, with one rounding.
+		DWORD RoundBlend(DWORD n0, DWORD n1, DWORD d0, DWORD d1, double t)
+		{
+			if (0.0 == t || 0 == d1)
+			{
+				return (n0 + d0 / 2) / d0;
+			}
+			if (1.0 == t || 0 == d0)
+			{
+				return (n1 + d1 / 2) / d1;
+			}
+			const double n = (1.0 - t) * n0 + t * n1;
+			const double d = (1.0 - t) * d0 + t * d1;
+			const DWORD lower = static_cast<DWORD>(n / d);
+			const double boundary = 2.0 * lower + 1.0;
+			// N <= 255^3 and D <= 255^2. Both endpoint residuals and their
+			// difference are exact integers. FMA retains the sign even at a tie.
+			const double left = 2.0 * n0 - boundary * d0;
+			const double right = 2.0 * n1 - boundary * d1;
+			return lower + (0.0 <= std::fma(right - left, t, left));
 		}
 
 		DWORD PixelBytes(const DDPIXELFORMAT& _FORMAT)
@@ -146,12 +170,9 @@ namespace Isatronia::Rendering
 		std::memcpy(row(_Y) + static_cast<size_t>(_X) * _mBytes, &pixel, _mBytes);
 	}
 
-	// RGB inputs are channel * alpha. Single images use exact DWORD products,
-	// crossfades retain fractional products until the final surface write.
-	template<typename T>
-	void DDrawSurface::blendPixel(LONG x, LONG y, T red, T green, T blue, T alpha)
+	void DDrawSurface::blendPixel(LONG x, LONG y, const ByteProducts& first, const ByteProducts& second, double t)
 	{
-		if (0 == alpha)
+		if ((0 == first.a || 1.0 == t) && (0 == second.a || 0.0 == t))
 		{
 			return;
 		}
@@ -160,24 +181,25 @@ namespace Isatronia::Rendering
 		std::memcpy(&dest, address, _mBytes);
 		const DWORD alphaMask = _mFormat.dwRGBAlphaBitMask;
 		const DWORD destAlpha = 0 == alphaMask ? 255 : ReadChannel(dest, alphaMask);
-		const T remaining = destAlpha * (255 - alpha);
-		const T alphaUnits = alpha * 255 + remaining;
+		const DWORD remainingA = destAlpha * (255 - first.a);
+		const DWORD remainingB = destAlpha * (255 - second.a);
+		const DWORD alphaA = first.a * 255 + remainingA;
+		const DWORD alphaB = second.a * 255 + remainingB;
 
-		// Round halves up. Keep the destination at native precision and normalize
-		// by the unrounded output alpha. Integer numerators are bounded by 255^3.
-		const auto rounded = [](T _VALUE, T _DIVISOR)
-		{
-			return static_cast<DWORD>((_VALUE + _DIVISOR / 2) / _DIVISOR);
-		};
-		const auto blend = [&](T _PRODUCT, DWORD _MASK)
+		// Keep the source products and the destination at native precision.
+		// Interpolate the numerators and unrounded alpha, never straight colors.
+		const auto blend = [&](DWORD _A, DWORD _B, DWORD _MASK)
 		{
 			const DWORD shift = std::countr_zero(_MASK);
 			const DWORD stored = (dest & _MASK) >> shift;
-			return rounded(_PRODUCT * ChannelMax(_MASK) + stored * remaining, alphaUnits) << shift;
+			const DWORD maximum = ChannelMax(_MASK);
+			const DWORD a = _A * maximum + stored * remainingA;
+			const DWORD b = _B * maximum + stored * remainingB;
+			return RoundBlend(a, b, alphaA, alphaB, t) << shift;
 		};
-		const DWORD pixel = blend(red, _mFormat.dwRBitMask) | blend(green, _mFormat.dwGBitMask)
-			| blend(blue, _mFormat.dwBBitMask)
-			| (0 == alphaMask ? 0 : PackChannel(rounded(alphaUnits, 255), alphaMask));
+		const DWORD pixel = blend(first.r, second.r, _mFormat.dwRBitMask)
+			| blend(first.g, second.g, _mFormat.dwGBitMask) | blend(first.b, second.b, _mFormat.dwBBitMask)
+			| (0 == alphaMask ? 0 : PackChannel(RoundBlend(alphaA, alphaB, 255, 255, t), alphaMask));
 		std::memcpy(address, &pixel, _mBytes);
 	}
 
@@ -268,7 +290,8 @@ namespace Isatronia::Rendering
 				writePixel(_X, _Y, source);
 				return;
 			}
-			blendPixel<DWORD>(_X, _Y, source.r * source.a, source.g * source.a, source.b * source.a, source.a);
+			const ByteProducts pixel = PremultiplyBytes(source);
+			blendPixel(_X, _Y, pixel, pixel, 0.0);
 		});
 	}
 
@@ -276,10 +299,10 @@ namespace Isatronia::Rendering
 	{
 		const auto& first = _EFFECT.first->getImage();
 		const auto& second = _EFFECT.second->getImage();
-		drawClipped({ _EFFECT.first, _DESTINATION }, [this, &first, &second, t = _EFFECT.progress](LONG _X, LONG _Y, size_t _INDEX)
+		const double t = CrossfadeWeight(_EFFECT.progress);
+		drawClipped({ _EFFECT.first, _DESTINATION }, [this, &first, &second, t](LONG _X, LONG _Y, size_t _INDEX)
 		{
-			const PremultipliedByteProducts mix = CrossfadeByteProducts(first[_INDEX], second[_INDEX], t);
-			blendPixel(_X, _Y, mix.r, mix.g, mix.b, mix.a);
+			blendPixel(_X, _Y, PremultiplyBytes(first[_INDEX]), PremultiplyBytes(second[_INDEX]), t);
 		});
 	}
 }
