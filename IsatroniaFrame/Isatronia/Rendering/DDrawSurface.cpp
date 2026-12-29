@@ -5,6 +5,7 @@
 // Licensed under the MIT License.
 //--------------------------------------------------------------------------------------
 #include "DDrawSurface.h"
+#include "Effects/Crossfade/CrossfadePixel.h"
 
 #include <algorithm>
 #include <bit>
@@ -145,39 +146,38 @@ namespace Isatronia::Rendering
 		std::memcpy(row(_Y) + static_cast<size_t>(_X) * _mBytes, &pixel, _mBytes);
 	}
 
-	void DDrawSurface::blendPixel(LONG x, LONG y, const Resource::RGBAInfo& source)
+	// RGB inputs are channel * alpha. Single images use exact DWORD products,
+	// crossfades retain fractional products until the final surface write.
+	template<typename T>
+	void DDrawSurface::blendPixel(LONG x, LONG y, T red, T green, T blue, T alpha)
 	{
-		if (0 == source.a)
+		if (0 == alpha)
 		{
 			return;
 		}
-		if (255 == source.a)
-		{
-			writePixel(x, y, source);
-			return;
-		}
-
-		// draw has clipped the coordinates. Read only the bytes belonging to this pixel.
 		BYTE* const address = row(y) + static_cast<size_t>(x) * _mBytes;
 		DWORD dest = 0;
 		std::memcpy(&dest, address, _mBytes);
 		const DWORD alphaMask = _mFormat.dwRGBAlphaBitMask;
 		const DWORD destAlpha = 0 == alphaMask ? 255 : ReadChannel(dest, alphaMask);
-		const DWORD remaining = destAlpha * (255 - source.a);
-		const DWORD alphaUnits = source.a * 255 + remaining; // Output alpha in units of 1/255^2.
+		const T remaining = destAlpha * (255 - alpha);
+		const T alphaUnits = alpha * 255 + remaining;
 
-		// Normalize by the unrounded alpha, keeping the destination at its native precision.
-		// Each numerator is bounded by the channel maximum times alphaUnits (at most 255^3).
-		const auto blend = [&](BYTE _VALUE, DWORD _MASK)
+		// Round halves up. Keep the destination at native precision and normalize
+		// by the unrounded output alpha. Integer numerators are bounded by 255^3.
+		const auto rounded = [](T _VALUE, T _DIVISOR)
+		{
+			return static_cast<DWORD>((_VALUE + _DIVISOR / 2) / _DIVISOR);
+		};
+		const auto blend = [&](T _PRODUCT, DWORD _MASK)
 		{
 			const DWORD shift = std::countr_zero(_MASK);
 			const DWORD stored = (dest & _MASK) >> shift;
-			const DWORD sum = _VALUE * source.a * ChannelMax(_MASK) + stored * remaining;
-			return ((sum + alphaUnits / 2) / alphaUnits) << shift;
+			return rounded(_PRODUCT * ChannelMax(_MASK) + stored * remaining, alphaUnits) << shift;
 		};
-		const DWORD pixel = blend(source.r, _mFormat.dwRBitMask) | blend(source.g, _mFormat.dwGBitMask)
-			| blend(source.b, _mFormat.dwBBitMask)
-			| (0 == alphaMask ? 0 : PackChannel((alphaUnits + 127) / 255, alphaMask));
+		const DWORD pixel = blend(red, _mFormat.dwRBitMask) | blend(green, _mFormat.dwGBitMask)
+			| blend(blue, _mFormat.dwBBitMask)
+			| (0 == alphaMask ? 0 : PackChannel(rounded(alphaUnits, 255), alphaMask));
 		std::memcpy(address, &pixel, _mBytes);
 	}
 
@@ -209,7 +209,8 @@ namespace Isatronia::Rendering
 		return image;
 	}
 
-	void DDrawSurface::draw(const RenderCommand2D& command)
+	template<typename DrawPixel>
+	void DDrawSurface::drawClipped(const RenderCommand2D& command, const DrawPixel& drawPixel)
 	{
 		const ScaleMode mode = command.scaleMode;
 		if (ScaleMode::Fixed != mode && ScaleMode::Repeat != mode && ScaleMode::Stretch != mode)
@@ -234,14 +235,13 @@ namespace Isatronia::Rendering
 			return;
 		}
 
-		const auto& pixels = image.getImage();
 		constexpr __int64 tileHeight = 64;
 		std::vector<std::jthread> workers;
 		workers.reserve(static_cast<size_t>((y1 - y0 + tileHeight - 1) / tileHeight));
 		for (__int64 start = y0; start < y1; start += tileHeight)
 		{
 			const __int64 end = (std::min)(start + tileHeight, y1);
-			workers.emplace_back([=, this, &pixels]
+			workers.emplace_back([=, &drawPixel]
 			{
 				for (__int64 y = start; y < end; ++y)
 				{
@@ -249,11 +249,37 @@ namespace Isatronia::Rendering
 					for (__int64 x = x0; x < x1; ++x)
 					{
 						const size_t index = offset + SampleIndex(mode, x - left, sourceWidth, width);
-						blendPixel(static_cast<LONG>(x), static_cast<LONG>(y), pixels[index]);
+						drawPixel(static_cast<LONG>(x), static_cast<LONG>(y), index);
 					}
 				}
 			});
 		}
 		// All tile threads join before the next command and before the image borrow ends.
+	}
+
+	void DDrawSurface::draw(const RenderCommand2D& _COMMAND)
+	{
+		const auto& pixels = _COMMAND.image->getImage();
+		drawClipped(_COMMAND, [this, &pixels](LONG _X, LONG _Y, size_t _INDEX)
+		{
+			const Resource::RGBAInfo& source = pixels[_INDEX];
+			if (255 == source.a)
+			{
+				writePixel(_X, _Y, source);
+				return;
+			}
+			blendPixel<DWORD>(_X, _Y, source.r * source.a, source.g * source.a, source.b * source.a, source.a);
+		});
+	}
+
+	void DDrawSurface::draw(const Crossfade& _EFFECT, const RECT& _DESTINATION)
+	{
+		const auto& first = _EFFECT.first->getImage();
+		const auto& second = _EFFECT.second->getImage();
+		drawClipped({ _EFFECT.first, _DESTINATION }, [this, &first, &second, t = _EFFECT.progress](LONG _X, LONG _Y, size_t _INDEX)
+		{
+			const PremultipliedByteProducts mix = CrossfadeByteProducts(first[_INDEX], second[_INDEX], t);
+			blendPixel(_X, _Y, mix.r, mix.g, mix.b, mix.a);
+		});
 	}
 }

@@ -239,12 +239,14 @@ namespace Isatronia::Rendering
 			_mSurface->clear();
 			for (const ImageCommand& _COMMAND : batch.commands)
 			{
-				const RenderCommand2D* single = std::get_if<RenderCommand2D>(&_COMMAND);
-				if (nullptr == single)
+				if (const CrossfadeCommand* pair = std::get_if<CrossfadeCommand>(&_COMMAND))
 				{
-					return EarlyFailure(E_NOTIMPL);
+					_mSurface->draw(pair->effect, pair->destination);
 				}
-				_mSurface->draw(*single);
+				else
+				{
+					_mSurface->draw(std::get<RenderCommand2D>(_COMMAND));
+				}
 			}
 			// GDI needs only the overlay after Blt or Flip. The context releases the batch on return.
 			_mOverlay = batch.debugTexts;

@@ -107,6 +107,15 @@ namespace
 		EXPECT_EQ(0x01ff00UL, pixels[2]);
 		EXPECT_EQ(0x00fe00UL, pixels[3]);
 		EXPECT_EQ(0x00ff01UL, pixels[4]);
+
+		// Crossfade the same decoded image over blue. The key affects opaque green only.
+		Image red;
+		Support::PopulateSolidImage(red, 5, 1, 255, 0, 0, 255);
+		view->writePixel(0, 0, RGBAInfo(0, 0, 255));
+		view->writePixel(1, 0, RGBAInfo(0, 0, 255));
+		view->draw({ image, ObserverPtr<Image>(&red), 0.5 }, {});
+		EXPECT_EQ(keyed ? 0x800080UL : 0x808000UL, pixels[0]);
+		EXPECT_EQ(0x804040UL, pixels[1]);
 	}
 }
 
