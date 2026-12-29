@@ -27,7 +27,12 @@ namespace Isatronia::Rendering
 		void stop() noexcept override;
 
 		[[nodiscard]] BackendType backendType() const noexcept override { return BackendType::DDraw; }
-		[[nodiscard]] bool supports(BackendCapability) const noexcept override { return false; }
+
+		[[nodiscard]] bool supports(BackendCapability _CAP) const noexcept override
+		{
+			return BackendCapability::AlphaBlending == _CAP;
+		}
+
 		[[nodiscard]] bool isAvailable() const noexcept override { return _mAvailable.load(); }
 		[[nodiscard]] bool supportsReadback() const noexcept override { return true; }
 

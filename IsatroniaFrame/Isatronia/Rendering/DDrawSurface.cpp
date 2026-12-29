@@ -145,6 +145,42 @@ namespace Isatronia::Rendering
 		std::memcpy(row(_Y) + static_cast<size_t>(_X) * _mBytes, &pixel, _mBytes);
 	}
 
+	void DDrawSurface::blendPixel(LONG x, LONG y, const Resource::RGBAInfo& source)
+	{
+		if (0 == source.a)
+		{
+			return;
+		}
+		if (255 == source.a)
+		{
+			writePixel(x, y, source);
+			return;
+		}
+
+		// draw has clipped the coordinates. Read only the bytes belonging to this pixel.
+		BYTE* const address = row(y) + static_cast<size_t>(x) * _mBytes;
+		DWORD dest = 0;
+		std::memcpy(&dest, address, _mBytes);
+		const DWORD alphaMask = _mFormat.dwRGBAlphaBitMask;
+		const DWORD destAlpha = 0 == alphaMask ? 255 : ReadChannel(dest, alphaMask);
+		const DWORD remaining = destAlpha * (255 - source.a);
+		const DWORD alphaUnits = source.a * 255 + remaining; // Output alpha in units of 1/255^2.
+
+		// Normalize by the unrounded alpha, keeping the destination at its native precision.
+		// Each numerator is bounded by the channel maximum times alphaUnits (at most 255^3).
+		const auto blend = [&](BYTE _VALUE, DWORD _MASK)
+		{
+			const DWORD shift = std::countr_zero(_MASK);
+			const DWORD stored = (dest & _MASK) >> shift;
+			const DWORD sum = _VALUE * source.a * ChannelMax(_MASK) + stored * remaining;
+			return ((sum + alphaUnits / 2) / alphaUnits) << shift;
+		};
+		const DWORD pixel = blend(source.r, _mFormat.dwRBitMask) | blend(source.g, _mFormat.dwGBitMask)
+			| blend(source.b, _mFormat.dwBBitMask)
+			| (0 == alphaMask ? 0 : PackChannel((alphaUnits + 127) / 255, alphaMask));
+		std::memcpy(address, &pixel, _mBytes);
+	}
+
 	std::optional<ReadbackImage> DDrawSurface::capture() const
 	{
 		ReadbackImage image;
@@ -213,11 +249,7 @@ namespace Isatronia::Rendering
 					for (__int64 x = x0; x < x1; ++x)
 					{
 						const size_t index = offset + SampleIndex(mode, x - left, sourceWidth, width);
-						const Resource::RGBAInfo& color = pixels[index];
-						if (0 != color.r || 255 != color.g || 0 != color.b)
-						{
-							writePixel(static_cast<LONG>(x), static_cast<LONG>(y), color);
-						}
+						blendPixel(static_cast<LONG>(x), static_cast<LONG>(y), pixels[index]);
 					}
 				}
 			});

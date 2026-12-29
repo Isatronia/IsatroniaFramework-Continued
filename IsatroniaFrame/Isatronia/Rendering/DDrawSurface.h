@@ -23,6 +23,7 @@ namespace Isatronia::Rendering
 		[[nodiscard]] static std::optional<DDrawSurface> fromLock(const DDSURFACEDESC2& desc, const RECT& bounds);
 
 		void clear();
+		/// Store straight RGBA without blending, quantized to the surface format.
 		void writePixel(LONG _X, LONG _Y, const Resource::RGBAInfo& _COLOR);
 		/// RenderingContext has already validated the source image and its pixel count.
 		void draw(const RenderCommand2D& command);
@@ -31,6 +32,7 @@ namespace Isatronia::Rendering
 	private:
 		explicit DDrawSurface(const DDSURFACEDESC2& _DESC);
 		[[nodiscard]] BYTE* row(LONG _Y) const;
+		void blendPixel(LONG x, LONG y, const Resource::RGBAInfo& source);
 
 	private:
 		BYTE* _mOrigin;

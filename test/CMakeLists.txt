@@ -83,6 +83,7 @@ isatronia_register_gtest_target(
 # Rendering / Unit
 _isatronia_add_gtest_executable(IsatroniaRenderingUnitTests IsatroniaTestLogicSupport
     SOURCES
+        Rendering/Unit/DDrawAlphaTests.cpp
         Rendering/Unit/DDrawSurfaceTests.cpp
         Rendering/Unit/RenderBackendTests.cpp
         Rendering/Unit/RenderingContextTests.cpp
@@ -143,6 +144,7 @@ isatronia_register_gtest_target(
 _isatronia_add_gtest_executable(IsatroniaRenderingIntegrationTests IsatroniaTestDeviceSupport
     SOURCES
         Rendering/Integration/D3D12RenderingTests.cpp
+        Rendering/Integration/DDrawBlendTests.cpp
         Rendering/Integration/DDrawFormatTests.cpp
         Rendering/Integration/DDrawPresentationTests.cpp
 )
@@ -180,6 +182,7 @@ isatronia_register_gtest_target(
 # Sprite / Integration
 _isatronia_add_gtest_executable(IsatroniaSpriteIntegrationTests IsatroniaTestLogicSupport
     SOURCES
+        Sprite/Integration/DDrawColorKeyTests.cpp
         Sprite/Integration/SpriteLoaderTests.cpp
 )
 isatronia_register_gtest_target(
