@@ -38,6 +38,7 @@ namespace Isatronia::Rendering
 		[[nodiscard]] std::optional<BackendFrameResult> endFrame() override;
 
 		[[nodiscard]] const D3D12AdapterInfo& adapterInfo() const { return _mDevice.adapterInfo(); }
+		[[nodiscard]] unsigned __int64 imageUploadCount() const { return _mRenderer.imageUploadCount(); }
 		[[nodiscard]] bool isDebugLayerEnabled() const { return _mDevice.isDebugLayerEnabled(); }
 		[[nodiscard]] bool hasInfoQueue() const { return _mDevice.hasInfoQueue(); }
 		[[nodiscard]] std::optional<unsigned __int64> debugLayerErrorCount() const { return _mDevice.debugLayerErrorCount(); }

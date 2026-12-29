@@ -14,6 +14,7 @@
 #include <d3d12.h>
 #include <wrl/client.h>
 
+#include <cstdint>
 #include <unordered_map>
 #include <vector>
 
@@ -50,10 +51,30 @@ namespace Isatronia::Rendering
 		bool hasPendingReadback() const;
 		void discardReadback() noexcept;
 		bool isInitialized() const;
+		/// Image copies submitted successfully since initialization, excluding the font atlas.
+		[[nodiscard]] unsigned __int64 imageUploadCount() const { return _mImageUploadCount; }
 		/// Caller must wait for all in-flight GPU work to complete before calling shutdown().
 		void shutdown();
 
 	private:
+		// Managed IDs start at one. Distinguish simultaneous unmanaged images (ID zero)
+		// without retaining a borrowed pointer. A revision check still guards address reuse.
+		struct TextureKey
+		{
+			bool operator==(const TextureKey&) const = default;
+
+			size_t mId;
+			std::uintptr_t mLocalAddress;
+		};
+
+		struct TextureKeyHash
+		{
+			size_t operator()(const TextureKey& _KEY) const noexcept
+			{
+				return _KEY.mId ^ _KEY.mLocalAddress;
+			}
+		};
+
 		struct CachedTexture
 		{
 			unsigned __int64 revision = 0;
@@ -80,13 +101,15 @@ namespace Isatronia::Rendering
 	private:
 		Microsoft::WRL::ComPtr<ID3D12RootSignature> _mRootSignature;
 		Microsoft::WRL::ComPtr<ID3D12PipelineState> _mPipelineState;
+		Microsoft::WRL::ComPtr<ID3D12PipelineState> _mCrossfadePipeline;
 		Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> _mSrvHeap;
 		Microsoft::WRL::ComPtr<ID3D12Resource> _mFontAtlasTexture;
 		Microsoft::WRL::ComPtr<ID3D12Resource> _mReadbackBuffer;
-		std::unordered_map<size_t, CachedTexture> _mTextureCache;
+		std::unordered_map<TextureKey, CachedTexture, TextureKeyHash> _mTextureCache;
 		std::vector<unsigned __int32> _mFreeDescriptorSlots;
 		std::vector<std::vector<unsigned __int32>> _mPendingFreeSlots;
 		std::vector<FrameVertexBuffer> _mPerFrameVertexBuffers;
+		unsigned __int64 _mImageUploadCount = 0;
 		unsigned __int64 _mFrameStamp;
 		std::vector<unsigned __int64> _mFrameSlotStamps;
 		unsigned __int32 _mSrvDescriptorSize;

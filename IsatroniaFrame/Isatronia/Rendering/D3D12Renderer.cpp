@@ -45,7 +45,7 @@ namespace Isatronia::Rendering
 			float viewportWidth;
 			float viewportHeight;
 			unsigned __int32 samplerMode;
-			unsigned __int32 padding;
+			float progress;
 		};
 
 		static_assert(16 == sizeof(SpriteRootConstants), "SpriteRootConstants must be 4 DWORDs.");
@@ -55,6 +55,8 @@ namespace Isatronia::Rendering
 			unsigned __int32 vertexOffset = 0;
 			unsigned __int32 descriptorSlot = 0;
 			unsigned __int32 samplerMode = 0;
+			unsigned __int32 secondSlot = 0; // Slot zero is reserved for the font atlas.
+			float progress = 0.0f;
 		};
 
 		// 96 8x8 bitmap glyphs: indices 0..94 cover ASCII 0x20..0x7E, index 95 is the fallback box.
@@ -480,14 +482,14 @@ namespace Isatronia::Rendering
 			return false;
 		}
 
-		std::unordered_map<size_t, CachedTexture> stagedUpdates;
+		decltype(_mTextureCache) stagedUpdates;
 		std::vector<unsigned __int32> allocatedSlots;
 		std::vector<Microsoft::WRL::ComPtr<ID3D12Resource>> stagedUploadBuffers;
 		std::vector<Microsoft::WRL::ComPtr<ID3D12Resource>> stagedNewTextures;
 		std::vector<Microsoft::WRL::ComPtr<ID3D12Resource>> retiredTextures;
 		std::vector<unsigned __int32> retiredSlots;
-		std::vector<size_t> touchedCacheIds;
-		std::unordered_set<size_t> usedThisFrame;
+		std::vector<TextureKey> touchedKeys;
+		std::unordered_set<TextureKey, TextureKeyHash> usedThisFrame;
 
 		auto rollbackBeforeSubmit = [&]()
 		{
@@ -506,238 +508,201 @@ namespace Isatronia::Rendering
 		const float whiteTint[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
 
 		// Phase A: Resolve/upload textures using transactional staging before entering the render target pass.
+		const auto resolveTexture = [&](const Resource::Image& image, unsigned __int32& descriptorSlot)
+		{
+			const Resource::ImageInfo& info = image.getImageInfo();
+			const unsigned __int32 texWidth = static_cast<unsigned __int32>(info.getWidth());
+			const unsigned __int32 texHeight = static_cast<unsigned __int32>(info.getHeight());
+			const TextureKey key{ image.getId(), 0 == image.getId() ? reinterpret_cast<std::uintptr_t>(&image) : 0 };
+			const unsigned __int64 revision = image.getRevision();
+			const auto matches = [&](const CachedTexture& _ENTRY)
+			{
+				return _ENTRY.revision == revision && _ENTRY.width == texWidth
+					&& _ENTRY.height == texHeight && nullptr != _ENTRY.texture;
+			};
+			const auto stagedIt = stagedUpdates.find(key);
+			if (stagedIt != stagedUpdates.end() && matches(stagedIt->second))
+			{
+				descriptorSlot = stagedIt->second.descriptorSlot;
+				return true;
+			}
+			const auto cacheIt = _mTextureCache.find(key);
+			if (stagedIt == stagedUpdates.end() && cacheIt != _mTextureCache.end() && matches(cacheIt->second))
+			{
+				descriptorSlot = cacheIt->second.descriptorSlot;
+				if (usedThisFrame.insert(key).second)
+				{
+					touchedKeys.push_back(key);
+				}
+				return true;
+			}
+
+			if (_mFreeDescriptorSlots.empty())
+			{
+				auto victimIt = _mTextureCache.end();
+				unsigned __int64 oldestStamp = 0;
+				for (auto it = _mTextureCache.begin(); it != _mTextureCache.end(); ++it)
+				{
+					if (it->first == key
+						|| usedThisFrame.contains(it->first)
+						|| stagedUpdates.contains(it->first))
+					{
+						continue;
+					}
+					if (it->second.lastUsedStamp < inFlightMinStamp
+						&& (victimIt == _mTextureCache.end() || it->second.lastUsedStamp < oldestStamp))
+					{
+						oldestStamp = it->second.lastUsedStamp;
+						victimIt = it;
+					}
+				}
+				if (victimIt != _mTextureCache.end())
+				{
+					_mFreeDescriptorSlots.push_back(victimIt->second.descriptorSlot);
+					_mTextureCache.erase(victimIt);
+				}
+			}
+
+			if (_mFreeDescriptorSlots.empty())
+			{
+				return false;
+			}
+
+			unsigned __int32 alignedRowPitch = 0;
+			unsigned __int64 uploadBytes = 0;
+			if (!ComputeTextureCopyLayout(texWidth, texHeight, alignedRowPitch, uploadBytes))
+			{
+				return false;
+			}
+
+			Microsoft::WRL::ComPtr<ID3D12Resource> newTexture;
+			Microsoft::WRL::ComPtr<ID3D12Resource> uploadBuffer;
+			if (!CreateTexture2DResource(pDevice, texWidth, texHeight, newTexture)
+				|| !CreateBufferResource(
+					pDevice,
+					D3D12_HEAP_TYPE_UPLOAD,
+					uploadBytes,
+					D3D12_RESOURCE_STATE_GENERIC_READ,
+					uploadBuffer))
+			{
+				return false;
+			}
+
+			void* pMapped = nullptr;
+			const D3D12_RANGE emptyReadRange{ 0, 0 };
+			if (FAILED(uploadBuffer->Map(0, &emptyReadRange, &pMapped)) || nullptr == pMapped)
+			{
+				return false;
+			}
+
+			const std::vector<Resource::RGBAInfo>& pixels = image.getImage();
+			unsigned __int8* const pDstBase = static_cast<unsigned __int8*>(pMapped);
+			for (unsigned __int32 y = 0; y < texHeight; ++y)
+			{
+				unsigned __int8* const pDstRow = pDstBase + static_cast<size_t>(y) * static_cast<size_t>(alignedRowPitch);
+				const size_t srcRowOffset = static_cast<size_t>(y) * static_cast<size_t>(texWidth);
+				for (unsigned __int32 x = 0; x < texWidth; ++x)
+				{
+					// RGBAInfo has virtual methods, so copy channels explicitly rather than memcpy.
+					const Resource::RGBAInfo& px = pixels[srcRowOffset + static_cast<size_t>(x)];
+					const size_t dstOffset = static_cast<size_t>(x) * 4u;
+					pDstRow[dstOffset + 0] = px.r;
+					pDstRow[dstOffset + 1] = px.g;
+					pDstRow[dstOffset + 2] = px.b;
+					pDstRow[dstOffset + 3] = px.a;
+				}
+			}
+			uploadBuffer->Unmap(0, nullptr);
+
+			const unsigned __int32 newSlot = _mFreeDescriptorSlots.back();
+			_mFreeDescriptorSlots.pop_back();
+			allocatedSlots.push_back(newSlot);
+			stagedUploadBuffers.push_back(uploadBuffer);
+			stagedNewTextures.push_back(newTexture);
+
+			if (stagedIt != stagedUpdates.end())
+			{
+				retiredTextures.push_back(stagedIt->second.texture);
+				retiredSlots.push_back(stagedIt->second.descriptorSlot);
+			}
+			else if (cacheIt != _mTextureCache.end())
+			{
+				retiredTextures.push_back(cacheIt->second.texture);
+				retiredSlots.push_back(cacheIt->second.descriptorSlot);
+			}
+
+			D3D12_TEXTURE_COPY_LOCATION dstLoc{};
+			dstLoc.pResource = newTexture.Get();
+			dstLoc.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+			dstLoc.SubresourceIndex = 0;
+
+			D3D12_TEXTURE_COPY_LOCATION srcLoc{};
+			srcLoc.pResource = uploadBuffer.Get();
+			srcLoc.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+			srcLoc.PlacedFootprint.Offset = 0;
+			srcLoc.PlacedFootprint.Footprint.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+			srcLoc.PlacedFootprint.Footprint.Width = texWidth;
+			srcLoc.PlacedFootprint.Footprint.Height = texHeight;
+			srcLoc.PlacedFootprint.Footprint.Depth = 1;
+			srcLoc.PlacedFootprint.Footprint.RowPitch = alignedRowPitch;
+
+			pCmdList->CopyTextureRegion(&dstLoc, 0, 0, 0, &srcLoc, nullptr);
+			const D3D12_RESOURCE_BARRIER toSrvBarrier = MakeTransitionBarrier(
+				newTexture.Get(),
+				D3D12_RESOURCE_STATE_COPY_DEST,
+				D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+			pCmdList->ResourceBarrier(1, &toSrvBarrier);
+
+			createTextureSrv(pDevice, newTexture.Get(), newSlot);
+
+			CachedTexture cachedEntry{};
+			cachedEntry.revision = revision;
+			cachedEntry.width = texWidth;
+			cachedEntry.height = texHeight;
+			cachedEntry.descriptorSlot = newSlot;
+			cachedEntry.texture = newTexture;
+			cachedEntry.lastUsedStamp = currentStamp;
+			stagedUpdates[key] = cachedEntry;
+			descriptorSlot = newSlot;
+			return true;
+		};
+
+		// The context validates both borrowed images before handing off the batch.
 		for (const ImageCommand& _COMMAND : commands)
 		{
-			if (!std::holds_alternative<RenderCommand2D>(_COMMAND))
+			const CrossfadeCommand* pair = std::get_if<CrossfadeCommand>(&_COMMAND);
+			const RenderCommand2D* single = std::get_if<RenderCommand2D>(&_COMMAND);
+			const Resource::Image& first = pair ? *pair->effect.first : *single->image;
+			const RECT& destination = pair ? pair->destination : single->destination;
+			const ScaleMode mode = pair ? ScaleMode::Fixed : single->scaleMode;
+			DrawBatchItem item{};
+			if (!resolveTexture(first, item.descriptorSlot)
+				|| (pair && !resolveTexture(*pair->effect.second, item.secondSlot)))
 			{
 				rollbackBeforeSubmit();
 				return false;
 			}
-			const RenderCommand2D& command = std::get<RenderCommand2D>(_COMMAND);
-			Resource::Image* const pImage = command.image.get();
-			if (nullptr == pImage || !pImage->isLoaded())
+			if (pair)
 			{
-				continue;
+				item.progress = static_cast<float>(pair->effect.progress);
 			}
-
-			if ((ScaleMode::Repeat == command.scaleMode || ScaleMode::Stretch == command.scaleMode)
-				&& (command.destination.right <= command.destination.left || command.destination.bottom <= command.destination.top))
-			{
-				continue;
-			}
-
-			const Resource::ImageInfo& info = pImage->getImageInfo();
-			const __int32 rawWidth = info.getWidth();
-			const __int32 rawHeight = info.getHeight();
-			if (0 >= rawWidth || 0 >= rawHeight)
-			{
-				continue;
-			}
-
-			const unsigned __int32 texWidth = static_cast<unsigned __int32>(rawWidth);
-			const unsigned __int32 texHeight = static_cast<unsigned __int32>(rawHeight);
-			const unsigned __int64 pixelCount = static_cast<unsigned __int64>(texWidth) * static_cast<unsigned __int64>(texHeight);
-			const std::vector<Resource::RGBAInfo>& pixels = pImage->getImage();
-			if (0 == pixelCount || static_cast<unsigned __int64>(pixels.size()) < pixelCount)
-			{
-				continue;
-			}
-
-			const size_t imageId = pImage->getId();
-			const unsigned __int64 revision = pImage->getRevision();
-			unsigned __int32 descriptorSlot = 0;
-			bool resolved = false;
-
-			auto stagedIt = stagedUpdates.find(imageId);
-			if (stagedIt != stagedUpdates.end())
-			{
-				if (stagedIt->second.revision == revision
-					&& stagedIt->second.width == texWidth
-					&& stagedIt->second.height == texHeight
-					&& nullptr != stagedIt->second.texture)
-				{
-					descriptorSlot = stagedIt->second.descriptorSlot;
-					usedThisFrame.insert(imageId);
-					resolved = true;
-				}
-			}
-			else
-			{
-				auto cacheIt = _mTextureCache.find(imageId);
-				if (cacheIt != _mTextureCache.end()
-					&& cacheIt->second.revision == revision
-					&& cacheIt->second.width == texWidth
-					&& cacheIt->second.height == texHeight
-					&& nullptr != cacheIt->second.texture)
-				{
-					descriptorSlot = cacheIt->second.descriptorSlot;
-					touchedCacheIds.push_back(imageId);
-					usedThisFrame.insert(imageId);
-					resolved = true;
-				}
-			}
-
-			if (!resolved)
-			{
-				if (_mFreeDescriptorSlots.empty())
-				{
-					auto victimIt = _mTextureCache.end();
-					unsigned __int64 oldestStamp = 0;
-					for (auto it = _mTextureCache.begin(); it != _mTextureCache.end(); ++it)
-					{
-						if (it->first == imageId
-							|| usedThisFrame.contains(it->first)
-							|| stagedUpdates.contains(it->first))
-						{
-							continue;
-						}
-						if (it->second.lastUsedStamp < inFlightMinStamp
-							&& (victimIt == _mTextureCache.end() || it->second.lastUsedStamp < oldestStamp))
-						{
-							oldestStamp = it->second.lastUsedStamp;
-							victimIt = it;
-						}
-					}
-					if (victimIt != _mTextureCache.end())
-					{
-						_mFreeDescriptorSlots.push_back(victimIt->second.descriptorSlot);
-						_mTextureCache.erase(victimIt);
-					}
-				}
-
-				if (_mFreeDescriptorSlots.empty())
-				{
-					rollbackBeforeSubmit();
-					return false;
-				}
-
-				unsigned __int32 alignedRowPitch = 0;
-				unsigned __int64 uploadBytes = 0;
-				if (!ComputeTextureCopyLayout(texWidth, texHeight, alignedRowPitch, uploadBytes))
-				{
-					rollbackBeforeSubmit();
-					return false;
-				}
-
-				Microsoft::WRL::ComPtr<ID3D12Resource> newTexture;
-				Microsoft::WRL::ComPtr<ID3D12Resource> uploadBuffer;
-				if (!CreateTexture2DResource(pDevice, texWidth, texHeight, newTexture)
-					|| !CreateBufferResource(
-						pDevice,
-						D3D12_HEAP_TYPE_UPLOAD,
-						uploadBytes,
-						D3D12_RESOURCE_STATE_GENERIC_READ,
-						uploadBuffer))
-				{
-					rollbackBeforeSubmit();
-					return false;
-				}
-
-				void* pMapped = nullptr;
-				const D3D12_RANGE emptyReadRange{ 0, 0 };
-				if (FAILED(uploadBuffer->Map(0, &emptyReadRange, &pMapped)) || nullptr == pMapped)
-				{
-					rollbackBeforeSubmit();
-					return false;
-				}
-
-				unsigned __int8* const pDstBase = static_cast<unsigned __int8*>(pMapped);
-				for (unsigned __int32 y = 0; y < texHeight; ++y)
-				{
-					unsigned __int8* const pDstRow = pDstBase + static_cast<size_t>(y) * static_cast<size_t>(alignedRowPitch);
-					const size_t srcRowOffset = static_cast<size_t>(y) * static_cast<size_t>(texWidth);
-					for (unsigned __int32 x = 0; x < texWidth; ++x)
-					{
-						// RGBAInfo has virtual methods, so copy channels explicitly rather than memcpy.
-						const Resource::RGBAInfo& px = pixels[srcRowOffset + static_cast<size_t>(x)];
-						const size_t dstOffset = static_cast<size_t>(x) * 4u;
-						pDstRow[dstOffset + 0] = px.r;
-						pDstRow[dstOffset + 1] = px.g;
-						pDstRow[dstOffset + 2] = px.b;
-						pDstRow[dstOffset + 3] = px.a;
-					}
-				}
-				uploadBuffer->Unmap(0, nullptr);
-
-				const unsigned __int32 newSlot = _mFreeDescriptorSlots.back();
-				_mFreeDescriptorSlots.pop_back();
-				allocatedSlots.push_back(newSlot);
-				stagedUploadBuffers.push_back(uploadBuffer);
-				stagedNewTextures.push_back(newTexture);
-
-				auto prevStagedIt = stagedUpdates.find(imageId);
-				if (prevStagedIt != stagedUpdates.end())
-				{
-					if (nullptr != prevStagedIt->second.texture)
-					{
-						retiredTextures.push_back(prevStagedIt->second.texture);
-					}
-					retiredSlots.push_back(prevStagedIt->second.descriptorSlot);
-				}
-				else
-				{
-					auto prevCacheIt = _mTextureCache.find(imageId);
-					if (prevCacheIt != _mTextureCache.end())
-					{
-						if (nullptr != prevCacheIt->second.texture)
-						{
-							retiredTextures.push_back(prevCacheIt->second.texture);
-						}
-						retiredSlots.push_back(prevCacheIt->second.descriptorSlot);
-					}
-				}
-
-				D3D12_TEXTURE_COPY_LOCATION dstLoc{};
-				dstLoc.pResource = newTexture.Get();
-				dstLoc.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
-				dstLoc.SubresourceIndex = 0;
-
-				D3D12_TEXTURE_COPY_LOCATION srcLoc{};
-				srcLoc.pResource = uploadBuffer.Get();
-				srcLoc.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
-				srcLoc.PlacedFootprint.Offset = 0;
-				srcLoc.PlacedFootprint.Footprint.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
-				srcLoc.PlacedFootprint.Footprint.Width = texWidth;
-				srcLoc.PlacedFootprint.Footprint.Height = texHeight;
-				srcLoc.PlacedFootprint.Footprint.Depth = 1;
-				srcLoc.PlacedFootprint.Footprint.RowPitch = alignedRowPitch;
-
-				pCmdList->CopyTextureRegion(&dstLoc, 0, 0, 0, &srcLoc, nullptr);
-				const D3D12_RESOURCE_BARRIER toSrvBarrier = MakeTransitionBarrier(
-					newTexture.Get(),
-					D3D12_RESOURCE_STATE_COPY_DEST,
-					D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-				pCmdList->ResourceBarrier(1, &toSrvBarrier);
-
-				createTextureSrv(pDevice, newTexture.Get(), newSlot);
-
-				CachedTexture cachedEntry{};
-				cachedEntry.revision = revision;
-				cachedEntry.width = texWidth;
-				cachedEntry.height = texHeight;
-				cachedEntry.descriptorSlot = newSlot;
-				cachedEntry.texture = newTexture;
-				cachedEntry.lastUsedStamp = currentStamp;
-				stagedUpdates[imageId] = cachedEntry;
-				usedThisFrame.insert(imageId);
-				descriptorSlot = newSlot;
-			}
-
+			const __int32 texWidth = first.getImageInfo().getWidth();
+			const __int32 texHeight = first.getImageInfo().getHeight();
 			if (vertices.size() > static_cast<size_t>((std::numeric_limits<unsigned __int32>::max)() - 6u))
 			{
 				rollbackBeforeSubmit();
 				return false;
 			}
 
-			const float left = static_cast<float>(command.destination.left);
-			const float top = static_cast<float>(command.destination.top);
+			const float left = static_cast<float>(destination.left);
+			const float top = static_cast<float>(destination.top);
 			float right = 0.0f;
 			float bottom = 0.0f;
 			float u1 = 1.0f;
 			float v1 = 1.0f;
 			unsigned __int32 samplerMode = 0;
 
-			switch (command.scaleMode)
+			switch (mode)
 			{
 			case ScaleMode::Fixed:
 				right = left + static_cast<float>(texWidth);
@@ -747,15 +712,15 @@ namespace Isatronia::Rendering
 				samplerMode = 0;
 				break;
 			case ScaleMode::Repeat:
-				right = static_cast<float>(command.destination.right);
-				bottom = static_cast<float>(command.destination.bottom);
+				right = static_cast<float>(destination.right);
+				bottom = static_cast<float>(destination.bottom);
 				u1 = (right - left) / static_cast<float>(texWidth);
 				v1 = (bottom - top) / static_cast<float>(texHeight);
 				samplerMode = 0;
 				break;
 			case ScaleMode::Stretch:
-				right = static_cast<float>(command.destination.right);
-				bottom = static_cast<float>(command.destination.bottom);
+				right = static_cast<float>(destination.right);
+				bottom = static_cast<float>(destination.bottom);
 				u1 = 1.0f;
 				v1 = 1.0f;
 				samplerMode = 1;
@@ -767,9 +732,7 @@ namespace Isatronia::Rendering
 			const unsigned __int32 vertexOffset = static_cast<unsigned __int32>(vertices.size());
 			AppendQuad(vertices, left, top, right, bottom, 0.0f, 0.0f, u1, v1, whiteTint);
 
-			DrawBatchItem item{};
 			item.vertexOffset = vertexOffset;
-			item.descriptorSlot = descriptorSlot;
 			item.samplerMode = samplerMode;
 			drawItems.push_back(item);
 		}
@@ -929,13 +892,24 @@ namespace Isatronia::Rendering
 			vbView.StrideInBytes = static_cast<UINT>(sizeof(SpriteVertex));
 			pCmdList->IASetVertexBuffers(0, 1, &vbView);
 
+			bool crossfadeActive = false;
 			for (const DrawBatchItem& _ITEM : drawItems)
 			{
+				const bool crossfade = 0 != _ITEM.secondSlot;
+				if (crossfade != crossfadeActive)
+				{
+					pCmdList->SetPipelineState(crossfade ? _mCrossfadePipeline.Get() : _mPipelineState.Get());
+					crossfadeActive = crossfade;
+				}
+				if (crossfade)
+				{
+					pCmdList->SetGraphicsRootDescriptorTable(2, srvGpuHandle(_ITEM.secondSlot));
+				}
 				SpriteRootConstants constants{};
 				constants.viewportWidth = static_cast<float>(viewportWidth);
 				constants.viewportHeight = static_cast<float>(viewportHeight);
 				constants.samplerMode = _ITEM.samplerMode;
-				constants.padding = 0;
+				constants.progress = _ITEM.progress;
 				pCmdList->SetGraphicsRoot32BitConstants(0, 4, &constants, 0);
 				pCmdList->SetGraphicsRootDescriptorTable(1, srvGpuHandle(_ITEM.descriptorSlot));
 				pCmdList->DrawInstanced(6, 1, _ITEM.vertexOffset, 0);
@@ -943,11 +917,14 @@ namespace Isatronia::Rendering
 
 			if (0 < debugTextVertexCount)
 			{
+				if (crossfadeActive)
+				{
+					pCmdList->SetPipelineState(_mPipelineState.Get());
+				}
 				SpriteRootConstants constants{};
 				constants.viewportWidth = static_cast<float>(viewportWidth);
 				constants.viewportHeight = static_cast<float>(viewportHeight);
 				constants.samplerMode = 0;
-				constants.padding = 0;
 				pCmdList->SetGraphicsRoot32BitConstants(0, 4, &constants, 0);
 				pCmdList->SetGraphicsRootDescriptorTable(1, srvGpuHandle(kFontAtlasDescriptorSlot));
 				pCmdList->DrawInstanced(debugTextVertexCount, 1, debugTextStartVertex, 0);
@@ -1050,11 +1027,12 @@ namespace Isatronia::Rendering
 		}
 
 		// Commit transactional Phase A state only after submission and fence signal succeed.
+		_mImageUploadCount += stagedUploadBuffers.size();
 		_mFrameStamp = currentStamp;
 		_mFrameSlotStamps[frameIndex] = currentStamp;
-		for (size_t _ID : touchedCacheIds)
+		for (const TextureKey& _KEY : touchedKeys)
 		{
-			auto cacheIt = _mTextureCache.find(_ID);
+			auto cacheIt = _mTextureCache.find(_KEY);
 			if (cacheIt != _mTextureCache.end())
 			{
 				cacheIt->second.lastUsedStamp = currentStamp;
@@ -1190,6 +1168,7 @@ namespace Isatronia::Rendering
 	void D3D12Renderer::shutdown()
 	{
 		_mTextureCache.clear();
+		_mImageUploadCount = 0;
 		_mFreeDescriptorSlots.clear();
 		_mPendingFreeSlots.clear();
 		_mPerFrameVertexBuffers.clear();
@@ -1198,6 +1177,7 @@ namespace Isatronia::Rendering
 		_mReadbackBuffer.Reset();
 		_mFontAtlasTexture.Reset();
 		_mSrvHeap.Reset();
+		_mCrossfadePipeline.Reset();
 		_mPipelineState.Reset();
 		_mRootSignature.Reset();
 		_mSrvDescriptorSize = 0;
@@ -1215,7 +1195,7 @@ namespace Isatronia::Rendering
 		srvRange.RegisterSpace = 0;
 		srvRange.OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
 
-		D3D12_ROOT_PARAMETER rootParams[2]{};
+		D3D12_ROOT_PARAMETER rootParams[3]{};
 		rootParams[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
 		rootParams[0].Constants.ShaderRegister = 0;
 		rootParams[0].Constants.RegisterSpace = 0;
@@ -1226,6 +1206,12 @@ namespace Isatronia::Rendering
 		rootParams[1].DescriptorTable.NumDescriptorRanges = 1;
 		rootParams[1].DescriptorTable.pDescriptorRanges = &srvRange;
 		rootParams[1].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+
+		// Cached textures need not occupy adjacent heap slots.
+		D3D12_DESCRIPTOR_RANGE secondRange = srvRange;
+		secondRange.BaseShaderRegister = 1;
+		rootParams[2] = rootParams[1];
+		rootParams[2].DescriptorTable.pDescriptorRanges = &secondRange;
 
 		D3D12_STATIC_SAMPLER_DESC staticSamplers[2]{};
 		staticSamplers[0].Filter = D3D12_FILTER_MIN_MAG_MIP_POINT;
@@ -1257,7 +1243,7 @@ namespace Isatronia::Rendering
 		staticSamplers[1].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
 
 		D3D12_ROOT_SIGNATURE_DESC rootSigDesc{};
-		rootSigDesc.NumParameters = 2;
+		rootSigDesc.NumParameters = 3;
 		rootSigDesc.pParameters = rootParams;
 		rootSigDesc.NumStaticSamplers = 2;
 		rootSigDesc.pStaticSamplers = staticSamplers;
@@ -1352,7 +1338,19 @@ namespace Isatronia::Rendering
 		psoDesc.SampleDesc.Count = 1;
 		psoDesc.SampleDesc.Quality = 0;
 
-		return SUCCEEDED(device->CreateGraphicsPipelineState(&psoDesc, IID_PPV_ARGS(&_mPipelineState)));
+		if (FAILED(device->CreateGraphicsPipelineState(&psoDesc, IID_PPV_ARGS(&_mPipelineState))))
+		{
+			return false;
+		}
+
+		Microsoft::WRL::ComPtr<ID3DBlob> crossfadeBlob;
+		if (!CompileSpriteShader("PSCrossfade", "ps_5_0", crossfadeBlob))
+		{
+			return false;
+		}
+		psoDesc.PS = { crossfadeBlob->GetBufferPointer(), crossfadeBlob->GetBufferSize() };
+		psoDesc.BlendState.RenderTarget[0].SrcBlend = D3D12_BLEND_ONE;
+		return SUCCEEDED(device->CreateGraphicsPipelineState(&psoDesc, IID_PPV_ARGS(&_mCrossfadePipeline)));
 	}
 
 	bool D3D12Renderer::createFontAtlas(D3D12Device& device, D3D12FrameRing& frameRing)
