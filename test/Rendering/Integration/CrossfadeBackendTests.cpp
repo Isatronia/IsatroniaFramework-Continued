@@ -176,6 +176,12 @@ namespace
 		ASSERT_NO_FATAL_FAILURE(draw(first, third, 0.5));
 		ASSERT_NO_FATAL_FAILURE(draw(second, third, 0.5));
 		ASSERT_NO_FATAL_FAILURE(draw(second, first, 0.5));
+		// For black to white the binary64 value of 0.3 puts red just below
+		// 76.5. The DD7 byte must be 76 even if a rounded product gives 76.5.
+		for (double _P : { 0.2, 0.3, 0.4, 0.7 })
+		{
+			ASSERT_NO_FATAL_FAILURE(draw(first, second, _P));
+		}
 	}
 }
 
