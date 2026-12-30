@@ -10,7 +10,7 @@
 
 每个架构均提供三种工作流预设：`*-debug` 构建 `Debug`，`*-release` 构建 `Release`（启用全程序优化 `/GL` 与 `/LTCG`、`/Gy`、`/Oi`、`/OPT:REF`、`/OPT:ICF`），`*-test` 复用 `Release` 并运行 `CTest`。
 
-Git 忽略根目录与 Demo 下的 `rcs/`。完整验证前在仓库根目录提供 `rcs/chara/chara.ase` 和 `rcs/sprites/charaSprite.ifsprite`。迁移前控制台 ASE 测试依赖这些文件，迁移后仅 System 依赖真实资源。
+System 测试使用两个工作目录。在仓库根目录提供 `rcs/chara/chara.ase`，与已纳入版本控制的 `rcs/sprites/charaSprite.ifsprite` 配套使用。将两份文件按相同的相对路径复制到 `IsatroniaDemoProject/`，任一文件变更后同步更新副本。Git 忽略 ASE 和 Demo 下的副本。[精灵加载器](../subsystems/sprite/architecture.zh.md)从工作目录解析嵌套的 ASE 路径。Unit 与 Integration 测试无需外部素材。
 
 ```powershell
 cmake --workflow --preset vs2026-x64-debug

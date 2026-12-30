@@ -10,7 +10,7 @@ Each build tree under `out/<preset>/` contains `lib/<Config>/IsatroniaFrame.lib`
 
 Three workflow presets cover each architecture: `*-debug` builds `Debug`, `*-release` builds `Release` (with whole-program optimization `/GL` and `/LTCG`, `/Gy`, `/Oi`, `/OPT:REF`, `/OPT:ICF`), and `*-test` reuses `Release` and runs `CTest`.
 
-Git ignores `rcs/` under the root and the demo. For full verification supply `rcs/chara/chara.ase` and `rcs/sprites/charaSprite.ifsprite` at the repository root. The legacy ASE console tests need these files. After migration only System depends on real assets.
+System tests use two working directories. At the repository root, supply `rcs/chara/chara.ase` alongside the tracked `rcs/sprites/charaSprite.ifsprite`. Copy both files into `IsatroniaDemoProject/` with the same relative paths and refresh the copies when either changes. Git ignores the ASE and the Demo copies. The [sprite loader](../subsystems/sprite/architecture.md) resolves the nested ASE path from the working directory. Unit and Integration tests require no external assets.
 
 ```powershell
 cmake --workflow --preset vs2026-x64-debug

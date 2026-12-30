@@ -16,7 +16,7 @@
 
 ## 精灵配置
 
-[`.ifsprite` 文件](../../../rcs/sprites/charaSprite.ifsprite)从以下两种形式中选择一种。混用或两者都缺失会触发错误。相对路径从进程工作目录起算。示例中的绝对路径依赖本机目录。
+[`.ifsprite` 文件](../../../rcs/sprites/charaSprite.ifsprite)从以下两种形式中选择一种。混用或两者都缺失会触发错误。相对路径从进程工作目录起算。仓库中的角色示例使用 `sprite=rcs/chara/chara.ase`。
 
 - `sprite` 将加载交给 Aseprite 适配器，使用适配器的缩放模式，忽略配置中的 `mode`。
 - 每个 `clip <name>` 指向一个[片段文件](../resource/architecture.zh.md)，支持混合 BMP、JPEG 和 PNG 的 `.ifclip` 条目。[配置加载器](../../../IsatroniaFrame/Isatronia/Sprite/IfspriteSpriteLoader.cpp)识别 `fixed`（默认）、`repeat` 和表示拉伸的字面拼写 `strech`。重复的片段键会释放先前的动画 ID；任何加载失败都会在重新抛出前，回滚所有已加载的动画与图像。
