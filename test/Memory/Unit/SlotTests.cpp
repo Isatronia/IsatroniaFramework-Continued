@@ -3,7 +3,6 @@
 #include <gtest/gtest.h>
 #include <cstdlib>
 #include <fstream>
-#include <optional>
 #include <string>
 
 namespace
@@ -113,8 +112,8 @@ namespace
                     || (Bug::IndexIgnored == bug && M::Layout::Neighbors == graph.layout)))
                 alias = true;
             if (Kind::Copy == op.kind && alias)
-                return Result::Success == edge.result && source == target;
-            if (Kind::Copy == op.kind && source >= 0
+                result = Result::Success;
+            else if (Kind::Copy == op.kind && source >= 0
                 && !(Bug::ReadOnly == bug && (start.readOnly & (1 << op.to)))
                 && Action::Reject == D::Advance(slots[source], Operation::Acquire, 2, 2))
                 result = Result::Overflow;
@@ -145,6 +144,17 @@ namespace
         return result == edge.result;
     }
 
+    Index Resolve(const M::State& _S, Index _H, Bug _BUG)
+    {
+        Index owner = M::Location(_S, _H);
+        for (Index i = 0; i < 2; ++i)
+            if ((i == owner || Bug::Manager == _BUG)
+                && M::Stage::Live == _S.objects[i].stage
+                && _S.objects[i].generation == _S.objects[owner].generation)
+                return _S.objects[i].serial;
+        return 0;
+    }
+
     void CheckGraph(M::Layout layout)
     {
         M::Graph graph = M::Explore(layout);
@@ -156,9 +166,28 @@ namespace
         std::vector<bool> drained(graph.nodes.size());
         std::vector<Index> queue;
         std::array<bool, 5> detected{};
+        bool misread = false;
+        std::ofstream reads = Trace(name + "-reads.tsv");
         for (Index i = 0; i < static_cast<Index>(graph.nodes.size()); ++i)
         {
             const M::Node& node = graph.nodes[i];
+            if (M::Layout::Managers == layout)
+                for (Index h = 0; h < 3; ++h)
+                {
+                    Index expected = node.state.holders[h];
+                    if (!expected)
+                        continue;
+                    ASSERT_EQ(expected, Resolve(node.state, h, Bug::None));
+                    if (!misread && expected != Resolve(node.state, h, Bug::Manager))
+                    {
+                        misread = true;
+                        reads << i << ' ' << h << ' ' << expected << ' '
+                            << Resolve(node.state, h, Bug::Manager);
+                        for (Index _STEP : M::Path(graph, i))
+                            reads << ' ' << _STEP;
+                        reads << '\n';
+                    }
+                }
             nodes << i << ' ' << node.parentEdge;
             for (Index _FIELD : M::Key(node.state))
                 nodes << ' ' << _FIELD;
@@ -198,6 +227,7 @@ namespace
                 }
         EXPECT_EQ(graph.nodes.size(), queue.size());
         EXPECT_TRUE(detected[2] && detected[3]);
+        EXPECT_EQ(M::Layout::Managers == layout, misread);
         EXPECT_EQ(M::Layout::Managers == layout, detected[1]);
         EXPECT_EQ(M::Layout::Neighbors == layout, detected[4]);
         std::cout << name << " states=" << queue.size() << " edges=" << id << '\n';

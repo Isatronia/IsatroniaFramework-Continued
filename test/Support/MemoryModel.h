@@ -4,7 +4,6 @@
 #include <bit>
 #include <cstdint>
 #include <map>
-#include <stdexcept>
 #include <vector>
 
 namespace MemoryModel
@@ -133,7 +132,7 @@ namespace MemoryModel
                 return Result::Success;
             Index source = Location(state, op.from);
             if (Kind::Copy == op.kind && source >= 0 && old != source
-                && 2 == std::popcount(static_cast<unsigned>(Owners(state, source))))
+                && 2 == std::popcount(static_cast<std::uint32_t>(Owners(state, source))))
                 return Result::Overflow;
             state.holders[op.to] = state.holders[op.from];
             if (Kind::Move == op.kind)
