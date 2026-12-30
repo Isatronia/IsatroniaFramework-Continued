@@ -4,27 +4,35 @@
 
 ## 图像与所有权
 
-`Isatronia::Resource` 按资源类型使用[框架](../framework/architecture.zh.md)的资源管理器模板。`ImageManager` 和 `AnimationManager` 各自分配 ID。查询返回观察指针，调用方必须在受管对象释放前停止使用该指针。
+通过[格式工厂](migration.zh.md)创建受管图像。有效句柄确定管理器内的身份。就绪状态、尺寸和像素数量须分别检查。外部图像无论带什么数字标记都属于非受管图像。
 
 [Image](../../../IsatroniaFrame/Isatronia/Resource/Image.cpp) 保存元数据、RGBA 像素与加载标志。生成图像时，先将元数据与像素传给 `setImage`，再调用 `setLoadState(true)` 标记图像已就绪。`unloadImage` 只清除加载标志。
 
-`Image::getRevision() const` 返回取自进程级原子单调计数器的 `unsigned __int64` 版本号（跨越 `ImageManager::clear()` 与槽位替换持续递增），在 `initialize`、`setImage`、`setLoadState`、`unloadImage`、`setPixel` 和 `finalize` 时递增（移动构造时保留）。GPU 纹理缓存可借此版本号以 $O(1)$ 时间检测资源 ID 复用或像素替换。通过非 const 访问器（`info()`、`operator[]` 与 `getPixelRGBA()`）进行的直接修改会绕过版本号追踪，可能导致 GPU 缓存过期。
+`Image::getRevision() const` 返回进程级单调原子计数器生成的 `unsigned __int64` 内容版本。槽位复用不会重置计数器。移动构造保留版本。成功调用 `setImage`、`setLoadState`、`unloadImage` 和 `setPixel` 会推进版本。通过 `info()`、`operator[]` 或 `getPixelRGBA()` 直接修改会绕过追踪。最后一次修改完成且数据有效后，须在消费前刷新版本，例如对已就绪图像调用 `setLoadState(true)`，否则 GPU 缓存可能过期。
 
 ## WIC 图像解码
 
 `WICImageLoader`（`IsatroniaFrame/Isatronia/Resource/WICImageLoader.cpp`）通过 Windows 图像处理组件（WIC）加载 `.jpg`、`.jpeg` 和 `.png` 文件，不依赖任何渲染后端。它不区分大小写检查文件扩展名，并将 WIC 容器格式校验为 `GUID_ContainerFormatJpeg` 或 `GUID_ContainerFormatPng`。
 
-解码后的每一帧都会成为由 `ImageManager` 管理的 32 位直通 Alpha（straight-alpha）`RGBAInfo` 图像（`GUID_WICPixelFormat32bppRGBA`）：JPEG 帧为不透明（Alpha 为 `255`），PNG 帧精确保留直通 Alpha。
+解码后的每一帧都会成为受管的 32 位直通 Alpha（straight-alpha）`RGBAInfo` 图像（`GUID_WICPixelFormat32bppRGBA`）：JPEG 帧为不透明（Alpha 为 `255`），PNG 帧精确保留直通 Alpha。
 
-加载器采用先解码后分配的策略：遇到缺失、不支持、损坏或截断的输入，或尺寸/大小溢出时，会抛出异常，不分配或泄漏 `ImageManager` 槽位，也不会让 `isLoaded()` 保持为 `true`。[BitmapLoader](../../../IsatroniaFrame/Isatronia/Resource/Bitmap.cpp) 与普通 RGBA 资源保持保留且不变。
+WIC 完整解码后才可预留 Image 槽位。输入缺失、不支持、损坏、截断以及大小或尺寸溢出时抛异常，既不预留也不发布。随后构造失败时撤销预留，不推进代数。
+
+## BMP 布局
+
+接受既有 RGB565、24 位 BGR 和 32 位 BGRA 布局，包括 24、32 位 `BI_RGB` 和 `tile.bmp` 的 32 位 `BI_BITFIELDS` 布局（56 字节信息头，像素偏移 70）。完整读取并校验两个头部。8 位索引 BMP 即使调色板完整也须在读取调色板前拒绝。此限制不适用于索引色 Aseprite 文件。
+
+按实际文件范围检查声明的像素偏移和四字节对齐后的完整行数据范围。保留行序和通道。定位失败或短读时，即使只缺最后一个填充字节，也须抛异常、关闭文件且不交付图像。
 
 ## 动画片段
 
-[Animation](../../../IsatroniaFrame/Isatronia/Resource/Animation.cpp) 持有按顺序排列的图像 ID，并以 `Framework::Duration` 而非整数毫秒保存帧时长。替换片段、调用动画的 `finalize` 或销毁动画时，都会释放片段中的图像。播放时应使用非空片段以及正帧率或正帧时长（不设 1 毫秒下限）；向 `setFrameRate(unsigned __int32)` 传入零或向 `setFrameDuration` 传入非正时长会抛出 `std::invalid_argument`。`getFrameDuration` 和 `getFrameRate` 暴露已配置的间隔。
+[Animation](../../../IsatroniaFrame/Isatronia/Resource/Animation.cpp) 按序保存图像句柄。未绑定时也可设置正帧率或正的 `Framework::Duration` 帧时长，不设 1 毫秒下限。`setFrameRate` 传零或 `setFrameDuration` 传非正时长抛出 `std::invalid_argument`。用 `getFrameDuration` 或 `getFrameRate` 查询间隔。
+
+`setClip` 遇到空序列或任一空句柄时抛出 `std::invalid_argument`，保留旧片段和计时。成功绑定从首帧开始。可重复调用 `clearClip()` 解除绑定，仅释放本动画持有的份额。两种操作均以成功时刻重置播放状态。未绑定时，两个当前帧重载和按索引取帧均在推进或索引前抛出 `std::logic_error`。
 
 `getCurrentImage`（含可选的可控 `TimePoint` 重载）在取图时推进播放。它会累加经过的时间，按完整帧间隔前进，到达片段末尾后循环，并保留亚帧余量。`resetPlayback` 重置帧索引、累计余量和计时器起点。`getImageByIndex` 按片段长度对传入的索引取模，不推进播放。
 
-在[片段文件](../../../rcs/chara/idle.ifclip)中，将 `path` 写在 `anim` 之前。相对基准路径从进程工作目录起算。`AnimationLoader::load` 读取以逗号分隔、扩展名为 `.bmp`、`.jpg`、`.jpeg` 或 `.png`（不区分大小写）的帧文件名，在不修改全局 `ImageManager` 加载器的前提下将 `.bmp` 路由到 [BitmapLoader](../../../IsatroniaFrame/Isatronia/Resource/Bitmap.cpp)，将 `.jpg`/`.jpeg`/`.png` 路由到 `WICImageLoader`。遇到缺失、不支持或损坏的帧，或空片段时，加载器抛出异常并回滚所有已加载的 `Image` ID 与当前 `Animation` ID。`framerate` 表示每秒帧数；解析失败或值为非正数时，`AnimationLoader::load` 会回退到默认 30 FPS。
+在[片段文件](../../../rcs/chara/idle.ifclip)中将 `path` 写在 `anim` 之前。相对路径从工作目录起算。按逗号分隔帧名，扩展名不区分大小写。`.bmp` 委托 BMP 解码器，`.jpg`、`.jpeg` 和 `.png` 委托 WIC。空片段、帧缺失、格式不支持或损坏时抛异常并释放全部中间句柄。`framerate` 无效或非正时回退到 30 FPS。
 
 ## Aseprite 解码
 

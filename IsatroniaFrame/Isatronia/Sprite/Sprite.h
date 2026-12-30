@@ -4,7 +4,6 @@
 #include <string>
 #include <unordered_map>
 
-#include "IFMemory.h"
 #include "../Rendering/RenderTypes.h"
 #include "Animation.h"
 #include "Image.h"
@@ -42,38 +41,20 @@ namespace Isatronia::Sprite
 		// Methods
 		//------------------------------------------------------------------------------
 	public:
-		Sprite();
-		Sprite(Sprite& _S) = delete;
-		Sprite(Sprite&& _S) noexcept;
-		~Sprite();
+		Sprite() = default;
+		Sprite(Sprite&& other);
+		Sprite& operator=(Sprite&& other) noexcept;
 
-		void operator=(Sprite&&) noexcept;
+		void apply(SpriteLoadResult result);
+		Memory::Handle<Image> getRenderingTarget() const;
+		Memory::Handle<Animation> getAnimation(const string& name) const;
+		Memory::Handle<Animation> setCurrentAnimClip(string name);
+		void setRenderingMode(Rendering::ScaleMode mode) { mPlotMode = mode; }
+		Rendering::ScaleMode getRenderingMode() const { return mPlotMode; }
 
-		void apply(SpriteLoadResult&& result);
-		void loadSpriteFromFile(const std::filesystem::path path);
-
-		Framework::ObserverPtr<Image> getRenderingTarget();
-
-		void setRenderingMode(Isatronia::Rendering::ScaleMode);
-		Isatronia::Rendering::ScaleMode getRenderingMode();
-
-		void setCurrentAnimClip(std::string);
-		void finalize();
-
-		Framework::ObserverPtr<Animation> inline getAnimObsPtr(string& _I) { return Resource::AnimationManager::get(mAnimList[_I]); }
-		//------------------------------------------------------------------------------
-		// Member
-		//------------------------------------------------------------------------------
 	private:
-		void releaseAnimations();
-
-		Isatronia::Rendering::ScaleMode mPlotMode;
-		std::unordered_map<string, size_t> mAnimList;
-		SpriteState mState;
-		std::string mAnimationIndex;
+		Rendering::ScaleMode mPlotMode = Rendering::ScaleMode::Fixed;
+		std::unordered_map<string, Memory::Handle<Animation>> mAnimList;
+		string mAnimationIndex;
 	};
-
-	//------------------------------------------------------------------------------
-	// helping functions
-	//------------------------------------------------------------------------------
 }

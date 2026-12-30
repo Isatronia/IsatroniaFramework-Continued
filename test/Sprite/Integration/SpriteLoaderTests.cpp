@@ -7,6 +7,9 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <set>
+#include <future>
+#include <barrier>
 #include <filesystem>
 #include <fstream>
 #include <memory>
@@ -20,9 +23,11 @@
 #include "Isatronia/Resource/Animation.h"
 #include "Isatronia/Resource/AseLoader.h"
 #include "Isatronia/Resource/Image.h"
-#include "Isatronia/Sprite/IfspriteSpriteLoader.h"
 #include "Isatronia/Sprite/Sprite.h"
-#include "Isatronia/Sprite/SpriteLoader.h"
+#include "Isatronia/Sprite/AseSpriteLoader.h"
+#include "Isatronia/Sprite/IfspriteSpriteLoader.h"
+#include "Support/ImageLifetime.h"
+#include "Support/SpriteFiles.h"
 #include "Support/ScopeExit.h"
 #include "Support/ScopedResourceManagers.h"
 #include "Support/ScopedTempDir.h"
@@ -31,25 +36,15 @@
 
 namespace
 {
-	using Isatronia::Framework::ObserverPtr;
 	using Isatronia::Rendering::ScaleMode;
 	using Isatronia::Resource::Animation;
-	using Isatronia::Resource::AnimationLoader;
-	using Isatronia::Resource::AnimationManager;
 	using Isatronia::Resource::AseDocument;
 	using Isatronia::Resource::AseLoader;
 	using Isatronia::Resource::Image;
-	using Isatronia::Resource::ImageLoader;
-	using Isatronia::Resource::ImageManager;
 	using Isatronia::Resource::RGBAInfo;
-	using Isatronia::Sprite::IfspriteSpriteLoader;
 	using Isatronia::Sprite::Sprite;
-	using Isatronia::Sprite::SpriteLoadResult;
-	using Isatronia::Sprite::SpriteLoaderFactory;
-	using Isatronia::TestSupport::HasLeakedResourceSlots;
 	using Isatronia::TestSupport::PixelEquals;
 	using Isatronia::TestSupport::ReadBytesFromFile;
-	using Isatronia::TestSupport::ResetResourceManagers;
 	using Isatronia::TestSupport::ScopeExit;
 	using Isatronia::TestSupport::ScopedResourceManagers;
 	using Isatronia::TestSupport::ScopedTempDir;
@@ -61,23 +56,21 @@ namespace
 	using Isatronia::TestSupport::WriteSyntheticCharaAseFile;
 	using Isatronia::TestSupport::WriteTextFile;
 
-	class SentinelImageLoader : public ImageLoader
+	// A caller can select another implementation for the same PNG extension.
+	struct Sentinel
 	{
-	public:
-		explicit SentinelImageLoader(bool& calledFlag)
-			: _mCalled(calledFlag)
+		struct Desc { using Factory = Sentinel; };
+
+		Sentinel(Isatronia::Memory::IFMemory&, const Desc&) {}
+
+		void load(const std::filesystem::path& path)
 		{
-			return;
+			EXPECT_EQ(".png", path.extension());
+			called = true;
+			throw std::runtime_error("sentinel");
 		}
 
-		std::pair<size_t, Image&> load(std::filesystem::path) override
-		{
-			_mCalled = true;
-			throw std::runtime_error("SENTINEL_LOADER_CALLED");
-		}
-
-	private:
-		bool& _mCalled;
+		bool called = false;
 	};
 
 	std::vector<RGBAInfo> BuildPngPixels()
@@ -104,7 +97,8 @@ namespace
 TEST(SpriteConfig, RejectsInvalidTransparentKeyMixedKeysAndNonAseSprite)
 {
 	ScopedTempDir tempDir("spr_cfg");
-	SpriteLoaderFactory::getInstance().initializeDefault();
+	ScopedResourceManagers managers;
+	auto factory = managers.root.create(Isatronia::Sprite::IfspriteSpriteDesc{});
 
 	const std::filesystem::path assetPath = tempDir.path() / "chara.ase";
 	ASSERT_TRUE(WriteSyntheticCharaAseFile(assetPath));
@@ -113,26 +107,26 @@ TEST(SpriteConfig, RejectsInvalidTransparentKeyMixedKeysAndNonAseSprite)
 	ASSERT_TRUE(WriteTextFile(
 		invalidKeyPath,
 		"mode=fixed\nsprite=" + assetPath.string() + "\nTransparentKeyRGB=#GGGGGGGG\n"));
-	EXPECT_THROW(SpriteLoaderFactory::getInstance().load(invalidKeyPath), std::exception);
+	EXPECT_THROW(factory.load(invalidKeyPath), std::exception);
 
 	const std::filesystem::path mixedPath = tempDir.path() / "mixed.ifsprite";
 	ASSERT_TRUE(WriteTextFile(
 		mixedPath,
 		"mode=fixed\nsprite=" + assetPath.string() + "\nclip idle=" + (tempDir.path() / "missing.ifclip").string() + "\n"));
-	EXPECT_THROW(SpriteLoaderFactory::getInstance().load(mixedPath), std::exception);
+	EXPECT_THROW(factory.load(mixedPath), std::exception);
 
 	const std::filesystem::path nonAsePath = tempDir.path() / "non_ase.ifsprite";
 	ASSERT_TRUE(WriteTextFile(
 		nonAsePath,
 		"mode=fixed\nsprite=" + (tempDir.path() / "image.bmp").string() + "\n"));
-	EXPECT_THROW(SpriteLoaderFactory::getInstance().load(nonAsePath), std::exception);
+	EXPECT_THROW(factory.load(nonAsePath), std::exception);
 }
 
 TEST(SpriteIntegration, SyntheticAseAndBmpClipSprites)
 {
 	ScopedResourceManagers managers;
 	ScopedTempDir tempDir("spr_int");
-	SpriteLoaderFactory::getInstance().initializeDefault();
+
 
 	const std::filesystem::path assetPath = tempDir.path() / "chara.ase";
 	ASSERT_TRUE(WriteSyntheticCharaAseFile(assetPath));
@@ -143,40 +137,36 @@ TEST(SpriteIntegration, SyntheticAseAndBmpClipSprites)
 
 	AseDocument document = AseLoader::load(assetPath);
 
-	// Direct .ase sprite and loadSpriteFromFile facade.
+	// Independent direct loads.
 	{
-		Sprite sprite = SpriteLoaderFactory::create(assetPath);
-		ScopeExit cleanupSprite([&sprite]() { sprite.finalize(); });
-		EXPECT_EQ(ScaleMode::Fixed, sprite.getRenderingMode());
+		auto sprite = managers.root.create(Isatronia::Sprite::AseSpriteDesc{}).load(assetPath);
+		EXPECT_EQ(ScaleMode::Fixed, sprite->getRenderingMode());
 
 		for (size_t tagIndex = 0; tagIndex < document.tags.size(); ++tagIndex)
 		{
 			std::string tagName = document.tags[tagIndex].name;
-			ObserverPtr<Animation> animation = sprite.getAnimObsPtr(tagName);
-			ASSERT_TRUE(animation.isValid());
+			auto animation = sprite->getAnimation(tagName);
+			ASSERT_TRUE(animation);
 			const size_t expectedClipSize =
 				static_cast<size_t>(document.tags[tagIndex].toFrame - document.tags[tagIndex].fromFrame + 1);
 			EXPECT_EQ(expectedClipSize, animation->getClip().size());
 
-			sprite.setCurrentAnimClip(tagName);
-			EXPECT_TRUE(sprite.getRenderingTarget().isValid());
+			sprite->setCurrentAnimClip(tagName);
+			EXPECT_TRUE(sprite->getRenderingTarget());
 		}
 
-		Sprite facadeSprite;
-		ScopeExit cleanupFacade([&facadeSprite]() { facadeSprite.finalize(); });
-		facadeSprite.loadSpriteFromFile(assetPath);
-		EXPECT_EQ(ScaleMode::Fixed, facadeSprite.getRenderingMode());
+		auto another = managers.root.create(Isatronia::Sprite::AseSpriteDesc{}).load(assetPath);
+		EXPECT_EQ(ScaleMode::Fixed, another->getRenderingMode());
 	}
 
 	// Config-driven .ifsprite wrapping synthetic .ase applies TransparentKeyRGB.
 	{
-		Sprite configSprite = SpriteLoaderFactory::create(configPath);
-		ScopeExit cleanupConfig([&configSprite]() { configSprite.finalize(); });
+		auto configSprite = managers.root.create(Isatronia::Sprite::IfspriteSpriteDesc{}).load(configPath);
 		std::string idleName = "idle";
-		ObserverPtr<Animation> idleAnimation = configSprite.getAnimObsPtr(idleName);
-		ASSERT_TRUE(idleAnimation.isValid());
-		ObserverPtr<Image> idleImage = idleAnimation->getImageByIndex(0);
-		ASSERT_TRUE(idleImage.isValid());
+		auto idleAnimation = configSprite->getAnimation(idleName);
+		ASSERT_TRUE(idleAnimation);
+		auto idleImage = idleAnimation->getImageByIndex(0);
+		ASSERT_TRUE(idleImage);
 
 		const std::vector<RGBAInfo>& rawPixels = document.frames[0].pixels;
 		const std::vector<RGBAInfo>& configPixels = idleImage->getImage();
@@ -208,13 +198,12 @@ TEST(SpriteIntegration, SyntheticAseAndBmpClipSprites)
 			bmpConfigPath,
 			"mode=fixed\nclip idle=" + clipPath.string() + "\nTransparentKeyRGB=#FF0000FF\n"));
 
-		Sprite bmpSprite = SpriteLoaderFactory::create(bmpConfigPath);
-		ScopeExit cleanupBmp([&bmpSprite]() { bmpSprite.finalize(); });
+		auto bmpSprite = managers.root.create(Isatronia::Sprite::IfspriteSpriteDesc{}).load(bmpConfigPath);
 		std::string clipName = "idle";
-		ObserverPtr<Animation> bmpAnimation = bmpSprite.getAnimObsPtr(clipName);
-		ASSERT_TRUE(bmpAnimation.isValid());
-		ObserverPtr<Image> bmpImage = bmpAnimation->getImageByIndex(0);
-		ASSERT_TRUE(bmpImage.isValid());
+		auto bmpAnimation = bmpSprite->getAnimation(clipName);
+		ASSERT_TRUE(bmpAnimation);
+		auto bmpImage = bmpAnimation->getImageByIndex(0);
+		ASSERT_TRUE(bmpImage);
 		const RGBAInfo& pixel = (*bmpImage)[0];
 		EXPECT_EQ(0, pixel.a);
 		EXPECT_EQ(0, pixel.r);
@@ -226,17 +215,7 @@ TEST(SpriteIntegration, SyntheticAseAndBmpClipSprites)
 TEST(SpriteMixedClip, IfclipIfspriteKeyingRevisionsAndValidation)
 {
 	ScopedTempDir tempDir("spr_mix");
-	ResetResourceManagers();
-	ImageManager::initialize();
-	AnimationManager::initialize();
-	ScopeExit managerCleanup([]()
-	{
-		AnimationManager::finalize();
-		ImageManager::finalize();
-		ImageManager::setLoader(nullptr);
-		AnimationManager::setLoader(std::make_unique<AnimationLoader>());
-	});
-
+	ScopedResourceManagers managers;
 	const std::vector<RGBAInfo> pngPixels = BuildPngPixels();
 	const std::vector<RGBAInfo> bmpPixels = BuildBmpPixels();
 
@@ -268,29 +247,20 @@ TEST(SpriteMixedClip, IfclipIfspriteKeyingRevisionsAndValidation)
 		singlePngClipPath,
 		"path = " + tempDir.path().string() + "\nframerate = 10\nanim = frame.png\n"));
 
-	// Verify AnimationLoader does NOT clobber global ImageManager loader.
-	bool sentinelHit = false;
-	ImageManager::setLoader(std::make_unique<SentinelImageLoader>(sentinelHit));
-	ScopeExit restoreLoader([]() { ImageManager::setLoader(nullptr); });
-
+	auto sentinel = managers.root.create(Sentinel::Desc{});
 	{
-		AnimationLoader animLoader;
-		std::pair<size_t, Animation&> loadedAnim = animLoader.load(mixedClipPath);
-		const size_t animId = loadedAnim.first;
-		ScopeExit releaseAnim([animId]() { AnimationManager::release(animId); });
+		auto loadedAnim = managers.root.create(Isatronia::Resource::AnimationDesc{}).load(mixedClipPath);
+		ASSERT_EQ(4U, loadedAnim->getClip().size());
+		EXPECT_LT(std::fabs(loadedAnim->getFrameRate() - 12.0f), 1.0f);
 
-		EXPECT_FALSE(sentinelHit);
-		ASSERT_EQ(4U, loadedAnim.second.getClip().size());
-		EXPECT_LT(std::fabs(loadedAnim.second.getFrameRate() - 12.0f), 1.0f);
-
-		ObserverPtr<Image> f0 = loadedAnim.second.getImageByIndex(0U);
-		ObserverPtr<Image> f1 = loadedAnim.second.getImageByIndex(1U);
-		ObserverPtr<Image> f2 = loadedAnim.second.getImageByIndex(2U);
-		ObserverPtr<Image> f3 = loadedAnim.second.getImageByIndex(3U);
-		ASSERT_NE(nullptr, f0.get());
-		ASSERT_NE(nullptr, f1.get());
-		ASSERT_NE(nullptr, f2.get());
-		ASSERT_NE(nullptr, f3.get());
+		auto f0 = loadedAnim->getImageByIndex(0U);
+		auto f1 = loadedAnim->getImageByIndex(1U);
+		auto f2 = loadedAnim->getImageByIndex(2U);
+		auto f3 = loadedAnim->getImageByIndex(3U);
+		ASSERT_TRUE(f0);
+		ASSERT_TRUE(f1);
+		ASSERT_TRUE(f2);
+		ASSERT_TRUE(f3);
 
 		EXPECT_FALSE(f0->getImageInfo().isRGBA());
 		EXPECT_EQ(24, f0->getImageInfo().getColorDepth());
@@ -312,54 +282,35 @@ TEST(SpriteMixedClip, IfclipIfspriteKeyingRevisionsAndValidation)
 		EXPECT_LT(f1->getRevision(), f2->getRevision());
 		EXPECT_LT(f2->getRevision(), f3->getRevision());
 	}
-	EXPECT_FALSE(HasLeakedResourceSlots(16U));
+	EXPECT_TRUE(managers.empty());
 
-	// Confirm global sentinel loader is still intact.
-	bool sentinelThrew = false;
-	try
-	{
-		std::pair<size_t, Image&> unexpected = ImageManager::load(pngPath);
-		ImageManager::release(unexpected.first);
-	}
-	catch (const std::runtime_error& ex)
-	{
-		sentinelThrew = (std::string("SENTINEL_LOADER_CALLED") == ex.what());
-	}
-	EXPECT_TRUE(sentinelHit);
-	EXPECT_TRUE(sentinelThrew);
+	EXPECT_FALSE(sentinel.called);
+	EXPECT_THROW(sentinel.load(pngPath), std::runtime_error);
+	EXPECT_TRUE(sentinel.called);
 
 	// Mixed .ifsprite with whitespace around '=', Repeat mode, TransparentKeyRGB, and revision bump.
 	ASSERT_TRUE(WriteTextFile(
 		spritePath,
 		"mode = repeat\nTransparentKeyRGB = #FF00FFFF\nclip idle = " + mixedClipPath.string() + "\n"));
 	{
-		IfspriteSpriteLoader spriteLoader;
-		SpriteLoadResult result = spriteLoader.load(spritePath);
-		ScopeExit releaseSprite([&result]()
-		{
-			for (const auto& [name, animId] : result.animations)
-			{
-				(void)name;
-				AnimationManager::release(animId);
-			}
-		});
+		auto spriteLoader = managers.root.create(Isatronia::Sprite::IfspriteSpriteDesc{});
+		auto result = spriteLoader.load(spritePath);
+		EXPECT_EQ(1U, managers.live<Animation>());
 
-		EXPECT_EQ(ScaleMode::Repeat, result.scaleMode);
-		ASSERT_EQ(1U, result.animations.size());
-		ASSERT_NE(result.animations.end(), result.animations.find("idle"));
+		EXPECT_EQ(ScaleMode::Repeat, result->getRenderingMode());
 
-		ObserverPtr<Animation> idleAnim = AnimationManager::get(result.animations["idle"]);
-		ASSERT_NE(nullptr, idleAnim.get());
+		auto idleAnim = result->getAnimation("idle");
+		ASSERT_TRUE(idleAnim);
 		ASSERT_EQ(4U, idleAnim->getClip().size());
 
-		ObserverPtr<Image> bmpFrame = idleAnim->getImageByIndex(0U);
-		ObserverPtr<Image> jpgFrame = idleAnim->getImageByIndex(1U);
-		ObserverPtr<Image> jpegFrame = idleAnim->getImageByIndex(2U);
-		ObserverPtr<Image> pngFrame = idleAnim->getImageByIndex(3U);
-		ASSERT_NE(nullptr, bmpFrame.get());
-		ASSERT_NE(nullptr, jpgFrame.get());
-		ASSERT_NE(nullptr, jpegFrame.get());
-		ASSERT_NE(nullptr, pngFrame.get());
+		auto bmpFrame = idleAnim->getImageByIndex(0U);
+		auto jpgFrame = idleAnim->getImageByIndex(1U);
+		auto jpegFrame = idleAnim->getImageByIndex(2U);
+		auto pngFrame = idleAnim->getImageByIndex(3U);
+		ASSERT_TRUE(bmpFrame);
+		ASSERT_TRUE(jpgFrame);
+		ASSERT_TRUE(jpegFrame);
+		ASSERT_TRUE(pngFrame);
 
 		for (size_t i = 0; i < bmpPixels.size(); ++i)
 		{
@@ -393,24 +344,19 @@ TEST(SpriteMixedClip, IfclipIfspriteKeyingRevisionsAndValidation)
 		EXPECT_GT(bmpFrame->getRevision(), jpegFrame->getRevision());
 		EXPECT_GT(pngFrame->getRevision(), bmpFrame->getRevision());
 	}
-	EXPECT_FALSE(HasLeakedResourceSlots(16U));
+	EXPECT_TRUE(managers.empty());
 
 	// Error paths.
 	ASSERT_TRUE(WriteTextFile(
 		badKeySpritePath,
 		"mode = fixed\nTransparentKeyRGB = NOTHEX\nclip idle = " + mixedClipPath.string() + "\n"));
 	{
-		IfspriteSpriteLoader spriteLoader;
+		auto spriteLoader = managers.root.create(Isatronia::Sprite::IfspriteSpriteDesc{});
 		bool threw = false;
 		std::string errorMessage;
 		try
 		{
-			SpriteLoadResult unexpected = spriteLoader.load(badKeySpritePath);
-			for (const auto& [name, animId] : unexpected.animations)
-			{
-				(void)name;
-				AnimationManager::release(animId);
-			}
+			(void)spriteLoader.load(badKeySpritePath);
 		}
 		catch (const std::exception& ex)
 		{
@@ -419,24 +365,19 @@ TEST(SpriteMixedClip, IfclipIfspriteKeyingRevisionsAndValidation)
 		}
 		EXPECT_TRUE(threw);
 		EXPECT_NE(std::string::npos, errorMessage.find("TransparentKeyRGB"));
-		EXPECT_FALSE(HasLeakedResourceSlots(16U));
+		EXPECT_TRUE(managers.empty());
 	}
 
 	ASSERT_TRUE(WriteTextFile(
 		mixSpriteFirstPath,
 		"mode = fixed\nsprite = missing.ase\nclip idle = " + mixedClipPath.string() + "\n"));
 	{
-		IfspriteSpriteLoader spriteLoader;
+		auto spriteLoader = managers.root.create(Isatronia::Sprite::IfspriteSpriteDesc{});
 		bool threw = false;
 		std::string errorMessage;
 		try
 		{
-			SpriteLoadResult unexpected = spriteLoader.load(mixSpriteFirstPath);
-			for (const auto& [name, animId] : unexpected.animations)
-			{
-				(void)name;
-				AnimationManager::release(animId);
-			}
+			(void)spriteLoader.load(mixSpriteFirstPath);
 		}
 		catch (const std::exception& ex)
 		{
@@ -445,24 +386,19 @@ TEST(SpriteMixedClip, IfclipIfspriteKeyingRevisionsAndValidation)
 		}
 		EXPECT_TRUE(threw);
 		EXPECT_NE(std::string::npos, errorMessage.find("cannot mix sprite and clip"));
-		EXPECT_FALSE(HasLeakedResourceSlots(16U));
+		EXPECT_TRUE(managers.empty());
 	}
 
 	ASSERT_TRUE(WriteTextFile(
 		mixClipFirstPath,
 		"mode = fixed\nclip idle = " + mixedClipPath.string() + "\nsprite = missing.ase\n"));
 	{
-		IfspriteSpriteLoader spriteLoader;
+		auto spriteLoader = managers.root.create(Isatronia::Sprite::IfspriteSpriteDesc{});
 		bool threw = false;
 		std::string errorMessage;
 		try
 		{
-			SpriteLoadResult unexpected = spriteLoader.load(mixClipFirstPath);
-			for (const auto& [name, animId] : unexpected.animations)
-			{
-				(void)name;
-				AnimationManager::release(animId);
-			}
+			(void)spriteLoader.load(mixClipFirstPath);
 		}
 		catch (const std::exception& ex)
 		{
@@ -471,30 +407,24 @@ TEST(SpriteMixedClip, IfclipIfspriteKeyingRevisionsAndValidation)
 		}
 		EXPECT_TRUE(threw);
 		EXPECT_NE(std::string::npos, errorMessage.find("cannot mix sprite and clip"));
-		EXPECT_FALSE(HasLeakedResourceSlots(16U));
+		EXPECT_TRUE(managers.empty());
 	}
 
-	// Duplicate clip releases previous animation ID without leak.
+	// Duplicate clip replaces the first binding.
 	ASSERT_TRUE(WriteTextFile(
 		dupClipSpritePath,
 		"mode = fixed\nclip idle = " + mixedClipPath.string() + "\nclip idle = " + singlePngClipPath.string() + "\n"));
 	{
-		IfspriteSpriteLoader spriteLoader;
-		SpriteLoadResult result = spriteLoader.load(dupClipSpritePath);
-		ScopeExit releaseSprite([&result]()
-		{
-			for (const auto& [name, animId] : result.animations)
-			{
-				(void)name;
-				AnimationManager::release(animId);
-			}
-		});
-		EXPECT_EQ(1U, result.animations.size());
-		ObserverPtr<Animation> idleAnim = AnimationManager::get(result.animations["idle"]);
-		ASSERT_NE(nullptr, idleAnim.get());
+		auto spriteLoader = managers.root.create(Isatronia::Sprite::IfspriteSpriteDesc{});
+		auto result = spriteLoader.load(dupClipSpritePath);
+		EXPECT_EQ(1U, managers.live<Animation>());
+		EXPECT_EQ(1U, managers.live<Image>());
+		EXPECT_FALSE(result->getAnimation("missing"));
+		auto idleAnim = result->getAnimation("idle");
+		ASSERT_TRUE(idleAnim);
 		EXPECT_EQ(1U, idleAnim->getClip().size());
 	}
-	EXPECT_FALSE(HasLeakedResourceSlots(16U));
+	EXPECT_TRUE(managers.empty());
 }
 
 TEST(SpriteMixedClip, RollbackRecyclesImageAndAnimationSlots)
@@ -536,80 +466,366 @@ TEST(SpriteMixedClip, RollbackRecyclesImageAndAnimationSlots)
 	{
 		SCOPED_TRACE(clipCases[i].second);
 		ScopedResourceManagers managers;
-		AnimationLoader animLoader;
-		bool threw = false;
-		try
+		auto clips = managers.root.create(Isatronia::Resource::AnimationDesc{});
+		EXPECT_THROW(clips.load(clipCases[i].first), std::exception);
+		EXPECT_TRUE(managers.empty());
 		{
-			std::pair<size_t, Animation&> unexpected = animLoader.load(clipCases[i].first);
-			AnimationManager::release(unexpected.first);
+			auto retry = clips.load(okClipPath);
+			ASSERT_EQ(2U, retry->getClip().size());
+			EXPECT_NE(retry->getImageByIndex(0).id(), retry->getImageByIndex(1).id());
+			EXPECT_EQ(2U, managers.live<Image>());
+			EXPECT_EQ(1U, managers.live<Animation>());
 		}
-		catch (const std::exception&)
-		{
-			threw = true;
-		}
-		EXPECT_TRUE(threw);
-		EXPECT_FALSE(HasLeakedResourceSlots(32U));
-		const size_t imgProbe = ImageManager::alloc();
-		const size_t animProbe = AnimationManager::alloc();
-		ImageManager::release(imgProbe);
-		AnimationManager::release(animProbe);
-		EXPECT_EQ(1U, imgProbe);
-		EXPECT_EQ(1U, animProbe);
+		EXPECT_TRUE(managers.empty());
 	}
 
-	// Sprite rollback: valid clip ok + failing clip bad.
+	ScopedResourceManagers managers;
+	auto sprites = managers.root.create(Isatronia::Sprite::IfspriteSpriteDesc{});
+	Isatronia::Memory::Detail::Access::limit(managers.memory, 6, 4095, 32);
+	EXPECT_THROW(sprites.load(spriteRollbackPath), std::exception);
+	EXPECT_TRUE(managers.empty());
+
+	// Repair the second clip and hold the full original probe population at once.
+	ASSERT_TRUE(WriteTextFile(badJpgClipPath, basePathLine + "anim = frame.png\n"));
 	{
-		ScopedResourceManagers managers;
-		IfspriteSpriteLoader spriteLoader;
-		bool threw = false;
-		try
-		{
-			SpriteLoadResult unexpected = spriteLoader.load(spriteRollbackPath);
-			for (const auto& [name, animId] : unexpected.animations)
-			{
-				(void)name;
-				AnimationManager::release(animId);
-			}
-		}
-		catch (const std::exception&)
-		{
-			threw = true;
-		}
-		EXPECT_TRUE(threw);
-		EXPECT_FALSE(HasLeakedResourceSlots(32U));
-
-		std::vector<size_t> imgProbes;
-		for (size_t p = 0; p < 3U; ++p)
-		{
-			const size_t probeId = ImageManager::alloc();
-			EXPECT_GE(probeId, 1U);
-			EXPECT_LE(probeId, 3U);
-			for (size_t prev : imgProbes)
-			{
-				EXPECT_NE(prev, probeId);
-			}
-			imgProbes.push_back(probeId);
-		}
-		for (size_t probeId : imgProbes)
-		{
-			ImageManager::release(probeId);
-		}
-
-		std::vector<size_t> animProbes;
-		for (size_t p = 0; p < 2U; ++p)
-		{
-			const size_t probeId = AnimationManager::alloc();
-			EXPECT_GE(probeId, 1U);
-			EXPECT_LE(probeId, 2U);
-			for (size_t prev : animProbes)
-			{
-				EXPECT_NE(prev, probeId);
-			}
-			animProbes.push_back(probeId);
-		}
-		for (size_t probeId : animProbes)
-		{
-			AnimationManager::release(probeId);
-		}
+		auto retry = sprites.load(spriteRollbackPath);
+		auto first = retry->getAnimation("ok");
+		auto second = retry->getAnimation("bad");
+		ASSERT_TRUE(first && second);
+		EXPECT_EQ(3U, managers.live<Image>());
+		EXPECT_EQ(2U, managers.live<Animation>());
+		std::set<Isatronia::Memory::ObjectID> ids{ retry.id(), first.id(), second.id() };
+		for (const auto& clip : { first, second })
+			for (const auto& frame : clip->getClip())
+				EXPECT_TRUE(ids.insert(frame.id()).second);
+		EXPECT_EQ(6U, ids.size());
 	}
+	EXPECT_TRUE(managers.empty());
+}
+
+namespace
+{
+	namespace Mem = Isatronia::Memory;
+	namespace Support = Isatronia::TestSupport;
+	using Isatronia::Sprite::AseSpriteDesc;
+	using Isatronia::Sprite::IfspriteSpriteDesc;
+	using Isatronia::Resource::AnimationDesc;
+	using Isatronia::Framework::TimePoint;
+	using Mem::Detail::Access;
+	using namespace std::chrono_literals;
+}
+
+TEST(SpriteOwnership, ApplyMoveAndIndependentPlayback)
+{
+	for (bool callerLast : { false, true })
+	{
+		ScopedResourceManagers env;
+		Support::ImageLifetime trace;
+		auto frame = env.memory.create<Image>();
+		const auto id = frame.id();
+		auto a = env.memory.create<Animation>();
+		auto b = env.memory.create<Animation>();
+		const TimePoint origin{};
+		for (const auto& anim : { a, b })
+		{
+			anim->setFrameDuration(100ms);
+			anim->setClip({ frame, env.memory.create<Image>(), env.memory.create<Image>() }, origin);
+		}
+		Sprite first, second;
+		EXPECT_THROW(first.getRenderingTarget(), std::logic_error);
+		first.apply({ { { "first", a } }, "first", ScaleMode::Repeat });
+		second.apply({ { { "second", b } }, "second" });
+		trace.check(env.memory, id, 3, 0);
+		EXPECT_FALSE(first.getAnimation("missing"));
+		EXPECT_FALSE(first.setCurrentAnimClip("missing"));
+		EXPECT_EQ(a->getImageByIndex(1).id(), a->getCurrentImage(origin + 150ms).id());
+		EXPECT_EQ(id, b->getCurrentImage(origin + 50ms).id());
+		EXPECT_THROW(first.apply({}), std::invalid_argument);
+		EXPECT_THROW(first.apply({ { { "x", {} } }, "x" }), std::invalid_argument);
+		EXPECT_THROW(first.apply({ { { "x", b }, { "y", {} } }, "x" }), std::invalid_argument);
+		EXPECT_THROW(first.apply({ { { "x", b } }, "missing" }), std::invalid_argument);
+		EXPECT_EQ(a.id(), first.getAnimation("first").id());
+		EXPECT_EQ(ScaleMode::Repeat, first.getRenderingMode());
+		EXPECT_EQ(a->getImageByIndex(2).id(), a->getCurrentImage(origin + 200ms).id());
+		trace.check(env.memory, id, 3, 0);
+		a->setClip({ env.memory.create<Image>() });
+		trace.check(env.memory, id, 2, 0);
+		Sprite moved(std::move(first));
+		EXPECT_THROW(first.getRenderingTarget(), std::logic_error);
+		EXPECT_EQ(a->getImageByIndex(0).id(), moved.getRenderingTarget().id());
+		first = std::move(moved);
+		EXPECT_THROW(moved.getRenderingTarget(), std::logic_error);
+		EXPECT_EQ(a->getImageByIndex(0).id(), first.getRenderingTarget().id());
+		first.apply({ { { "empty", env.memory.create<Animation>() } }, "empty" });
+		EXPECT_THROW(first.getRenderingTarget(), std::logic_error);
+		EXPECT_EQ(id, b->getCurrentImage(origin + 99ms).id());
+		EXPECT_EQ(b->getImageByIndex(1).id(), b->getCurrentImage(origin + 100ms).id());
+		b = {};
+		if (!callerLast)
+		{
+			frame = {};
+			trace.check(env.memory, id, 1, 0);
+			EXPECT_EQ(id, second.getAnimation("second")->getImageByIndex(0).id());
+		}
+		second.apply({ { { "new", a } }, "new" });
+		if (callerLast)
+		{
+			trace.check(env.memory, id, 1, 0);
+			EXPECT_EQ(id, frame.id());
+			frame = {};
+		}
+		trace.check(env.memory, id, 0, 1);
+	}
+}
+
+TEST(SpriteOwnership, OverlapIsIndependent)
+{
+	ScopedTempDir dir("overlap");
+	const auto path = dir.path() / "overlap.ase";
+	ASSERT_TRUE(WriteSyntheticCharaAseFile(path, { { "left", 0, 2 }, { "right", 2, 4 } }));
+	ScopedResourceManagers env;
+	Support::ImageLifetime trace;
+	auto sprite = env.root.create(AseSpriteDesc{}).load(path);
+	auto left = sprite->getAnimation("left");
+	auto right = sprite->getAnimation("right");
+	ASSERT_TRUE(left && right);
+	ASSERT_EQ(3U, left->getClip().size());
+	ASSERT_EQ(3U, right->getClip().size());
+	auto a = left->getImageByIndex(2);
+	auto b = right->getImageByIndex(0);
+	const auto id = a.id();
+	ASSERT_NE(id, b.id());
+	const auto revA = a->getRevision();
+	const auto revB = b->getRevision();
+	const auto pixel = 30 * 88 + 40;
+	EXPECT_TRUE(PixelEquals(a->getImage()[pixel], 70, 80, 200, 255));
+	EXPECT_TRUE(PixelEquals(b->getImage()[pixel], 70, 80, 200, 255));
+	RGBAInfo changed(1, 2, 3, 255);
+	a->setPixel(40, 30, changed);
+	EXPECT_GT(a->getRevision(), revA);
+	EXPECT_TRUE(PixelEquals(a->getImage()[pixel], 1, 2, 3, 255));
+	EXPECT_EQ(revB, b->getRevision());
+	EXPECT_TRUE(PixelEquals(b->getImage()[pixel], 70, 80, 200, 255));
+	left->clearClip();
+	trace.check(env.memory, id, 1, 0);
+	a = {};
+	trace.check(env.memory, id, 0, 1);
+	right->resetPlayback(TimePoint{});
+	EXPECT_EQ(b.id(), right->getCurrentImage(TimePoint{}).id());
+	EXPECT_EQ(right->getImageByIndex(1).id(), right->getCurrentImage(TimePoint{} + 100ms).id());
+}
+
+TEST(SpriteOwnership, ConcurrentOptionsAndManagers)
+{
+	ScopedTempDir dir("concurrent");
+	const auto path = dir.path() / "source.aseprite";
+	const auto keyed = dir.path() / "key.ifsprite";
+	const auto raw = dir.path() / "raw.ifsprite";
+	ASSERT_TRUE(WriteSyntheticCharaAseFile(path));
+	ASSERT_TRUE(WriteTextFile(keyed, "sprite=" + path.string() + "\nTransparentKeyRGB=#00FF00FF\n"));
+	ASSERT_TRUE(WriteTextFile(raw, "sprite=" + path.string() + "\n"));
+	const auto original = ReadBytesFromFile(path);
+	ScopedResourceManagers env;
+	auto ase = env.root.create(AseSpriteDesc{});
+	auto cfg = env.root.create(IfspriteSpriteDesc{});
+	std::barrier gate(3);
+	auto load = [&](bool key)
+	{
+		gate.arrive_and_wait();
+		auto sprite = ase.load(path, { key, RGBAInfo(0, 255, 0, 255) });
+		auto configured = cfg.load(key ? keyed : raw);
+		for (const auto& item : { sprite, configured })
+		{
+			EXPECT_TRUE(Access::belongs(item, env.memory));
+			auto frame = item->getAnimation("idle")->getImageByIndex(0);
+			EXPECT_TRUE(Access::belongs(frame, env.memory));
+			EXPECT_EQ(key ? 0 : 255, frame->getImage()[0].a);
+		}
+		return sprite;
+	};
+	auto one = std::async(std::launch::async, load, true);
+	auto two = std::async(std::launch::async, load, false);
+	{
+		ScopedResourceManagers other;
+		auto factory = other.root.create(AseSpriteDesc{});
+		gate.arrive_and_wait();
+		EXPECT_THROW(factory.load(dir.path() / "missing.ase"), std::exception);
+		EXPECT_TRUE(other.empty());
+		Support::ClipFiles files;
+		ASSERT_NO_FATAL_FAILURE(files.write(true));
+		std::filesystem::resize_file(files.blue, std::filesystem::file_size(files.blue) - 1);
+		auto config = other.root.create(IfspriteSpriteDesc{});
+		unsigned __int32 released = 0;
+		Support::ImageLifetime trace;
+		trace.mOnRelease = [&released]() { ++released; };
+		EXPECT_THROW(config.load(files.config), std::exception);
+		EXPECT_EQ(3U, released);
+		EXPECT_TRUE(other.empty());
+		ASSERT_NO_FATAL_FAILURE(files.repair());
+		{
+			auto repaired = config.load(files.config);
+			EXPECT_TRUE(Access::belongs(repaired->getRenderingTarget(), other.memory));
+		}
+		EXPECT_TRUE(other.empty());
+		auto retry = factory.load(path);
+		EXPECT_TRUE(Access::belongs(retry, other.memory));
+		EXPECT_TRUE(Access::belongs(retry->getRenderingTarget(), other.memory));
+	}
+	auto a = one.get();
+	auto b = two.get();
+	EXPECT_NE(a.id(), b.id());
+	EXPECT_EQ(0, a->getRenderingTarget()->getImage()[0].a);
+	EXPECT_EQ(255, b->getRenderingTarget()->getImage()[0].a);
+	EXPECT_EQ(original, ReadBytesFromFile(path));
+}
+
+namespace
+{
+	using Support::ClipFiles;
+
+	struct ThrowingFactory
+	{
+		struct Desc { using Factory = ThrowingFactory; };
+
+		ThrowingFactory(Mem::IFMemory& manager, const Desc&)
+		{
+			auto child = manager.create<Animation>();
+			throw std::runtime_error("Factory construction failed");
+		}
+	};
+}
+
+TEST(SpriteOwnership, NestedRollbackAndRetry)
+{
+	using namespace Mem::Detail;
+	ClipFiles files;
+	files.write(true);
+	enum class Failure { Clip, Config, AnimationCtor, SpriteCtor, Allocation, Factory };
+	for (auto fault : { Failure::Clip, Failure::Config, Failure::AnimationCtor, Failure::SpriteCtor,
+		Failure::Allocation, Failure::Factory })
+	{
+		SCOPED_TRACE(static_cast<int>(fault));
+		ScopedResourceManagers env;
+		// Five live slots, plus exactly four images, two animations and a sprite.
+		Access::limit(env.memory, 12, 4095, 32);
+		auto clips = env.root.create(AnimationDesc{});
+		auto sprites = env.root.create(IfspriteSpriteDesc{});
+		auto old = env.memory.create<Animation>();
+		old->setFrameDuration(100ms);
+		old->setClip({ env.memory.create<Image>(), env.memory.create<Image>(), env.memory.create<Image>() }, TimePoint{});
+		auto target = env.memory.create<Sprite>();
+		target->apply({ { { "old", old } }, "old", ScaleMode::Repeat });
+		const auto targetId = target.id();
+		ASSERT_EQ(old->getImageByIndex(1).id(), old->getCurrentImage(TimePoint{} + 150ms).id());
+		Mem::Handle<Image> blocker;
+		if (fault == Failure::Allocation)
+			blocker = env.memory.create<Image>();
+		if (fault == Failure::Clip || fault == Failure::Config)
+			Support::TruncateLastBmp24Row(files.blue, 4);
+		std::vector<Snapshot> baseline;
+		const auto capacity = Access::read(env.memory).capacity;
+		for (std::uint32_t i = 0; i < capacity; ++i)
+			baseline.push_back(Access::read(env.memory, i));
+
+		CreationTrace trace{ &env.memory, fault == Failure::AnimationCtor ? typeid(Animation) : typeid(Sprite) };
+		trace.failConstruction = fault == Failure::AnimationCtor || fault == Failure::SpriteCtor;
+		{
+			auto previous = std::exchange(g_creationTrace, &trace);
+			ScopeExit restore([&]() { g_creationTrace = previous; });
+			if (fault == Failure::Factory)
+				EXPECT_THROW((void)env.root.create(ThrowingFactory::Desc{}), std::runtime_error);
+			else if (fault == Failure::Clip)
+				EXPECT_THROW(old = clips.load(files.next), std::runtime_error);
+			else if (fault == Failure::Allocation)
+				EXPECT_THROW(target = sprites.load(files.config), std::length_error);
+			else if (trace.failConstruction)
+				EXPECT_THROW(target = sprites.load(files.config), std::bad_alloc);
+			else
+				EXPECT_THROW(target = sprites.load(files.config), std::runtime_error);
+		}
+		if (trace.failConstruction)
+		{
+			ASSERT_EQ(2U, trace.count);
+			EXPECT_EQ(CreationEvent::Reserved, trace.events[0]);
+			EXPECT_EQ(CreationEvent::RolledBack, trace.events[1]);
+		}
+		unsigned int released = 0;
+		for (const auto& before : baseline)
+		{
+			const auto after = Access::read(env.memory, before.index);
+			EXPECT_EQ(before.pending, after.pending);
+			EXPECT_EQ(before.slot.phase, after.slot.phase);
+			EXPECT_EQ(before.slot.owners, after.slot.owners);
+			if (before.slot.phase == Phase::Alive)
+			{
+				EXPECT_EQ(before.type, after.type);
+				EXPECT_EQ(before.slot.generation, after.slot.generation);
+			}
+			else if (before.slot.generation != after.slot.generation)
+			{
+				EXPECT_EQ(before.slot.generation + 1, after.slot.generation);
+				++released;
+			}
+		}
+		std::cout << "fault=" << static_cast<int>(fault) << " published_then_released=" << released << '\n';
+		const unsigned int expected[] = { 1, 4, 2, 6, 6, 1 };
+		EXPECT_EQ(expected[static_cast<int>(fault)], released);
+		EXPECT_EQ(targetId, target.id());
+		EXPECT_EQ(old.id(), target->getAnimation("old").id());
+		EXPECT_EQ(ScaleMode::Repeat, target->getRenderingMode());
+		EXPECT_EQ(old->getImageByIndex(1).id(), old->getCurrentImage(TimePoint{} + 199ms).id());
+		EXPECT_EQ(old->getImageByIndex(2).id(), old->getCurrentImage(TimePoint{} + 200ms).id());
+		for (const auto& path : { files.red, files.blue, files.first, files.next, files.config })
+			EXPECT_TRUE(Support::CanReopenExclusively(path));
+		blocker = {};
+		files.repair();
+		if (fault == Failure::Clip)
+			EXPECT_TRUE(PixelEquals(clips.load(files.next)->getImageByIndex(1)->getImage()[0], 0, 0, 255, 255));
+		auto retry = sprites.load(files.config);
+		auto red = retry->getAnimation("red");
+		auto blue = retry->getAnimation("blue");
+		ASSERT_TRUE(red && blue);
+		EXPECT_TRUE(PixelEquals(blue->getImageByIndex(1)->getImage()[0], 0, 0, 255, 255));
+		std::set<Mem::ObjectID> ids{ retry.id(), red.id(), blue.id() };
+		for (const auto& anim : { red, blue })
+			for (const auto& frame : anim->getClip())
+				EXPECT_TRUE(ids.insert(frame.id()).second);
+		EXPECT_EQ(7U, ids.size());
+		EXPECT_EQ(capacity, Access::read(env.memory).capacity);
+	}
+}
+
+TEST(SpriteOwnership, FailedHandleCopiesLeaveSelectionAndPlaybackIntact)
+{
+	ScopedResourceManagers env;
+	Access::limit(env.memory, 16, 4095, 3);
+	auto current = env.memory.create<Animation>();
+	current->setFrameDuration(100ms);
+	current->setClip({ env.memory.create<Image>(), env.memory.create<Image>(), env.memory.create<Image>() }, TimePoint{});
+	Sprite sprite;
+	sprite.apply({ { { "playing", current } }, "playing" });
+	EXPECT_EQ(current->getImageByIndex(1).id(), current->getCurrentImage(TimePoint{} + 150ms).id());
+
+	Animation::Clip replacement{ env.memory.create<Image>(), env.memory.create<Image>() };
+	auto holder = replacement.back();
+	auto last = holder;
+	EXPECT_THROW(current->setClip(replacement, TimePoint{} + 175ms), std::overflow_error);
+	Support::ImageLifetime trace;
+	trace.check(env.memory, replacement.front().id(), 1, 0);
+	trace.check(env.memory, last.id(), 3, 0);
+
+	auto next = env.memory.create<Animation>();
+	Isatronia::Sprite::SpriteLoadResult result{ { { "next", next } }, "next" };
+	auto pinned = next;
+	EXPECT_THROW(sprite.apply(result), std::overflow_error);
+	EXPECT_EQ(current.id(), sprite.getAnimation("playing").id());
+	EXPECT_FALSE(sprite.getAnimation("next"));
+	EXPECT_EQ(current->getImageByIndex(1).id(), current->getCurrentImage(TimePoint{} + 199ms).id());
+	EXPECT_EQ(current->getImageByIndex(2).id(), current->getCurrentImage(TimePoint{} + 200ms).id());
+	last = {};
+	pinned = {};
+	next->setFrameDuration(1h);
+	next->setClip(replacement);
+	sprite.apply(result);
+	EXPECT_EQ(replacement.front().id(), sprite.getRenderingTarget().id());
 }

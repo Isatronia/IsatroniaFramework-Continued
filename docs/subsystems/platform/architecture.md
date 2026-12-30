@@ -24,7 +24,7 @@ The startup entry creates the selected backend and injects it into a single `App
 
 1. Create the window before initializing device resources with the handle and client size. If window or backend initialization fails, release partially created resources and throw `std::runtime_error` identifying the failed step. Do not enter the loop. The [library error reporting rule](../exceptions/architecture.md#reporting-and-termination) prohibits dialogs throughout window and backend operations, including initialization and presentation.
 2. Pass size changes to the active backend. D3D12 ignores zero or unchanged sizes and waits for in-flight work before resizing the swapchain. A move alone must not force a GPU wait. Stop rendering if synchronization or resize fails.
-3. On shutdown, stop accepting new frames, discard pending inputs and let the backend finish outstanding device work and release its resources before window teardown. Release borrowed images only after their commands have finished or been discarded.
+3. On shutdown or partial initialization failure, stop submissions, join workers and consume or discard queued work. Stop rendering before derived members holding external images are destroyed. Finish device work and release backend resources before window teardown. Release factories and handles before [manager destruction](../memory/architecture.md). Restart with no pending commands, readbacks or stale textures.
 
 ## Windowed DirectDraw
 

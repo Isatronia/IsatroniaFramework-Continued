@@ -78,13 +78,14 @@ add_library(IsatroniaFrame STATIC
     Isatronia/Rendering/RenderTypes.h
     Isatronia/Resource/Animation.h
     Isatronia/Resource/AseLoader.h
-    Isatronia/Resource/BitMap.h
     Isatronia/Resource/Image.h
     Isatronia/Resource/ImageInfo.h
     Isatronia/Resource/Resource.h
     Isatronia/Resource/ResourceFactory.h
     Isatronia/Resource/RGBInfo.h
-    Isatronia/Resource/WICImageLoader.h
+    Isatronia/Resource/BitmapFactory.h
+    Isatronia/Resource/ImageDecode.h
+    Isatronia/Resource/WICImageFactory.h
     Isatronia/Sprite/AseSpriteLoader.h
     Isatronia/Sprite/IfspriteSpriteLoader.h
     Isatronia/Sprite/Sprite.h
@@ -94,6 +95,9 @@ add_library(IsatroniaFrame STATIC
 target_compile_features(IsatroniaFrame PUBLIC cxx_std_20)
 
 target_compile_definitions(IsatroniaFrame PUBLIC UNICODE _UNICODE)
+if(BUILD_TESTING)
+    target_compile_definitions(IsatroniaFrame PUBLIC ISATRONIA_TEST_CREATION_TRACE)
+endif()
 
 target_compile_options(IsatroniaFrame
     PUBLIC

@@ -44,7 +44,7 @@ namespace Isatronia::Rendering
 	private:
 		enum class Phase { Idle, Begun, Presented, Deferred };
 
-		void stopLocked() noexcept;
+		void stopLocked(RenderBatch& _DISCARD) noexcept;
 		void failAttempt();
 		void finalize(BackendFrameResult&& _RESULT);
 
@@ -60,7 +60,7 @@ namespace Isatronia::Rendering
 		unsigned __int32 _mHeight = 0;
 		Framework::TimePoint _mFrameStart{};
 		unsigned __int64 _mFrameIndex = 0;
-		RenderBatch _mBatch;
+		bool _mCapture = false;
 
 		// Lock order when both are needed: frame control, then submission and publication.
 		mutable std::mutex _mMutex;

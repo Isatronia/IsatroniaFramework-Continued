@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Slot.h"
+#include "CreationTrace.h"
 #include <array>
 #include <cstddef>
 #include <memory>
@@ -77,6 +78,9 @@ namespace Isatronia::Memory
             {
                 std::lock_guard<std::mutex> lock(_mMutex);
                 entry = &reserve();
+#ifdef ISATRONIA_TEST_CREATION_TRACE
+                Detail::RecordCreation<T>(this, Detail::CreationEvent::Reserved);
+#endif
                 try
                 {
                     attach<T>(*entry);
@@ -84,6 +88,9 @@ namespace Isatronia::Memory
                 catch (...)
                 {
                     recycle(*entry, Detail::Operation::Rollback);
+#ifdef ISATRONIA_TEST_CREATION_TRACE
+                    Detail::RecordCreation<T>(this, Detail::CreationEvent::RolledBack);
+#endif
                     throw;
                 }
             }
@@ -91,18 +98,29 @@ namespace Isatronia::Memory
             T* object;
             try
             {
+#ifdef ISATRONIA_TEST_CREATION_TRACE
+                const Detail::CreationTrace* trace = Detail::g_creationTrace;
+                if (trace && trace->manager == this && trace->type == typeid(T) && trace->failConstruction)
+                    throw std::bad_alloc();
+#endif
                 object = std::construct_at(static_cast<T*>(entry->address), std::forward<Args>(args)...);
             }
             catch (...)
             {
                 std::lock_guard<std::mutex> lock(_mMutex);
                 recycle(*entry, Detail::Operation::Rollback);
+#ifdef ISATRONIA_TEST_CREATION_TRACE
+                Detail::RecordCreation<T>(this, Detail::CreationEvent::RolledBack);
+#endif
                 throw;
             }
 
             std::lock_guard<std::mutex> lock(_mMutex);
             entry->address = object;
             advance(*entry, Detail::Operation::Publish);
+#ifdef ISATRONIA_TEST_CREATION_TRACE
+            Detail::RecordCreation<T>(this, Detail::CreationEvent::Published);
+#endif
             return Handle<T>(*this, Detail::Encode(entry->index, entry->slot.generation));
         }
 

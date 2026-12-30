@@ -17,13 +17,12 @@
 #include "Isatronia/Rendering/D3D12Backend.h"
 #include "Isatronia/Rendering/DDBackend.h"
 #include "Support/ScopeExit.h"
-#include "Support/ScopedResourceManagers.h"
 #include "Support/SyntheticImageBuilder.h"
 #include "Support/TestApps.h"
 
 namespace
 {
-	using Isatronia::Framework::ObserverPtr;
+	using Isatronia::Rendering::ImageInput;
 	using Isatronia::Rendering::FramePresentStatus;
 	using Isatronia::Rendering::FrameTimingRecord;
 	using Isatronia::Rendering::ReadbackImage;
@@ -31,21 +30,18 @@ namespace
 	using Isatronia::Rendering::RenderCommand2D;
 	using Isatronia::Rendering::ScaleMode;
 	using Isatronia::Resource::Image;
-	using Isatronia::Resource::ImageManager;
 	using Isatronia::TestSupport::CreateManagedRedImage;
 	using Isatronia::TestSupport::CreateManagedSolidImage;
 	using Isatronia::TestSupport::IsDebugLayerClean;
 	using Isatronia::TestSupport::ReadbackPixelEquals;
 	using Isatronia::TestSupport::ReadbackRectAllBlack;
 	using Isatronia::TestSupport::ScopeExit;
-	using Isatronia::TestSupport::ScopedImageManager;
 	using Isatronia::TestSupport::TestD3D12App;
 	using Isatronia::TestSupport::TestDDApp;
 } // namespace
 
 TEST(BackendFrameTiming, D3D12PhasesAndReadback)
 {
-	ScopedImageManager imageManager;
 	TestD3D12App app(GetModuleHandleW(nullptr), 160, 120);
 	ScopeExit stopCleanup([&app]() { app.stopRendering(); });
 
@@ -57,9 +53,9 @@ TEST(BackendFrameTiming, D3D12PhasesAndReadback)
 	EXPECT_EQ(0, initRec.errorCode);
 
 	// Phase 1: pre-init failure discards queued command and debug text.
-	const size_t preInitId = CreateManagedSolidImage(16, 16, 0, 255, 0, 255);
-	ObserverPtr<Image> preInitImage = ImageManager::get(preInitId);
-	ASSERT_TRUE(preInitImage.isValid());
+	auto preInitImage = CreateManagedSolidImage(Isatronia::TestSupport::ImageMemory(app.factory()), 16, 16, 0, 255, 0, 255);
+
+	ASSERT_TRUE(preInitImage);
 
 	app.beginFrame();
 	app.submit(RenderCommand2D{ preInitImage, RECT{ 10, 10, 26, 26 }, ScaleMode::Fixed });
@@ -72,7 +68,7 @@ TEST(BackendFrameTiming, D3D12PhasesAndReadback)
 	EXPECT_NE(0, failRec.errorCode);
 	EXPECT_LE(failRec.frameStartTime, failRec.presentCallStartTime);
 	EXPECT_LE(failRec.presentCallStartTime, failRec.presentCallEndTime);
-	ImageManager::release(preInitId);
+	preInitImage.reset();
 
 	app.initialize();
 	ASSERT_TRUE(app.isInitialized());
@@ -129,12 +125,12 @@ TEST(BackendFrameTiming, D3D12PhasesAndReadback)
 	EXPECT_LE(stopRec.presentCallStartTime, stopRec.presentCallEndTime);
 
 	// Phase 5: discard_a_fail while stopped.
-	const size_t idA = CreateManagedSolidImage(16, 16, 255, 0, 0, 255);
-	const size_t idB = CreateManagedSolidImage(16, 16, 0, 0, 255, 255);
-	ASSERT_NE(idA, idB);
-	ObserverPtr<Image> imageA = ImageManager::get(idA);
-	ObserverPtr<Image> imageB = ImageManager::get(idB);
-	ASSERT_TRUE(imageA.isValid() && imageB.isValid());
+	auto imageA = CreateManagedSolidImage(Isatronia::TestSupport::ImageMemory(app.factory()), 16, 16, 255, 0, 0, 255);
+	auto imageB = CreateManagedSolidImage(Isatronia::TestSupport::ImageMemory(app.factory()), 16, 16, 0, 0, 255, 255);
+	ASSERT_NE(imageA.id(), imageB.id());
+
+
+	ASSERT_TRUE(imageA && imageB);
 
 	app.beginFrame();
 	app.submit(RenderCommand2D{ imageA, RECT{ 10, 10, 26, 26 }, ScaleMode::Fixed });
@@ -148,7 +144,7 @@ TEST(BackendFrameTiming, D3D12PhasesAndReadback)
 	EXPECT_LE(stopRec.presentCallEndTime, discardRec.frameStartTime);
 	EXPECT_LE(discardRec.frameStartTime, discardRec.presentCallStartTime);
 	EXPECT_LE(discardRec.presentCallStartTime, discardRec.presentCallEndTime);
-	ImageManager::release(idA);
+	imageA.reset();
 
 	// Phase 6: recover_b after reinitializeForTest().
 	app.reinitializeForTest();
@@ -176,10 +172,10 @@ TEST(BackendFrameTiming, D3D12PhasesAndReadback)
 	EXPECT_TRUE(ReadbackRectAllBlack(rbRecover, 0, 0, 64, 16));
 	EXPECT_TRUE(ReadbackPixelEquals(rbRecover, 42, 42, 0, 0, 255, 255));
 
-	// Phase 7: null ObserverPtr<Image> guard.
-	const ObserverPtr<Image> nullObserver = ObserverPtr<Image>(std::shared_ptr<Image>());
+	// Phase 7: empty image guard.
+	const ImageInput empty{};
 	app.beginFrame();
-	app.submit(RenderCommand2D{ nullObserver, RECT{ 0, 0, 4, 4 }, ScaleMode::Fixed });
+	app.submit(RenderCommand2D{ empty, RECT{ 0, 0, 4, 4 }, ScaleMode::Fixed });
 	app.present();
 	app.endFrame();
 	const FrameTimingRecord nullGuardRec = app.lastFrameTiming();
@@ -270,7 +266,6 @@ namespace
 
 TEST(BackendFrameTiming, DDrawPhasesAndDiscard)
 {
-	ScopedImageManager imageManager;
 	auto backend = std::make_unique<ObservedDDBackend>();
 	ObservedDDBackend& device = *backend;
 	TestDDApp app(GetModuleHandleW(nullptr), std::move(backend));
@@ -283,9 +278,9 @@ TEST(BackendFrameTiming, DDrawPhasesAndDiscard)
 	EXPECT_EQ(0, initRec.errorCode);
 
 	// Pre-init failure discard path.
-	const size_t preInitId = CreateManagedRedImage(11, 4, 4);
-	ObserverPtr<Image> preInitImage = ImageManager::get(preInitId);
-	ASSERT_TRUE(preInitImage.isValid());
+	auto preInitImage = CreateManagedRedImage(Isatronia::TestSupport::ImageMemory(app.factory()), 11, 4, 4);
+
+	ASSERT_TRUE(preInitImage);
 
 	app.beginFrame();
 	app.submit(RenderCommand2D{ preInitImage, RECT{ 0, 0, 4, 4 }, ScaleMode::Fixed });
@@ -299,7 +294,7 @@ TEST(BackendFrameTiming, DDrawPhasesAndDiscard)
 	EXPECT_EQ(0U, device.mBatches);
 	EXPECT_LE(failRec.frameStartTime, failRec.presentCallStartTime);
 	EXPECT_LE(failRec.presentCallStartTime, failRec.presentCallEndTime);
-	ImageManager::release(preInitId);
+	preInitImage.reset();
 
 	app.initialize();
 	EXPECT_EQ(ReadbackRequestResult::Accepted, context.requestNextFrameReadback());
@@ -354,8 +349,8 @@ TEST(BackendFrameTiming, DDrawPhasesAndDiscard)
 	EXPECT_LE(rec2.presentCallStartTime, rec2.presentCallEndTime);
 
 	// Stop must also discard a live command and text that have never reached present.
-	const size_t queuedId = CreateManagedRedImage(77, 4, 4);
-	app.submit(RenderCommand2D{ ImageManager::get(queuedId), RECT{ 0, 0, 4, 4 }, ScaleMode::Fixed });
+	auto queued = CreateManagedRedImage(Isatronia::TestSupport::ImageMemory(app.factory()), 77, 4, 4);
+	app.submit(RenderCommand2D{ queued, RECT{ 0, 0, 4, 4 }, ScaleMode::Fixed });
 	app.drawDebugText(0, 0, L"before stop");
 
 	// stopped_fail regression (no double increment).
@@ -373,12 +368,12 @@ TEST(BackendFrameTiming, DDrawPhasesAndDiscard)
 	EXPECT_LE(stopRec.presentCallStartTime, stopRec.presentCallEndTime);
 
 	// discard_a_fail
-	const size_t idA = CreateManagedRedImage(100, 4, 4);
-	const size_t idB = CreateManagedRedImage(255, 4, 4);
-	ASSERT_NE(idA, idB);
-	ObserverPtr<Image> imageA = ImageManager::get(idA);
-	ObserverPtr<Image> imageB = ImageManager::get(idB);
-	ASSERT_TRUE(imageA.isValid() && imageB.isValid());
+	auto imageA = CreateManagedRedImage(Isatronia::TestSupport::ImageMemory(app.factory()), 100, 4, 4);
+	auto imageB = CreateManagedRedImage(Isatronia::TestSupport::ImageMemory(app.factory()), 255, 4, 4);
+	ASSERT_NE(imageA.id(), imageB.id());
+
+
+	ASSERT_TRUE(imageA && imageB);
 
 	app.stopRendering();
 	EXPECT_EQ(ReadbackRequestResult::Unavailable, context.requestNextFrameReadback());
@@ -391,7 +386,7 @@ TEST(BackendFrameTiming, DDrawPhasesAndDiscard)
 	EXPECT_EQ(FramePresentStatus::Failed, discardRec.status);
 	EXPECT_EQ(2U, device.mBatches);
 	EXPECT_EQ(stopRec.frameIndex + 1, discardRec.frameIndex);
-	ImageManager::release(idA);
+	imageA.reset();
 
 	// recover_b
 	app.reinitializeForTest();
@@ -411,12 +406,12 @@ TEST(BackendFrameTiming, DDrawPhasesAndDiscard)
 	EXPECT_TRUE(ReadbackPixelEquals(first, 0, 0, 255, 0, 0, 255));
 	EXPECT_TRUE(ReadbackPixelEquals(first, 4, 4, 0, 0, 0, 255));
 
-	ImageManager::release(queuedId);
+	queued.reset();
 
 	// null_guard
-	const ObserverPtr<Image> nullObserver = ObserverPtr<Image>(std::shared_ptr<Image>());
+	const ImageInput empty{};
 	app.beginFrame();
-	app.submit(RenderCommand2D{ nullObserver, RECT{ 0, 0, 4, 4 }, ScaleMode::Fixed });
+	app.submit(RenderCommand2D{ empty, RECT{ 0, 0, 4, 4 }, ScaleMode::Fixed });
 	app.present();
 	app.endFrame();
 	const FrameTimingRecord nullGuardRec = app.lastFrameTiming();
@@ -594,13 +589,12 @@ TEST(BackendFrameTiming, DDrawResizesWithTheApplicationWindow)
 	ASSERT_TRUE(GetClientRect(app.getMainWnd(), &client));
 	ASSERT_GT(client.right, 0);
 	ASSERT_GT(client.bottom, 0);
-	ScopedImageManager images;
-	const size_t id = CreateManagedRedImage(255, 4, 4);
+	auto source = CreateManagedRedImage(Isatronia::TestSupport::ImageMemory(app.factory()), 255, 4, 4);
 	const LONG x = client.right - 1;
 	const LONG y = client.bottom - 1;
 	ASSERT_EQ(ReadbackRequestResult::Accepted, app.requestNextFrameReadback());
 	app.beginFrame();
-	app.submit({ ImageManager::get(id), { x, y, 0, 0 } });
+	app.submit({ source, { x, y, 0, 0 } });
 	app.present();
 	app.endFrame();
 	ASSERT_EQ(FramePresentStatus::Succeeded, app.lastFrameTiming().status);
@@ -663,16 +657,15 @@ TEST_P(BackendFrameContract, StopBeforePresentAndResume)
 		backend = std::make_unique<ObservedResumeBackend<Rendering::DDBackend>>(submissions);
 	}
 
-	ScopedImageManager images;
 	Isatronia::TestSupport::TestApp app(GetModuleHandleW(nullptr), std::move(backend));
 	Rendering::IRenderingContext& context = app.renderingContext();
 	ASSERT_EQ(instance.type, context.backendType());
 	app.initialize();
 	ASSERT_EQ(app.getMainWnd(), context.nativeWindowHandle());
-	const size_t id = CreateManagedRedImage(255, 4, 4);
+	auto source = CreateManagedRedImage(Isatronia::TestSupport::ImageMemory(app.factory()), 255, 4, 4);
 	ASSERT_EQ(instance.request, context.requestNextFrameReadback());
 	context.beginFrame();
-	context.submit(RenderCommand2D{ ImageManager::get(id), RECT{ 8, 8, 12, 12 }, ScaleMode::Fixed });
+	context.submit(RenderCommand2D{ source, RECT{ 8, 8, 12, 12 }, ScaleMode::Fixed });
 	context.drawDebugText(16, 16, L"discard");
 	app.stopRendering();
 	context.endFrame();
@@ -708,7 +701,7 @@ TEST_P(BackendFrameContract, StopBeforePresentAndResume)
 		EXPECT_TRUE(ReadbackRectAllBlack(image, 0, 0, 96, 48));
 	}
 	EXPECT_FALSE(context.takeLastReadback(image));
-	ImageManager::release(id);
+	source.reset();
 }
 
 INSTANTIATE_TEST_SUITE_P(

@@ -16,7 +16,7 @@
 
 namespace
 {
-	using Isatronia::Framework::ObserverPtr;
+	using Isatronia::Rendering::ImageInput;
 	using Isatronia::Rendering::DDrawSurface;
 	using Isatronia::Resource::Image;
 	using Isatronia::Resource::ImageInfo;
@@ -56,7 +56,7 @@ namespace
 	{
 		Image image;
 		SetRow(image, std::move(_PIXELS));
-		_VIEW.draw({ ObserverPtr<Image>(&image), {} });
+		_VIEW.draw({ ImageInput::borrow(image), {} });
 	}
 
 	// Keep normalized channels at their stored precision between commands.
@@ -174,7 +174,7 @@ TEST(DDrawAlpha, CrossfadeKeepsHalfUnitsAndTransparentDestinations)
 	const RGBAInfo red(255, 0, 0);
 	SetRow(first, { transparent, transparent, transparent, transparent, transparent, red });
 	SetRow(second, { red, RGBAInfo(21, 0, 0, 51), RGBAInfo(85, 0, 0, 147), red, RGBAInfo(0, 255, 0, 0), RGBAInfo(0, 0, 255) });
-	view->draw({ ObserverPtr<Image>(&first), ObserverPtr<Image>(&second), 0.5 }, {});
+	view->draw({ ImageInput::borrow(first), ImageInput::borrow(second), 0.5 }, {});
 	EXPECT_EQ(0xffff8080UL, pixels[0]); // Rounding the mixed alpha early produces 127 instead of 128.
 	EXPECT_EQ(0x47080000UL, pixels[1]); // Red is 7.5 over translucent black.
 	EXPECT_EQ(0xff190000UL, pixels[2]); // Red is 24.5 over opaque black.
@@ -201,7 +201,7 @@ TEST(DDrawAlpha, CrossfadeRoundsExactHalvesUpForEveryProgress)
 		pixels[0] = 0xc0000000;
 		pixels[1] = 0xfe000000;
 		pixels[2] = 0xaa0000ff;
-		view->draw({ ObserverPtr<Image>(&first), ObserverPtr<Image>(&second), _P }, {});
+		view->draw({ ImageInput::borrow(first), ImageInput::borrow(second), _P }, {});
 		EXPECT_EQ(43UL, (pixels[0] >> 16) & 255);
 		EXPECT_EQ(128UL, (pixels[1] >> 8) & 255);
 		EXPECT_EQ(35UL, pixels[2] & 255);
@@ -220,7 +220,7 @@ TEST(DDrawAlpha, CrossfadeSeparatesAdjacentProgressValuesAtAHalf)
 	const auto check = [&](double _T, DWORD _COLOR, DWORD _OPACITY)
 	{
 		pixels[0] = pixels[1] = 0;
-		view->draw({ ObserverPtr<Image>(&first), ObserverPtr<Image>(&second), _T }, {});
+		view->draw({ ImageInput::borrow(first), ImageInput::borrow(second), _T }, {});
 		EXPECT_EQ(_COLOR, pixels[0]);
 		EXPECT_EQ(_OPACITY, pixels[1]);
 	};
@@ -275,7 +275,7 @@ TEST(DDrawAlpha, CrossfadeMatchesAllSourceAlphaPairsAtNativePrecision)
 					{ right.r, right.g, right.b, right.a }, { 19, 83, 227, alpha }, _P, rgbMax);
 				expected.insert(expected.end(), pixel.begin(), pixel.end());
 			}
-			view->draw({ ObserverPtr<Image>(&first), ObserverPtr<Image>(&second), _P }, {});
+			view->draw({ ImageInput::borrow(first), ImageInput::borrow(second), _P }, {});
 			const auto capture = view->capture();
 			ASSERT_TRUE(capture);
 			ASSERT_EQ(expected, capture->rgbaPixels);

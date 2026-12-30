@@ -18,10 +18,27 @@
 #include "Isatronia/Resource/Image.h"
 #include "Isatronia/Resource/ImageInfo.h"
 #include "Isatronia/Resource/RGBInfo.h"
-#include "Isatronia/Sprite/SpriteLoader.h"
+#include "Isatronia/Sprite/IfspriteSpriteLoader.h"
 
 namespace
 {
+	class CheckerboardFactory;
+	struct CheckerboardDesc
+	{
+		using Factory = CheckerboardFactory;
+	};
+
+	class CheckerboardFactory final : private Isatronia::Memory::IFFactoryBase
+	{
+	public:
+		CheckerboardFactory(Isatronia::Memory::IFMemory& manager, const CheckerboardDesc&) : IFFactoryBase(manager) {}
+
+		auto publish(Isatronia::Resource::Image image) const
+		{
+			return memory().create<Isatronia::Resource::Image>(std::move(image));
+		}
+	};
+
 	void CheckSmokeFrame(Isatronia::Rendering::IRenderingContext& context,
 		Isatronia::Rendering::ReadbackRequestResult request, unsigned __int64 frameIndex,
 		unsigned __int32 checkX, unsigned __int32 checkY)
@@ -65,20 +82,8 @@ DemoApp::DemoApp(HINSTANCE _INSTANCE, std::unique_ptr<Isatronia::Rendering::IRen
 DemoApp::~DemoApp()
 {
 	stopRendering();
-	if (_mSmokeSpriteLoaded)
-	{
-		_mSmokeSprite.finalize();
-		_mSmokeSpriteLoaded = false;
-	}
-	if (_mSmokeManagersInitialized)
-	{
-		Isatronia::Resource::AnimationManager::finalize();
-		_mSmokeManagersInitialized = false;
-	}
-	if (_mImagesInitialized)
-	{
-		Isatronia::Resource::ImageManager::finalize();
-	}
+	_mSmokeSprite = {};
+	_mCheckerboard = {};
 }
 
 void DemoApp::setAssetRoot(const std::filesystem::path& _ROOT)
@@ -138,14 +143,9 @@ void DemoApp::loadSmokeTestAssets()
 		throw std::runtime_error("Unexpected character asset metadata in: " + asePath.string());
 	}
 
-	Isatronia::Resource::AnimationManager::initialize();
-	_mSmokeManagersInitialized = true;
-	Isatronia::Sprite::SpriteLoaderFactory::getInstance().initializeDefault();
-
 	try
 	{
-		_mSmokeSprite = Isatronia::Sprite::SpriteLoaderFactory::create(spriteConfigPath);
-		_mSmokeSpriteLoaded = true;
+		_mSmokeSprite = factory().create(Isatronia::Sprite::IfspriteSpriteDesc{}).load(spriteConfigPath);
 	}
 	catch (const std::exception& ex)
 	{
@@ -153,16 +153,16 @@ void DemoApp::loadSmokeTestAssets()
 	}
 
 	std::string idleName = "idle";
-	Isatronia::Framework::ObserverPtr<Isatronia::Resource::Animation> idleAnimation =
-		_mSmokeSprite.getAnimObsPtr(idleName);
-	if (!idleAnimation.isValid())
+	auto idleAnimation =
+		_mSmokeSprite->getAnimation(idleName);
+	if (!idleAnimation)
 	{
 		throw std::runtime_error("Smoke-test sprite missing 'idle' animation: " + spriteConfigPath.string());
 	}
 
-	_mSmokeSprite.setCurrentAnimClip(idleName);
-	Isatronia::Framework::ObserverPtr<Isatronia::Resource::Image> target = _mSmokeSprite.getRenderingTarget();
-	if (!target.isValid() || !target->isLoaded())
+	_mSmokeSprite->setCurrentAnimClip(idleName);
+	auto target = _mSmokeSprite->getRenderingTarget();
+	if (!target || !target->isLoaded())
 	{
 		throw std::runtime_error("Smoke-test sprite 'idle' frame is invalid: " + spriteConfigPath.string());
 	}
@@ -209,21 +209,13 @@ void DemoApp::initialize()
 	{
 		App::initialize();
 	}
-	Isatronia::Resource::ImageManager::initialize();
-	_mImagesInitialized = true;
 	if (mSmokeTest)
 	{
 		loadSmokeTestAssets();
 		App::initialize();
 	}
 
-	_mCheckerboardId = Isatronia::Resource::ImageManager::alloc();
-	auto image = Isatronia::Resource::ImageManager::get(_mCheckerboardId);
-	if ( !image.isValid() )
-	{
-		return;
-	}
-
+	Isatronia::Resource::Image image;
 	constexpr __int32 TileSize = 64;
 	Isatronia::Resource::ImageInfo info;
 	POINT size = { TileSize, TileSize };
@@ -244,8 +236,9 @@ void DemoApp::initialize()
 		}
 	}
 
-	image->setImage(&info, std::move(pixels));
-	image->setLoadState(true);
+	image.setImage(&info, std::move(pixels));
+	image.setLoadState(true);
+	_mCheckerboard = factory().create(CheckerboardDesc{}).publish(std::move(image));
 }
 
 void DemoApp::update(const Isatronia::Framework::Timer& timer)
@@ -277,17 +270,17 @@ void DemoApp::update(const Isatronia::Framework::Timer& timer)
 void DemoApp::draw(const Isatronia::Framework::Timer& timer)
 {
 	(void)timer;
-	auto image = Isatronia::Resource::ImageManager::get(_mCheckerboardId);
-	if ( image.isValid() && image->isLoaded() )
+	const auto& image = _mCheckerboard;
+	if ( image && image->isLoaded() )
 	{
 		const RECT destination = { 0, 0, mClientWidth, mClientHeight };
 		renderingContext().submit({ image, destination, Isatronia::Rendering::ScaleMode::Repeat });
 	}
 
-	if (mSmokeTest && _mSmokeSpriteLoaded)
+	if (mSmokeTest && _mSmokeSprite)
 	{
-		auto spriteImage = _mSmokeSprite.getRenderingTarget();
-		if (spriteImage.isValid() && spriteImage->isLoaded())
+		auto spriteImage = _mSmokeSprite->getRenderingTarget();
+		if (spriteImage && spriteImage->isLoaded())
 		{
 			const RECT spriteDest = { 16, 16, 16 + _mSmokeSpriteWidth, 16 + _mSmokeSpriteHeight };
 			renderingContext().submit({ spriteImage, spriteDest, Isatronia::Rendering::ScaleMode::Fixed });

@@ -14,7 +14,7 @@
 
 namespace
 {
-	using Isatronia::Framework::ObserverPtr;
+	using Isatronia::Rendering::ImageInput;
 	using Isatronia::Rendering::DDrawSurface;
 	using Isatronia::Rendering::ScaleMode;
 	using Isatronia::Resource::Image;
@@ -64,7 +64,7 @@ namespace
 				0xff0000, 0xff00, 0xff, 0xff000000 };
 			auto surface = DDrawSurface::fromLock(desc, { 0, 0, 4, 132 });
 			ASSERT_TRUE(surface);
-			surface->draw({ ObserverPtr<Image>(&image), { 1, 1, 2, 131 }, mode });
+			surface->draw({ ImageInput::borrow(image), { 1, 1, 2, 131 }, mode });
 
 			for (LONG y = 0; y < 132; ++y)
 			{

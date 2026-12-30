@@ -13,7 +13,8 @@
 
 #include "Isatronia/Resource/AseLoader.h"
 #include "Isatronia/Sprite/Sprite.h"
-#include "Isatronia/Sprite/SpriteLoader.h"
+#include "Isatronia/Sprite/AseSpriteLoader.h"
+#include "Isatronia/Sprite/IfspriteSpriteLoader.h"
 #include "Support/ScopeExit.h"
 #include "Support/ScopedResourceManagers.h"
 #include "Support/ScopedTempDir.h"
@@ -21,15 +22,11 @@
 
 namespace
 {
-	using Isatronia::Framework::ObserverPtr;
-	using Isatronia::Resource::Animation;
 	using Isatronia::Resource::AseDocument;
 	using Isatronia::Resource::AseLoadOptions;
 	using Isatronia::Resource::AseLoader;
-	using Isatronia::Resource::Image;
 	using Isatronia::Resource::RGBAInfo;
 	using Isatronia::Sprite::Sprite;
-	using Isatronia::Sprite::SpriteLoaderFactory;
 	using Isatronia::TestSupport::ScopeExit;
 	using Isatronia::TestSupport::ScopedResourceManagers;
 	using Isatronia::TestSupport::ScopedTempDir;
@@ -251,7 +248,7 @@ TEST(RealAssets, CharaAseContract)
 TEST(RealAssets, CharaSpriteIntegration)
 {
 	ScopedResourceManagers managers;
-	SpriteLoaderFactory::getInstance().initializeDefault();
+
 
 	const std::filesystem::path assetPath = GetRealCharaAsePath();
 	const std::filesystem::path configPath = GetRealCharaSpriteConfigPath();
@@ -259,14 +256,13 @@ TEST(RealAssets, CharaSpriteIntegration)
 	ASSERT_TRUE(std::filesystem::exists(configPath)) << "Missing required asset: " << configPath.string();
 
 	AseDocument document = AseLoader::load(assetPath);
-	Sprite configSprite = SpriteLoaderFactory::create(configPath);
-	ScopeExit cleanup([&configSprite]() { configSprite.finalize(); });
+	auto configSprite = managers.root.create(Isatronia::Sprite::IfspriteSpriteDesc{}).load(configPath);
 
 	std::string idleName = "idle";
-	ObserverPtr<Animation> idleAnimation = configSprite.getAnimObsPtr(idleName);
-	ASSERT_TRUE(idleAnimation.isValid());
-	ObserverPtr<Image> idleImage = idleAnimation->getImageByIndex(0);
-	ASSERT_TRUE(idleImage.isValid());
+	auto idleAnimation = configSprite->getAnimation(idleName);
+	ASSERT_TRUE(idleAnimation);
+	auto idleImage = idleAnimation->getImageByIndex(0);
+	ASSERT_TRUE(idleImage);
 
 	const std::vector<RGBAInfo>& rawPixels = document.frames[0].pixels;
 	const std::vector<RGBAInfo>& configPixels = idleImage->getImage();

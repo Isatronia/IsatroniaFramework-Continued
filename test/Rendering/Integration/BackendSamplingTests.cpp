@@ -22,7 +22,7 @@
 
 namespace
 {
-	using Isatronia::Framework::ObserverPtr;
+	using Isatronia::Rendering::ImageInput;
 	using Isatronia::Rendering::D3D12Backend;
 	using Isatronia::Rendering::DDBackend;
 	using Isatronia::Rendering::FramePresentStatus;
@@ -113,7 +113,6 @@ namespace
 		ASSERT_NE(nullptr, window);
 		ScopeExit destroy([window]() { DestroyWindow(window); });
 		Image image;
-		image.setId(1);
 		ImageInfo info;
 		info.setSize({ 3, 3 });
 		info.setRGBA(true);
@@ -138,7 +137,7 @@ namespace
 			SCOPED_TRACE(testing::Message() << _DEST.left << "," << _DEST.top);
 			ASSERT_EQ(ReadbackRequestResult::Accepted, context.requestNextFrameReadback());
 			context.beginFrame();
-			context.submit({ ObserverPtr<Image>(&image), _DEST, mode });
+			context.submit({ ImageInput::borrow(image), _DEST, mode });
 			context.present();
 			context.endFrame();
 			ASSERT_EQ(FramePresentStatus::Succeeded, context.lastFrameTiming().status);

@@ -17,7 +17,7 @@
 
 namespace
 {
-	using Isatronia::Framework::ObserverPtr;
+	using Isatronia::Rendering::ImageInput;
 	using Isatronia::Rendering::DDBackend;
 	using Isatronia::Rendering::FramePresentStatus;
 	using Isatronia::Rendering::FrameTimingRecord;
@@ -150,7 +150,7 @@ TEST_F(DDrawFormat, MatchesDeviceQuantizationAcrossClippedRows)
 	info.setBitCnt(4);
 	image.setImage(&info, std::move(pixels));
 	image.setLoadState(true);
-	mContext.submit({ ObserverPtr<Image>(&image), { -1, -1, 0, 0 } });
+	mContext.submit({ ImageInput::borrow(image), { -1, -1, 0, 0 } });
 	ASSERT_NO_FATAL_FAILURE(render());
 	ASSERT_EQ(FramePresentStatus::Succeeded, mContext.lastFrameTiming().status);
 	ASSERT_EQ(1U, mDevice.mPresents);

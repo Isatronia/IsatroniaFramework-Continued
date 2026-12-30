@@ -6,12 +6,14 @@
 //--------------------------------------------------------------------------------------
 #pragma once
 #include <chrono>
+#include <filesystem>
+#include <optional>
 #include <stdexcept>
 #include <vector>
 
 #include "Image.h"
 #include "Resource.h"
-#include "IFMemory.h"
+#include "Memory/Factory.h"
 #include "Timer.h"
 
 namespace Isatronia::Resource
@@ -20,12 +22,13 @@ namespace Isatronia::Resource
 	{
 	public:
 		Animation();
-		Animation(Animation&) = delete;
-		Animation(Animation&&) noexcept;
-		~Animation();
+		Animation(const Animation&) = delete;
+		Animation(Animation&&);
+		using Clip = std::vector<Memory::Handle<Image>>;
 
-		const std::vector<size_t>& getClip();
-		void setClip(std::vector<size_t>&& clip);
+		const Clip& getClip() const noexcept;
+		void setClip(Clip clip, std::optional<Framework::TimePoint> now = std::nullopt);
+		void clearClip(Framework::TimePoint now = Framework::Clock::now());
 		float getFrameRate() const;
 		void setFrameRate(unsigned __int32 frameRate);
 		Framework::Duration getFrameDuration() const;
@@ -33,36 +36,36 @@ namespace Isatronia::Resource
 		void resetPlayback();
 		void resetPlayback(Framework::TimePoint now);
 
-		Isatronia::Framework::ObserverPtr<Image> getCurrentImage();
-		Isatronia::Framework::ObserverPtr<Image> getCurrentImage(Framework::TimePoint now);
-		Isatronia::Framework::ObserverPtr<Image> getImageByIndex(const size_t index);
+		Memory::Handle<Image> getCurrentImage();
+		Memory::Handle<Image> getCurrentImage(Framework::TimePoint now);
+		Memory::Handle<Image> getImageByIndex(const size_t index);
 
 		virtual void initialize() override;
 		virtual void finalize() override;
-
-	protected:
-		void deleteClip();
 
 	private:
 		Framework::Timer _mTimer;
 		Framework::Duration _mFrameDuration;
 		Framework::Duration _mAccumulated;
-		// 存放Image的id
-		std::vector<size_t> _mAnimClip;
+		Clip _mAnimClip;
 		unsigned __int32 _mIndex;
 	};
 
-	
-
-	class AnimationLoader: public Isatronia::Framework::ResourceLoader<Animation>
+	class AnimationFactory;
+	struct AnimationDesc
 	{
-	public:
-		virtual std::pair<size_t, Animation&> load(std::filesystem::path path) override;
+		using Factory = AnimationFactory;
 	};
 
-	//----------------------------------------------------------------------------------------
-	// Define for statics and templates
-	//----------------------------------------------------------------------------------------
+	class AnimationFactory final : private Memory::IFFactoryBase
+	{
+	public:
+		AnimationFactory(Memory::IFMemory& manager, const AnimationDesc&) noexcept : IFFactoryBase(manager) {}
+		Memory::Handle<Animation> load(const std::filesystem::path& path) const;
+	};
 
-	using AnimationManager = Isatronia::Framework::IFResourceManager<Animation>;
+	namespace Detail
+	{
+		Memory::Handle<Animation> LoadClip(Memory::IFMemory& manager, const std::filesystem::path& path);
+	}
 }

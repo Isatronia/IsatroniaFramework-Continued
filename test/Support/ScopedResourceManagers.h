@@ -6,99 +6,42 @@
 //--------------------------------------------------------------------------------------
 #pragma once
 
-#include <memory>
-
-#include "Isatronia/Framework/IFMemory.h"
-#include "Isatronia/Resource/Animation.h"
-#include "Isatronia/Resource/Image.h"
+#include "Isatronia/Memory/Factory.h"
+#include "MemoryAccess.h"
 
 namespace Isatronia::TestSupport
 {
-	inline void ResetResourceManagers()
+	struct ScopedResourceManagers
 	{
-		Isatronia::Resource::ImageManager::initialize();
-		Isatronia::Resource::AnimationManager::initialize();
-		Isatronia::Resource::AnimationManager::finalize();
-		Isatronia::Resource::ImageManager::finalize();
-		Isatronia::Resource::ImageManager::setLoader(nullptr);
-		Isatronia::Resource::AnimationManager::setLoader(
-			std::make_unique<Isatronia::Resource::AnimationLoader>());
-		return;
-	}
+		Memory::IFMemory memory;
+		Memory::IFRootFactory root{ memory };
 
-	class ScopedResourceManagers
-	{
-	public:
-		explicit ScopedResourceManagers(bool resetLoaders = true)
-			: _mResetLoaders(resetLoaders)
+		template<class T>
+		size_t live()
 		{
-			Isatronia::Resource::ImageManager::initialize();
-			Isatronia::Resource::AnimationManager::initialize();
-			if (_mResetLoaders)
+			using namespace Memory::Detail;
+			const auto capacity = Access::read(memory).capacity;
+			size_t count = 0;
+			for (std::uint32_t i = 0; i < capacity; ++i)
 			{
-				Isatronia::Resource::ImageManager::setLoader(nullptr);
-				Isatronia::Resource::AnimationManager::setLoader(
-					std::make_unique<Isatronia::Resource::AnimationLoader>());
+				const auto row = Access::read(memory, i);
+				if (row.slot.phase == Phase::Alive && row.type == typeid(T))
+					++count;
 			}
-			return;
+			return count;
 		}
 
-		ScopedResourceManagers(const ScopedResourceManagers&) = delete;
-		ScopedResourceManagers& operator=(const ScopedResourceManagers&) = delete;
-
-		~ScopedResourceManagers()
+		bool empty()
 		{
-			Isatronia::Resource::AnimationManager::finalize();
-			Isatronia::Resource::ImageManager::finalize();
-			if (_mResetLoaders)
+			using namespace Memory::Detail;
+			const auto capacity = Access::read(memory).capacity;
+			for (std::uint32_t i = 0; i < capacity; ++i)
 			{
-				Isatronia::Resource::ImageManager::setLoader(nullptr);
-				Isatronia::Resource::AnimationManager::setLoader(
-					std::make_unique<Isatronia::Resource::AnimationLoader>());
+				const auto row = Access::read(memory, i);
+				if (row.slot.phase != Phase::Free || row.slot.owners || row.pending)
+					return false;
 			}
-			return;
-		}
-
-	private:
-		bool _mResetLoaders;
-	};
-
-	class ScopedImageManager
-	{
-	public:
-		ScopedImageManager()
-		{
-			Isatronia::Resource::ImageManager::initialize();
-			return;
-		}
-
-		ScopedImageManager(const ScopedImageManager&) = delete;
-		ScopedImageManager& operator=(const ScopedImageManager&) = delete;
-
-		~ScopedImageManager()
-		{
-			Isatronia::Resource::ImageManager::finalize();
-			return;
+			return true;
 		}
 	};
-
-	inline bool HasLeakedResourceSlots(size_t maxCheckId)
-	{
-		for (size_t id = 1; id <= maxCheckId; ++id)
-		{
-			Isatronia::Framework::ObserverPtr<Isatronia::Resource::Image> imagePtr =
-				Isatronia::Resource::ImageManager::get(id);
-			if (nullptr != imagePtr.get())
-			{
-				return true;
-			}
-			Isatronia::Framework::ObserverPtr<Isatronia::Resource::Animation> animPtr =
-				Isatronia::Resource::AnimationManager::get(id);
-			if (nullptr != animPtr.get())
-			{
-				return true;
-			}
-		}
-		return false;
-	}
-} // namespace Isatronia::TestSupport
+}

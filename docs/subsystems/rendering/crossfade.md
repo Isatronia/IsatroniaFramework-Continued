@@ -4,7 +4,7 @@ English | [中文](crossfade.zh.md)
 
 ## Submission
 
-Submit a single `Crossfade` command through `IRenderingContext`. The effect takes [images](../resource/architecture.md#images-and-ownership) A and B and caller-supplied progress `p`. The destination `RECT` specifies placement. The effect keeps no clock or playback position. Each submission can increase or decrease progress.
+Submit a single `Crossfade` command through `IRenderingContext`. The effect takes [images](../resource/architecture.md#images-and-ownership) A and B and caller-supplied progress `p`. The destination `RECT` specifies placement. The effect keeps no clock or playback position. Each submission can increase or decrease progress. If `p` is `NaN`, the context returns `false` at submission and enqueues neither image.
 
 Use two loaded images of the same positive width and height. Pair pixels at the same source coordinates and draw at native size from the destination origin without resampling. If either dimension differs between images, the context must report failure to the caller at submission and enqueue neither image, even at an endpoint. For example, a 16×8 image and an 8×16 image fail despite having the same pixel count.
 

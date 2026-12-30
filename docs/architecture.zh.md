@@ -24,6 +24,7 @@
 - [窗口和消息循环](subsystems/platform/architecture.zh.md)
 - [渲染命令](subsystems/rendering/architecture.zh.md)
 - [资源解码](subsystems/resource/architecture.zh.md)
+- [资源调用方迁移](subsystems/resource/migration.zh.md)
 - [精灵与播放](subsystems/sprite/architecture.zh.md)
 - [物理](subsystems/physics/architecture.zh.md)
 - [国际化](subsystems/i18n/architecture.zh.md)

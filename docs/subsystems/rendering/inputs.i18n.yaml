@@ -1,0 +1,5 @@
+schema: 1
+source: inputs.md
+translation: inputs.zh.md
+source_sha256: ca55150bb73de4e0749780431564b631a98c47e6a0c1250b74c47fc8541b208b
+translation_sha256: 2bbcede7bc39790635c44c13285a0a158f6544a115f97f53a57ea6497bf7164e

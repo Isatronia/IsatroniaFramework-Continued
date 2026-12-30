@@ -20,7 +20,7 @@
 #include <string>
 #include <vector>
 
-#include "Isatronia/Framework/IFMemory.h"
+#include "Isatronia/Memory/Factory.h"
 #include "Isatronia/Resource/Image.h"
 #include "Isatronia/Resource/ImageInfo.h"
 #include "Isatronia/Resource/RGBInfo.h"
@@ -110,7 +110,22 @@ namespace Isatronia::TestSupport
 		return;
 	}
 
-	inline size_t CreateManagedSolidImage(
+	struct ImageEnvironment
+	{
+		struct Desc { using Factory = ImageEnvironment; };
+
+		ImageEnvironment(Memory::IFMemory& _M, const Desc&) : mMemory(_M) {}
+
+		Memory::IFMemory& mMemory;
+	};
+
+	inline Memory::IFMemory& ImageMemory(const Memory::IFRootFactory& _ROOT)
+	{
+		return _ROOT.create(ImageEnvironment::Desc{}).mMemory;
+	}
+
+	inline Memory::Handle<Resource::Image> CreateManagedSolidImage(
+		Memory::IFMemory& memory,
 		__int32 width,
 		__int32 height,
 		unsigned __int8 r,
@@ -118,16 +133,15 @@ namespace Isatronia::TestSupport
 		unsigned __int8 b,
 		unsigned __int8 a)
 	{
-		const size_t imageId = Isatronia::Resource::ImageManager::alloc();
-		Isatronia::Framework::ObserverPtr<Isatronia::Resource::Image> image =
-			Isatronia::Resource::ImageManager::get(imageId);
+		auto image = memory.create<Resource::Image>();
 		PopulateSolidImage(*image, width, height, r, g, b, a);
-		return imageId;
+		return image;
 	}
 
-	inline size_t CreateManagedRedImage(unsigned char red, __int32 width = 1, __int32 height = 1)
+	inline Memory::Handle<Resource::Image> CreateManagedRedImage(
+		Memory::IFMemory& memory, unsigned char red, __int32 width = 1, __int32 height = 1)
 	{
-		return CreateManagedSolidImage(width, height, red, 0, 0, 255);
+		return CreateManagedSolidImage(memory, width, height, red, 0, 0, 255);
 	}
 
 	inline bool WriteBytesToFile(const std::filesystem::path& filePath, const std::vector<unsigned __int8>& bytes)
@@ -214,6 +228,23 @@ namespace Isatronia::TestSupport
 		output.write(reinterpret_cast<const char*>(&infoHeader), sizeof(infoHeader));
 		output.write(reinterpret_cast<const char*>(pixelBuffer.data()), static_cast<std::streamsize>(pixelBuffer.size()));
 		return output.good();
+	}
+
+	inline bool CanReopenExclusively(const std::filesystem::path& _PATH)
+	{
+		HANDLE file = CreateFileW(_PATH.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
+			OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+		return INVALID_HANDLE_VALUE != file && CloseHandle(file);
+	}
+
+	// Preserve both declared lengths for the nested clip/sprite recovery tests.
+	inline void TruncateLastBmp24Row(const std::filesystem::path& _PATH, UINT _WIDTH)
+	{
+		const unsigned __int64 stride = (_WIDTH * 3ULL + 3ULL) & ~3ULL;
+		const std::uintmax_t length = std::filesystem::file_size(_PATH);
+		if (length < 54 + stride)
+			throw std::invalid_argument("incomplete BMP fixture");
+		std::filesystem::resize_file(_PATH, length - stride);
 	}
 
 	inline bool WriteSinglePixelBmp32Fixture(

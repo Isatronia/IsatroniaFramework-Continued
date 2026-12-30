@@ -20,12 +20,13 @@
 #include "Isatronia/Rendering/RenderingContext.h"
 #include "Support/CrossfadeReference.h"
 #include "Support/ScopeExit.h"
-#include "Support/ScopedResourceManagers.h"
+#include "Support/MemoryAccess.h"
 #include "Support/SyntheticImageBuilder.h"
 #include "Support/TestApps.h"
 
 namespace
 {
+	using Isatronia::Rendering::ImageInput;
 	namespace Framework = Isatronia::Framework;
 	namespace Rendering = Isatronia::Rendering;
 	namespace Resource = Isatronia::Resource;
@@ -38,7 +39,6 @@ namespace
 	using Isatronia::TestSupport::PopulateSolidImage;
 	using Isatronia::TestSupport::ReadPixel;
 	using Isatronia::TestSupport::ScopeExit;
-	using Isatronia::TestSupport::ScopedImageManager;
 	using Isatronia::TestSupport::TestD3D12App;
 	using Isatronia::TestSupport::TimingRecordFailed;
 	using Isatronia::TestSupport::TimingRecordSucceeded;
@@ -46,7 +46,6 @@ namespace
 
 TEST(D3D12Rendering, AsymmetricRgbaFixedRepeatStretch)
 {
-	ScopedImageManager imageManager;
 	TestD3D12App app(GetModuleHandleW(nullptr), 160, 120);
 	ScopeExit stopCleanup([&app]() { app.stopRendering(); });
 
@@ -59,8 +58,8 @@ TEST(D3D12Rendering, AsymmetricRgbaFixedRepeatStretch)
 		{   0,   0, 255, 255 }, {  20,  40, 230, 255 }, { 230, 210,  30, 255 }, { 255, 255,   0, 255 }
 	};
 
-	const size_t imgId = Resource::ImageManager::alloc();
-	Framework::ObserverPtr<Resource::Image> img = Resource::ImageManager::get(imgId);
+	auto img = Isatronia::TestSupport::ImageMemory(app.factory()).create<Resource::Image>();
+
 	Resource::ImageInfo info;
 	info.setSize(POINT{ 4, 4 });
 	info.setColorDepth(32);
@@ -149,16 +148,16 @@ TEST(D3D12Rendering, AsymmetricRgbaFixedRepeatStretch)
 
 TEST(D3D12Rendering, ReadbackPacksShortAndPaddedRows)
 {
-	ScopedImageManager imageManager;
 	const HWND window = CreateWindowExW(0, L"STATIC", L"", WS_POPUP, 0, 0, 64, 3,
 		nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
 	ASSERT_NE(nullptr, window);
 	ScopeExit cleanup([window]() { DestroyWindow(window); });
+	Isatronia::Memory::IFMemory memory;
 	Rendering::RenderingContext context(std::make_unique<Rendering::D3D12Backend>());
 	context.initialize(window, 64, 3);
 
-	const size_t id = CreateManagedSolidImage(1, 1, 211, 79, 43, 255);
-	Framework::ObserverPtr<Resource::Image> image = Resource::ImageManager::get(id);
+	auto image = CreateManagedSolidImage(memory, 1, 1, 211, 79, 43, 255);
+
 	const PixelRgba color{ 211, 79, 43, 255 };
 	const PixelRgba black{ 0, 0, 0, 255 };
 	for (const LONG _WIDTH : { 1, 2, 3, 4, 5, 6, 7, 63, 64, 65 })
@@ -190,19 +189,14 @@ TEST(D3D12Rendering, ReadbackPacksShortAndPaddedRows)
 
 TEST(D3D12Rendering, StraightAlphaBlending)
 {
-	ScopedImageManager imageManager;
 	TestD3D12App app(GetModuleHandleW(nullptr), 160, 120);
 	ScopeExit stopCleanup([&app]() { app.stopRendering(); });
 
 	app.initialize();
 
-	const size_t redId = CreateManagedSolidImage(16, 16, 255, 0, 0, 255);
-	const size_t blueHalfId = CreateManagedSolidImage(16, 16, 0, 0, 255, 128);
-	const size_t greenZeroId = CreateManagedSolidImage(16, 16, 0, 255, 0, 0);
-
-	Framework::ObserverPtr<Resource::Image> redImg = Resource::ImageManager::get(redId);
-	Framework::ObserverPtr<Resource::Image> blueHalfImg = Resource::ImageManager::get(blueHalfId);
-	Framework::ObserverPtr<Resource::Image> greenZeroImg = Resource::ImageManager::get(greenZeroId);
+	auto redImg = CreateManagedSolidImage(Isatronia::TestSupport::ImageMemory(app.factory()), 16, 16, 255, 0, 0, 255);
+	auto blueHalfImg = CreateManagedSolidImage(Isatronia::TestSupport::ImageMemory(app.factory()), 16, 16, 0, 0, 255, 128);
+	auto greenZeroImg = CreateManagedSolidImage(Isatronia::TestSupport::ImageMemory(app.factory()), 16, 16, 0, 255, 0, 0);
 
 	ASSERT_EQ(Rendering::ReadbackRequestResult::Accepted, app.requestNextFrameReadback());
 	app.beginFrame();
@@ -257,15 +251,12 @@ TEST(D3D12Rendering, CrossfadeMatchesReferenceAndRestoresSpritePipeline)
 {
 	using Isatronia::TestSupport::g_crossfadeCases;
 	constexpr unsigned __int32 width = static_cast<unsigned __int32>(std::size(g_crossfadeCases));
-	ScopedImageManager imageManager;
-	const size_t firstId = CreateManagedSolidImage(width, 1, 0, 0, 0, 0);
-	const size_t secondId = CreateManagedSolidImage(width, 1, 0, 0, 0, 0);
-	const size_t backgroundId = CreateManagedSolidImage(width, 1, 0, 0, 0, 0);
-	const size_t markerId = CreateManagedSolidImage(1, 1, 0, 255, 0, 128);
-	const auto first = Resource::ImageManager::get(firstId);
-	const auto second = Resource::ImageManager::get(secondId);
-	const auto background = Resource::ImageManager::get(backgroundId);
-	const auto marker = Resource::ImageManager::get(markerId);
+	TestD3D12App app(GetModuleHandleW(nullptr));
+	auto first = CreateManagedSolidImage(Isatronia::TestSupport::ImageMemory(app.factory()), width, 1, 0, 0, 0, 0);
+	auto second = CreateManagedSolidImage(Isatronia::TestSupport::ImageMemory(app.factory()), width, 1, 0, 0, 0, 0);
+	auto background = CreateManagedSolidImage(Isatronia::TestSupport::ImageMemory(app.factory()), width, 1, 0, 0, 0, 0);
+	auto marker = CreateManagedSolidImage(Isatronia::TestSupport::ImageMemory(app.factory()), 1, 1, 0, 255, 0, 128);
+
 	for (unsigned __int32 x = 0; x < width; ++x)
 	{
 		SetTestPixel(*first, x, g_crossfadeCases[x].first);
@@ -273,7 +264,6 @@ TEST(D3D12Rendering, CrossfadeMatchesReferenceAndRestoresSpritePipeline)
 		SetTestPixel(*background, x, g_crossfadeCases[x].background);
 	}
 
-	TestD3D12App app(GetModuleHandleW(nullptr));
 	ScopeExit stopCleanup([&app]() { app.stopRendering(); });
 	app.initialize();
 	Rendering::IRenderingContext& context = app.renderingContext();
@@ -324,15 +314,15 @@ TEST(D3D12Rendering, CrossfadeReusesBothTexturesAndRefreshesOnlyChangedInput)
 	PopulateSolidImage(first, 1, 1, 255, 0, 0, 255);
 	PopulateSolidImage(second, 1, 1, 0, 0, 255, 255);
 	PopulateSolidImage(replacement, 1, 1, 255, 255, 255, 255);
-	ASSERT_EQ(0U, first.getId());
-	ASSERT_EQ(0U, second.getId());
+	ASSERT_EQ(0U, ImageInput::borrow(first).managedId());
+	ASSERT_EQ(0U, ImageInput::borrow(second).managedId());
 
 	auto backend = std::make_unique<Rendering::D3D12Backend>();
 	const Rendering::D3D12Backend& device = *backend;
 	Rendering::RenderingContext context(std::move(backend));
 	context.initialize(window, 64, 64);
-	Rendering::Crossfade pair{ Framework::ObserverPtr<Resource::Image>(&first),
-		Framework::ObserverPtr<Resource::Image>(&second) };
+	Rendering::Crossfade pair{ ImageInput::borrow(first),
+		ImageInput::borrow(second) };
 	unsigned __int64 frame = 0;
 	const auto draw = [&](double progress, unsigned __int64 uploads, const Rgba8& expected)
 	{
@@ -358,9 +348,9 @@ TEST(D3D12Rendering, CrossfadeReusesBothTexturesAndRefreshesOnlyChangedInput)
 	draw(0.5, 3, { 0, 128, 128, 255 });
 	SetTestPixel(second, 0, { 255, 0, 0, 128 });
 	draw(0.5, 4, { 64, 128, 0, 255 });
-	pair.first = Framework::ObserverPtr<Resource::Image>(&replacement);
+	pair.first = ImageInput::borrow(replacement);
 	draw(0.5, 5, { 192, 128, 128, 255 });
-	pair.second = Framework::ObserverPtr<Resource::Image>(&first);
+	pair.second = ImageInput::borrow(first);
 	draw(0.5, 5, { 128, 255, 128, 255 });
 	pair.first = pair.second;
 	draw(0.5, 5, { 0, 255, 0, 255 });
@@ -418,7 +408,6 @@ void operator delete(void* _MEMORY, size_t) noexcept
 
 TEST(D3D12Rendering, CrossfadeRecoversFromAllocationFailuresWithoutLosingDescriptors)
 {
-	using Framework::ObserverPtr;
 	using Resource::Image;
 	const HWND window = CreateWindowExW(0, L"STATIC", L"", WS_POPUP, 0, 0, 64, 64,
 		nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
@@ -446,7 +435,7 @@ TEST(D3D12Rendering, CrossfadeRecoversFromAllocationFailuresWithoutLosingDescrip
 	SetTestPixel(images[1], 0, { 0, 0, 255, 255 });
 	Rendering::RenderBatch batch;
 	batch.commands.emplace_back(Rendering::CrossfadeCommand{
-		{ ObserverPtr<Image>(&images[0]), ObserverPtr<Image>(&images[1]), 0.5 }, {} });
+		{ ImageInput::borrow(images[0]), ImageInput::borrow(images[1]), 0.5 }, {} });
 	const unsigned __int32 index = device.currentBackBufferIndex();
 
 	// Fail successive recording allocations until the pair reaches Signal. From then
@@ -475,7 +464,7 @@ TEST(D3D12Rendering, CrossfadeRecoversFromAllocationFailuresWithoutLosingDescrip
 	// Reuse the pair and require every other image slot, without an empty frame or a reset.
 	for (size_t i = 2; count > i; ++i)
 	{
-		batch.commands.emplace_back(Rendering::RenderCommand2D{ ObserverPtr<Image>(&images[i]), { 1, 0, 2, 1 } });
+		batch.commands.emplace_back(Rendering::RenderCommand2D{ ImageInput::borrow(images[i]), { 1, 0, 2, 1 } });
 	}
 	ASSERT_TRUE(renderer.renderFrame(device, frames, index, batch.commands, batch.debugTexts, true));
 	EXPECT_EQ(count, renderer.imageUploadCount());
@@ -487,7 +476,6 @@ TEST(D3D12Rendering, CrossfadeRecoversFromAllocationFailuresWithoutLosingDescrip
 
 TEST(D3D12Rendering, CrossfadeReclaimsDescriptorsWithoutReadbackOrEmptyFrame)
 {
-	using Framework::ObserverPtr;
 	using Resource::Image;
 	constexpr size_t count = Rendering::D3D12Renderer::MaxDescriptors;
 	std::vector<Image> images(count);
@@ -506,13 +494,13 @@ TEST(D3D12Rendering, CrossfadeReclaimsDescriptorsWithoutReadbackOrEmptyFrame)
 	context.beginFrame();
 	for (size_t i = 0; count - 2 > i; i += 2)
 	{
-		ASSERT_TRUE(context.submit({ ObserverPtr<Image>(&images[i]), ObserverPtr<Image>(&images[i + 1]), 0.5 }, {}));
+		ASSERT_TRUE(context.submit({ ImageInput::borrow(images[i]), ImageInput::borrow(images[i + 1]), 0.5 }, {}));
 	}
 	context.present();
 	context.endFrame();
 	ASSERT_TRUE(TimingRecordSucceeded(context.lastFrameTiming()));
 
-	Rendering::Crossfade pair{ ObserverPtr<Image>(&images[count - 2]), ObserverPtr<Image>(&images.back()), 0.5 };
+	Rendering::Crossfade pair{ ImageInput::borrow(images[count - 2]), ImageInput::borrow(images.back()), 0.5 };
 	context.beginFrame();
 	ASSERT_TRUE(context.submit(pair, {}));
 	context.present();
@@ -535,7 +523,6 @@ TEST(D3D12Rendering, CrossfadeReclaimsDescriptorsWithoutReadbackOrEmptyFrame)
 
 TEST(D3D12Rendering, CrossfadeStreamsRevisionsAcrossDescriptorCapacity)
 {
-	using Framework::ObserverPtr;
 	using Resource::Image;
 	// Three generations of 171 pairs exceed the heap by three image descriptors.
 	constexpr size_t pairs = Rendering::D3D12Renderer::MaxDescriptors / 6 + 1;
@@ -565,7 +552,7 @@ TEST(D3D12Rendering, CrossfadeStreamsRevisionsAcrossDescriptorCapacity)
 			SetTestPixel(b, 0, { 0, green, 255, 255 });
 			const LONG x = static_cast<LONG>(i % 64);
 			const LONG y = static_cast<LONG>(i / 64);
-			ASSERT_TRUE(context.submit({ ObserverPtr<Image>(&a), ObserverPtr<Image>(&b), 0.5 }, { x, y, x + 1, y + 1 }));
+			ASSERT_TRUE(context.submit({ ImageInput::borrow(a), ImageInput::borrow(b), 0.5 }, { x, y, x + 1, y + 1 }));
 		}
 		context.present();
 		context.endFrame();
@@ -581,7 +568,6 @@ TEST(D3D12Rendering, CrossfadeStreamsRevisionsAcrossDescriptorCapacity)
 
 TEST(D3D12Rendering, CrossfadeRollsBackWhenSecondDescriptorDoesNotFit)
 {
-	using Framework::ObserverPtr;
 	using Resource::Image;
 	constexpr size_t count = Rendering::D3D12Renderer::MaxDescriptors;
 	std::vector<Image> images(count);
@@ -590,7 +576,7 @@ TEST(D3D12Rendering, CrossfadeRollsBackWhenSecondDescriptorDoesNotFit)
 		PopulateSolidImage(_IMAGE, 1, 1, 255, 0, 0, 255);
 	}
 	SetTestPixel(images.back(), 0, { 0, 0, 255, 255 });
-	const Rendering::Crossfade pair{ ObserverPtr<Image>(&images[count - 2]), ObserverPtr<Image>(&images.back()), 0.5 };
+	const Rendering::Crossfade pair{ ImageInput::borrow(images[count - 2]), ImageInput::borrow(images.back()), 0.5 };
 	TestD3D12App app(GetModuleHandleW(nullptr));
 	ScopeExit stopCleanup([&app]() { app.stopRendering(); });
 	app.initialize();
@@ -600,7 +586,7 @@ TEST(D3D12Rendering, CrossfadeRollsBackWhenSecondDescriptorDoesNotFit)
 	// The font atlas owns one slot. Leave only one free slot for the pair.
 	for (size_t i = 0; count - 2 > i; ++i)
 	{
-		context.submit({ ObserverPtr<Image>(&images[i]), {} });
+		context.submit({ ImageInput::borrow(images[i]), {} });
 	}
 	ASSERT_TRUE(context.submit(pair, {}));
 	context.present();
@@ -623,12 +609,12 @@ TEST(D3D12Rendering, CrossfadeRollsBackWhenSecondDescriptorDoesNotFit)
 
 TEST(D3D12Rendering, ResourceIdReuseAndRevisionInvalidation)
 {
-	ScopedImageManager imageManager;
 	TestD3D12App app(GetModuleHandleW(nullptr), 160, 120);
 	ScopeExit stopCleanup([&app]() { app.stopRendering(); });
 
 	app.initialize();
-	Resource::ImageManager::clear();
+	auto& memory = Isatronia::TestSupport::ImageMemory(app.factory());
+	Isatronia::Memory::Detail::Access::limit(memory, 1, 2, 8);
 
 	const PixelRgba red{ 255, 0, 0, 255 };
 	const PixelRgba green{ 0, 255, 0, 255 };
@@ -638,8 +624,8 @@ TEST(D3D12Rendering, ResourceIdReuseAndRevisionInvalidation)
 	const PixelRgba black{ 0, 0, 0, 255 };
 
 	// 1. Solid Red 8x8.
-	const size_t id = CreateManagedSolidImage(8, 8, 255, 0, 0, 255);
-	Framework::ObserverPtr<Resource::Image> img = Resource::ImageManager::get(id);
+	auto img = CreateManagedSolidImage(memory, 8, 8, 255, 0, 0, 255);
+
 	ASSERT_EQ(Rendering::ReadbackRequestResult::Accepted, app.requestNextFrameReadback());
 	app.beginFrame();
 	app.submit(Rendering::RenderCommand2D{ img, RECT{ 10, 10, 18, 18 }, Rendering::ScaleMode::Fixed });
@@ -672,12 +658,14 @@ TEST(D3D12Rendering, ResourceIdReuseAndRevisionInvalidation)
 	EXPECT_TRUE(PixelsEqual(green, ReadPixel(rb2, 12, 13)));
 	EXPECT_TRUE(PixelsEqual(red, ReadPixel(rb2, 10, 10)));
 
-	// 3. Release id and reuse same id with Blue 8x8.
+	// 3. Release and reuse the slot in a new generation with Blue 8x8.
 	const unsigned __int64 revBeforeRelease = img->getRevision();
-	Resource::ImageManager::release(id);
-	const size_t reusedId = CreateManagedSolidImage(8, 8, 0, 0, 255, 255);
-	EXPECT_EQ(id, reusedId);
-	Framework::ObserverPtr<Resource::Image> reusedImg = Resource::ImageManager::get(reusedId);
+	const auto original = img.id();
+	img.reset();
+	auto reusedImg = CreateManagedSolidImage(memory, 8, 8, 0, 0, 255, 255);
+	EXPECT_NE(original, reusedImg.id());
+	EXPECT_EQ(Isatronia::Memory::Detail::Index(original), Isatronia::Memory::Detail::Index(reusedImg.id()));
+
 	EXPECT_GT(reusedImg->getRevision(), revBeforeRelease);
 
 	ASSERT_EQ(Rendering::ReadbackRequestResult::Accepted, app.requestNextFrameReadback());
@@ -705,12 +693,12 @@ TEST(D3D12Rendering, ResourceIdReuseAndRevisionInvalidation)
 	EXPECT_TRUE(PixelsEqual(black, ReadPixel(rb4, 22, 15)));
 	EXPECT_TRUE(PixelsEqual(black, ReadPixel(rb4, 10, 16)));
 
-	// 5. ImageManager::clear() and re-allocating same id with Cyan 8x8.
+	// 5. Wrap the generation and reuse the first full ID with Cyan 8x8.
 	const unsigned __int64 revBeforeClear = reusedImg->getRevision();
-	Resource::ImageManager::clear();
-	const size_t clearedId = CreateManagedSolidImage(8, 8, 0, 255, 255, 255);
-	EXPECT_EQ(reusedId, clearedId);
-	Framework::ObserverPtr<Resource::Image> clearedImg = Resource::ImageManager::get(clearedId);
+	reusedImg.reset();
+	auto clearedImg = CreateManagedSolidImage(memory, 8, 8, 0, 255, 255, 255);
+	EXPECT_EQ(original, clearedImg.id());
+
 	EXPECT_GT(clearedImg->getRevision(), revBeforeClear);
 
 	ASSERT_EQ(Rendering::ReadbackRequestResult::Accepted, app.requestNextFrameReadback());
@@ -736,9 +724,8 @@ TEST(D3D12Rendering, FailedPresentDiscardAndLifetime)
 
 	// Phase 1: pre-init failed present discards Image A before destruction.
 	std::unique_ptr<Resource::Image> imgA = std::make_unique<Resource::Image>();
-	imgA->setId(90001);
 	PopulateSolidImage(*imgA, 16, 16, 0, 255, 0, 255);
-	Framework::ObserverPtr<Resource::Image> obsA(imgA);
+	const auto obsA = ImageInput::borrow(*imgA);
 
 	app.beginFrame();
 	app.submit(Rendering::RenderCommand2D{ obsA, RECT{ 10, 10, 26, 26 }, Rendering::ScaleMode::Fixed });
@@ -750,9 +737,8 @@ TEST(D3D12Rendering, FailedPresentDiscardAndLifetime)
 
 	app.initialize();
 	std::unique_ptr<Resource::Image> imgB = std::make_unique<Resource::Image>();
-	imgB->setId(90002);
 	PopulateSolidImage(*imgB, 16, 16, 0, 0, 255, 255);
-	Framework::ObserverPtr<Resource::Image> obsB(imgB);
+	const auto obsB = ImageInput::borrow(*imgB);
 
 	ASSERT_EQ(Rendering::ReadbackRequestResult::Accepted, app.requestNextFrameReadback());
 	app.beginFrame();
@@ -770,9 +756,8 @@ TEST(D3D12Rendering, FailedPresentDiscardAndLifetime)
 	// Phase 2: post-stopRendering failed present discards Image C before destruction.
 	app.stopRendering();
 	std::unique_ptr<Resource::Image> imgC = std::make_unique<Resource::Image>();
-	imgC->setId(90003);
 	PopulateSolidImage(*imgC, 16, 16, 0, 255, 0, 255);
-	Framework::ObserverPtr<Resource::Image> obsC(imgC);
+	const auto obsC = ImageInput::borrow(*imgC);
 
 	app.beginFrame();
 	app.submit(Rendering::RenderCommand2D{ obsC, RECT{ 10, 10, 26, 26 }, Rendering::ScaleMode::Fixed });
@@ -970,8 +955,8 @@ TEST(D3D12Rendering, SignalFailureBlocksReadbackUntilResize)
 	Resource::Image first, second;
 	PopulateSolidImage(first, 1, 1, 255, 0, 0, 255);
 	PopulateSolidImage(second, 1, 1, 0, 0, 255, 255);
-	const Rendering::Crossfade pair{ Framework::ObserverPtr<Resource::Image>(&first),
-		Framework::ObserverPtr<Resource::Image>(&second), 0.5 };
+	const Rendering::Crossfade pair{ ImageInput::borrow(first),
+		ImageInput::borrow(second), 0.5 };
 	auto backend = std::make_unique<SignalFailureBackend>();
 	SignalFailureBackend& device = *backend;
 	Rendering::RenderingContext context(std::move(backend));

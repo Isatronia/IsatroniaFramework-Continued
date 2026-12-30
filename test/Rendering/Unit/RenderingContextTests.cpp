@@ -6,6 +6,7 @@
 //--------------------------------------------------------------------------------------
 #include "Isatronia/Rendering/RenderingContext.h"
 #include "Support/TestBackend.h"
+#include "Support/ImageLifetime.h"
 #include "Support/SyntheticImageBuilder.h"
 
 #include <gtest/gtest.h>
@@ -22,7 +23,7 @@
 
 namespace
 {
-	using Isatronia::Framework::ObserverPtr;
+	using Isatronia::Rendering::ImageInput;
 	using Isatronia::Framework::TimePoint;
 	using Isatronia::Rendering::BackendCapability;
 	using Isatronia::Rendering::BackendType;
@@ -106,7 +107,7 @@ TEST_F(RenderingContextTest, FiltersInvalidInputsAndPreservesOrder)
 	FillImage(negativeHeight, 1, -1);
 	FillImage(shortPixels, 1, 2);
 	FillImage(overflow, 65536, 65536);
-	const ObserverPtr<Image> valid(&image);
+	const auto valid = ImageInput::borrow(image);
 	const RECT rect{ 0, 0, 8, 8 };
 	const RECT empty{ 3, 4, 3, 4 };
 	unsigned __int32 batches = 0;
@@ -133,7 +134,7 @@ TEST_F(RenderingContextTest, FiltersInvalidInputsAndPreservesOrder)
 	mContext.drawDebugText(2, 3, L"first");
 	for (Image* _IMAGE : std::array<Image*, 6>{ nullptr, &unloaded, &zeroWidth, &negativeHeight, &shortPixels, &overflow })
 	{
-		mContext.submit({ ObserverPtr<Image>(_IMAGE), rect, ScaleMode::Fixed });
+		mContext.submit({ _IMAGE ? ImageInput::borrow(*_IMAGE) : ImageInput{}, rect, ScaleMode::Fixed });
 	}
 	mContext.submit({ valid, empty, ScaleMode::Repeat });
 	mContext.submit({ valid, rect, ScaleMode::Repeat });
@@ -152,7 +153,7 @@ TEST_F(RenderingContextTest, CrossfadeCopiesValuesInOneOrderedSlot)
 	Image first, second;
 	FillImage(first);
 	FillImage(second);
-	Crossfade effect{ ObserverPtr<Image>(&first), ObserverPtr<Image>(&second), 0.25 };
+	Crossfade effect{ ImageInput::borrow(first), ImageInput::borrow(second), 0.25 };
 	RECT destination{ 2, 3, 8, 9 };
 	Isatronia::Rendering::IRenderingContext& context = mContext;
 	context.submit({ effect.first, destination });
@@ -187,17 +188,17 @@ TEST_F(RenderingContextTest, RejectsInvalidPairsBeforeClampingEvenAtEndpoints)
 	FillImage(shortPixels, 2, 1);
 	Isatronia::TestSupport::PopulateSolidImage(wide, 2, 1, 1, 2, 3, 255);
 	Isatronia::TestSupport::PopulateSolidImage(tall, 1, 2, 3, 2, 1, 255);
-	const ObserverPtr<Image> valid(&first);
-	const ObserverPtr<Image> horizontal(&wide);
-	const ObserverPtr<Image> vertical(&tall);
+	const auto valid = ImageInput::borrow(first);
+	const auto horizontal = ImageInput::borrow(wide);
+	const auto vertical = ImageInput::borrow(tall);
 
 	mContext.submit({ valid, {} });
 	EXPECT_FALSE(mContext.submit({ valid, horizontal, 0.0 }, {}));
 	EXPECT_FALSE(mContext.submit({ vertical, valid, 1.0 }, {}));
 	EXPECT_FALSE(mContext.submit({ horizontal, vertical, -1.0 }, {}));
-	EXPECT_FALSE(mContext.submit({ ObserverPtr<Image>(&shortPixels), horizontal, 2.0 }, {}));
-	EXPECT_FALSE(mContext.submit({ valid, ObserverPtr<Image>(&unloaded), 0.5 }, {}));
-	EXPECT_FALSE(mContext.submit({ ObserverPtr<Image>(), valid, 0.5 }, {}));
+	EXPECT_FALSE(mContext.submit({ ImageInput::borrow(shortPixels), horizontal, 2.0 }, {}));
+	EXPECT_FALSE(mContext.submit({ valid, ImageInput::borrow(unloaded), 0.5 }, {}));
+	EXPECT_FALSE(mContext.submit({ ImageInput(), valid, 0.5 }, {}));
 	EXPECT_FALSE(mContext.submit({ valid, valid, std::numeric_limits<double>::quiet_NaN() }, {}));
 	ASSERT_TRUE(mContext.submit({ horizontal, horizontal, -1.0 }, {}));
 	ASSERT_TRUE(mContext.submit({ vertical, vertical, 2.0 }, {}));
@@ -220,7 +221,7 @@ TEST_F(RenderingContextTest, CrossfadeBorrowEndsOnConsumptionDiscardOrStop)
 	Image first, second;
 	FillImage(first);
 	FillImage(second);
-	const Crossfade effect{ ObserverPtr<Image>(&first), ObserverPtr<Image>(&second), 0.5 };
+	const Crossfade effect{ ImageInput::borrow(first), ImageInput::borrow(second), 0.5 };
 	unsigned __int32 batches = 0;
 	mBackend->mOnBatch = [&](const RenderBatch& _BATCH)
 	{
@@ -266,7 +267,7 @@ TEST_F(RenderingContextTest, SubmissionsDuringFailedPresentationSurviveFinalizat
 	start();
 	Image image;
 	FillImage(image);
-	const ObserverPtr<Image> valid(&image);
+	const auto valid = ImageInput::borrow(image);
 	std::binary_semaphore detached(0);
 	std::binary_semaphore submitted(0);
 	mBackend->mDeferPresentation = true;
@@ -332,7 +333,7 @@ TEST_F(RenderingContextTest, ThrowingPresentDiscardsOnlyTheDetachedBatch)
 		if (1U == calls)
 		{
 			EXPECT_TRUE(_BATCH.captureReadback);
-			mContext.submit({ ObserverPtr<Image>(&nextImage), rect, ScaleMode::Fixed });
+			mContext.submit({ ImageInput::borrow(nextImage), rect, ScaleMode::Fixed });
 			mContext.drawDebugText(2, 3, L"next");
 			EXPECT_EQ(ReadbackRequestResult::Accepted, mContext.requestNextFrameReadback());
 			throw std::bad_alloc();
@@ -352,7 +353,7 @@ TEST_F(RenderingContextTest, ThrowingPresentDiscardsOnlyTheDetachedBatch)
 	};
 
 	mContext.beginFrame();
-	mContext.submit({ ObserverPtr<Image>(&oldImage), rect, ScaleMode::Fixed });
+	mContext.submit({ ImageInput::borrow(oldImage), rect, ScaleMode::Fixed });
 	mContext.drawDebugText(0, 0, L"discard");
 	ASSERT_EQ(ReadbackRequestResult::Accepted, mContext.requestNextFrameReadback());
 	mNow += std::chrono::milliseconds(1);
@@ -555,7 +556,7 @@ TEST_F(RenderingContextTest, FailedAndStoppedFramesDoNotReplayBorrowedInputs)
 {
 	auto image = std::make_unique<Image>();
 	FillImage(*image);
-	const ObserverPtr<Image> input(image);
+	const auto input = ImageInput::borrow(*image);
 	const auto submit = [&]()
 	{
 		mContext.submit({ input, { 1, 1, 2, 2 }, ScaleMode::Fixed });
@@ -737,5 +738,211 @@ TEST_F(RenderingContextTest, PreservesLockFailureWhenSurfaceBecomesUnavailable)
 	EXPECT_EQ(1ULL, mContext.lastFrameTiming().frameIndex);
 	EXPECT_EQ(0U, mBackend->mPresentationCount);
 	EXPECT_EQ(0U, mBackend->mCaptureCount);
+	ExpectNoReadback(mContext);
+}
+
+TEST_F(RenderingContextTest, ManagedInputsHoldOneOwnerPerUseUntilDeferredConsumption)
+{
+	Isatronia::Memory::IFMemory memory;
+	Isatronia::TestSupport::ImageLifetime trace;
+	start();
+	Image external;
+	FillImage(external);
+	auto a = memory.create<Image>();
+	auto b = memory.create<Image>();
+	FillImage(*a);
+	FillImage(*b);
+	const Isatronia::Memory::ObjectID idA = a.id();
+	const Isatronia::Memory::ObjectID idB = b.id();
+	external.setId(idA);
+	const ImageInput borrowed = ImageInput::borrow(external);
+	mContext.submit({ a, {} });
+	EXPECT_TRUE(mContext.submit({ a, a, 0.0 }, {}));
+	EXPECT_TRUE(mContext.submit({ a, b, 1.0 }, {}));
+	EXPECT_TRUE(mContext.submit({ borrowed, b, 0.5 }, {}));
+	EXPECT_TRUE(mContext.submit({ a, borrowed, 0.5 }, {}));
+	EXPECT_TRUE(mContext.submit({ borrowed, borrowed, 0.5 }, {}));
+	trace.check(memory, idA, 6, 0);
+	trace.check(memory, idB, 3, 0);
+	a.reset();
+	b.reset();
+	trace.check(memory, idA, 5, 0);
+	trace.check(memory, idB, 2, 0);
+	mBackend->mDeferPresentation = true;
+	mBackend->mThrowOnEnd = true;
+	mBackend->mOnBatch = [&](const RenderBatch& _BATCH)
+	{
+		ASSERT_EQ(6U, _BATCH.commands.size());
+		trace.check(memory, idA, 5, 0);
+		trace.check(memory, idB, 2, 0);
+		EXPECT_EQ(0U, std::get<CrossfadeCommand>(_BATCH.commands[3]).effect.first.managedId());
+		EXPECT_EQ(&external, std::get<CrossfadeCommand>(_BATCH.commands[4]).effect.second.get());
+	};
+	mContext.beginFrame();
+	mContext.present();
+	trace.check(memory, idA, 0, 1);
+	trace.check(memory, idB, 0, 1);
+	EXPECT_THROW(mContext.endFrame(), std::bad_alloc);
+	EXPECT_TRUE(external.isLoaded());
+}
+
+TEST_F(RenderingContextTest, ManagedPairValidationAndPartialCopyFailureLeaveNoOwners)
+{
+	Isatronia::Memory::IFMemory memory;
+	Isatronia::Memory::Detail::Access::limit(memory, 2, 2, 2);
+	Isatronia::TestSupport::ImageLifetime trace;
+	start();
+	auto a = memory.create<Image>();
+	auto b = memory.create<Image>();
+	FillImage(*a);
+	FillImage(*b);
+	const Isatronia::Memory::ObjectID id = a.id();
+	EXPECT_THROW((void)mContext.submit({ a, a, 0.5 }, {}), std::overflow_error);
+	EXPECT_FALSE(mContext.submit({ a, b, std::numeric_limits<double>::quiet_NaN() }, {}));
+	EXPECT_FALSE(mContext.submit({ {}, b, 1.0 }, {}));
+	Isatronia::TestSupport::PopulateSolidImage(*b, 2, 1, 0, 0, 0, 255);
+	EXPECT_FALSE(mContext.submit({ a, b, 0.0 }, {}));
+	trace.check(memory, id, 1, 0);
+	trace.check(memory, b.id(), 1, 0);
+	mBackend->mOnBatch = [](const RenderBatch& _BATCH) { EXPECT_TRUE(_BATCH.commands.empty()); };
+	frame();
+}
+
+TEST_F(RenderingContextTest, ManagedInvalidationDropsWholePairAndKeepsNextDraw)
+{
+	Isatronia::Memory::IFMemory memory;
+	Isatronia::TestSupport::ImageLifetime trace;
+	start();
+	Image external;
+	FillImage(external);
+	for (__int32 mode = 0; 3 > mode; ++mode)
+	{
+		auto a = memory.create<Image>();
+		auto b = memory.create<Image>();
+		FillImage(*a);
+		FillImage(*b);
+		const Isatronia::Memory::ObjectID idA = a.id();
+		const Isatronia::Memory::ObjectID idB = b.id();
+		EXPECT_TRUE(mContext.submit({ a, b, 0.0 }, {}));
+		mContext.submit({ Isatronia::Rendering::ImageInput::borrow(external), {} });
+		if (0 == mode)
+			b->setLoadState(false);
+		else if (1 == mode)
+			FillImage(*b, 2);
+		else
+			Isatronia::TestSupport::PopulateSolidImage(*b, 2, 1, 0, 0, 0, 255);
+		a.reset();
+		b.reset();
+		mBackend->mOnBatch = [&](const RenderBatch& _BATCH)
+		{
+			ASSERT_EQ(1U, _BATCH.commands.size());
+			EXPECT_EQ(&external, std::get<RenderCommand2D>(_BATCH.commands.front()).image.get());
+		};
+		frame();
+		trace.check(memory, idA, 0, 1);
+		trace.check(memory, idB, 0, 1);
+	}
+}
+
+TEST_F(RenderingContextTest, ManagedLastReleaseCanReenterBothLocksAcrossThreads)
+{
+	Isatronia::Memory::IFMemory memory;
+	for (__int32 mode = 0; 5 > mode; ++mode)
+	{
+		start();
+		auto a = memory.create<Image>();
+		FillImage(*a);
+		const Isatronia::Memory::ObjectID id = a.id();
+		EXPECT_TRUE(mContext.submit({ a, a, 0.5 }, {}));
+		a.reset();
+		std::jthread consumer([&]()
+		{
+			Isatronia::TestSupport::ImageLifetime trace;
+			trace.check(memory, id, 2, 0);
+			trace.mOnRelease = [&]()
+			{
+				(void)mContext.lastFrameTiming();
+				mContext.resize(8, 8);
+			};
+			if (0 == mode)
+				mContext.stop();
+			else if (1 == mode)
+			{
+				mBackend->mAvailable = false;
+				mContext.resize(9, 9);
+			}
+			else if (2 == mode)
+			{
+				mBackend->mOnBatch = [](const RenderBatch&) { throw std::bad_alloc(); };
+				mContext.beginFrame();
+				EXPECT_THROW(mContext.present(), std::bad_alloc);
+				mContext.endFrame();
+				mBackend->mOnBatch = {};
+			}
+			else
+			{
+				mBackend->mAvailable = 3 != mode;
+				frame();
+			}
+			trace.check(memory, id, 0, 1);
+			mContext.stop();
+		});
+		consumer.join();
+	}
+}
+
+TEST_F(RenderingContextTest, ManagedCutoffKeepsNextBatchAndStopClearsDeferredWork)
+{
+	Isatronia::Memory::IFMemory memory;
+	Isatronia::TestSupport::ImageLifetime trace;
+	start();
+	auto a = memory.create<Image>();
+	auto b = memory.create<Image>();
+	FillImage(*a);
+	FillImage(*b);
+	const Isatronia::Memory::ObjectID idA = a.id();
+	const Isatronia::Memory::ObjectID idB = b.id();
+	mContext.submit({ std::move(a), {} });
+	mBackend->mOnBatch = [&](const RenderBatch& _BATCH)
+	{
+		EXPECT_EQ(1U, _BATCH.commands.size());
+		mContext.submit({ std::move(b), {} });
+		EXPECT_EQ(ReadbackRequestResult::Accepted, mContext.requestNextFrameReadback());
+		throw std::bad_alloc();
+	};
+	mContext.beginFrame();
+	EXPECT_THROW(mContext.present(), std::bad_alloc);
+	mContext.endFrame();
+	trace.check(memory, idA, 0, 1);
+	trace.check(memory, idB, 1, 0);
+	mBackend->mOnBatch = [&](const RenderBatch& _BATCH)
+	{
+		ASSERT_EQ(1U, _BATCH.commands.size());
+		EXPECT_EQ(idB, std::get<RenderCommand2D>(_BATCH.commands[0]).image.managedId());
+		EXPECT_TRUE(_BATCH.captureReadback);
+	};
+	mBackend->mDeferPresentation = true;
+	mContext.beginFrame();
+	mContext.present();
+	trace.check(memory, idB, 0, 1);
+	auto c = memory.create<Image>();
+	FillImage(*c);
+	const Isatronia::Memory::ObjectID idC = c.id();
+	mContext.submit({ std::move(c), {} });
+	mContext.drawDebugText(0, 0, L"discard");
+	EXPECT_EQ(ReadbackRequestResult::Accepted, mContext.requestNextFrameReadback());
+	mContext.stop();
+	mContext.stop();
+	trace.check(memory, idC, 0, 1);
+	EXPECT_EQ(2ULL, mContext.lastFrameTiming().frameIndex);
+	EXPECT_EQ(FramePresentStatus::Failed, mContext.lastFrameTiming().status);
+	start();
+	mBackend->mOnBatch = [](const RenderBatch& _BATCH)
+	{
+		EXPECT_TRUE(_BATCH.commands.empty());
+		EXPECT_TRUE(_BATCH.debugTexts.empty());
+		EXPECT_FALSE(_BATCH.captureReadback);
+	};
+	frame();
 	ExpectNoReadback(mContext);
 }

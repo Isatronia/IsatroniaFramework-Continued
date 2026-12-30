@@ -43,3 +43,9 @@ For the [rendering contract](../subsystems/rendering/architecture.md), use a con
 Keep common tests, D3D12 and DDraw separately selectable in CTest and GoogleTest. For a backend-local change run its affected Integration cases with synthetic inputs. For shared changes run the common tests and both backends, including device-specific cases. Repeat both System launches when application wiring changes.
 
 For performance comparisons, record baseline and candidate revisions. Fix the device, architecture, build configuration, resolution, target frame rate, workload, warm-up and sampling window. Repeat the baseline and agree on tolerances from observed variation before implementation. Measure with readback off and separately with it on where supported. Compare CPU frame processing time, presentation call duration, frame interval distributions including P95 and P99, and pacing overruns. Investigate reproducible regressions, extra command copies and waits. Retain raw samples and identify unmeasured cases.
+
+## Resource lifetime checks
+
+For [resource migration](../subsystems/resource/migration.md), compare all live identities, strong counts and pending actions at synchronized checkpoints without retaining extra handles. Record reservation, publication, rollback and final destruction separately. Reopen failed files exclusively and retry with valid data. A clean final snapshot alone cannot prove that WIC decoded before allocation.
+
+Submit a real sprite frame and release every caller handle before consumption. Check queue ownership, both backends’ frame-indexed pixels and final release. On discard verify release and absence of replay. Test timed replacement with a controlled clock and preserve the original clock on failure. Keep Physics regression and both [System working directories](build.md) in the run.

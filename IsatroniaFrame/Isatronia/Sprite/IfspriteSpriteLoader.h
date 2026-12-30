@@ -1,13 +1,18 @@
 #pragma once
-
 #include "SpriteLoader.h"
 
 namespace Isatronia::Sprite
 {
-	class IfspriteSpriteLoader : public ISpriteLoader
+	class IfspriteSpriteFactory;
+	struct IfspriteSpriteDesc
+	{
+		using Factory = IfspriteSpriteFactory;
+	};
+
+	class IfspriteSpriteFactory final : private Memory::IFFactoryBase
 	{
 	public:
-		SpriteLoadResult load(const std::filesystem::path& path, const SpriteLoadOptions& options = SpriteLoadOptions()) override;
-		std::vector<std::string> getSupportedExtensions() const override;
+		IfspriteSpriteFactory(Memory::IFMemory& manager, const IfspriteSpriteDesc&) noexcept : IFFactoryBase(manager) {}
+		Memory::Handle<Sprite> load(const std::filesystem::path& path) const;
 	};
 }

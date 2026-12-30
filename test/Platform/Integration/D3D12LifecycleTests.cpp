@@ -8,8 +8,8 @@
 
 #include <stdexcept>
 
+#include "Support/ImageLifetime.h"
 #include "Support/ScopeExit.h"
-#include "Support/ScopedResourceManagers.h"
 #include "Support/SyntheticImageBuilder.h"
 #include "Support/TestApps.h"
 
@@ -25,15 +25,72 @@ namespace
 	using Isatronia::TestSupport::PixelsEqual;
 	using Isatronia::TestSupport::ReadPixel;
 	using Isatronia::TestSupport::ScopeExit;
-	using Isatronia::TestSupport::ScopedImageManager;
 	using Isatronia::TestSupport::TestD3D12App;
 	using Isatronia::TestSupport::TimingRecordFailed;
 	using Isatronia::TestSupport::TimingRecordSucceeded;
+
+	class QueuedApp final : public TestD3D12App
+	{
+	public:
+		explicit QueuedApp(bool _FAIL) : TestD3D12App(GetModuleHandleW(nullptr), 160, 120)
+		{
+			initialize();
+			auto& memory = Isatronia::TestSupport::ImageMemory(factory());
+			auto image = CreateManagedSolidImage(memory, 1, 1, 255, 0, 0, 255);
+			mId = image.id();
+			submit({ image, { 0, 0, 1, 1 } });
+			image.reset();
+			const auto row = Isatronia::Memory::Detail::Access::read(memory, Isatronia::Memory::Detail::Index(mId));
+			EXPECT_EQ(1U, row.slot.owners);
+			EXPECT_EQ(0U, row.pending);
+			if (_FAIL)
+				throw std::logic_error("construction interrupted after submit");
+		}
+
+	public:
+		Isatronia::Memory::ObjectID mId;
+	};
 } // namespace
+
+TEST(D3D12Lifecycle, QueuedOwnerReleasedOnUnwindStopAndExit)
+{
+	using namespace Isatronia::Memory::Detail;
+	unsigned __int32 deaths = 0;
+	Isatronia::TestSupport::ImageLifetime trace;
+	trace.mOnRelease = [&deaths]() { ++deaths; };
+	EXPECT_THROW((void)QueuedApp(true), std::logic_error);
+	EXPECT_EQ(nullptr, Isatronia::Windows::App::getApp());
+	EXPECT_EQ(1U, deaths);
+	{
+		QueuedApp app(false);
+		auto& memory = Isatronia::TestSupport::ImageMemory(app.factory());
+		app.stopRendering();
+		EXPECT_EQ(2U, deaths);
+		const auto row = Access::read(memory, Index(app.mId));
+		EXPECT_EQ(Phase::Free, row.slot.phase);
+		EXPECT_EQ(0U, row.slot.owners);
+		EXPECT_EQ(0U, row.pending);
+		app.reinitializeForTest();
+		Rendering::ReadbackImage result;
+		EXPECT_FALSE(app.takeLastReadback(result));
+		ASSERT_EQ(Rendering::ReadbackRequestResult::Accepted, app.requestNextFrameReadback());
+		app.beginFrame();
+		app.present();
+		app.endFrame();
+		ASSERT_TRUE(app.takeLastReadback(result));
+		EXPECT_TRUE(PixelsEqual(PixelRgba{ 0, 0, 0, 255 }, ReadPixel(result, 0, 0)));
+	}
+	EXPECT_EQ(nullptr, Isatronia::Windows::App::getApp());
+	{
+		QueuedApp app(false);
+		EXPECT_EQ(2U, deaths);
+	}
+	EXPECT_EQ(3U, deaths);
+	EXPECT_EQ(nullptr, Isatronia::Windows::App::getApp());
+}
 
 TEST(D3D12Lifecycle, InitFailureCleanupAndPreInitPresent)
 {
-	ScopedImageManager imageManager;
 	const HINSTANCE hInstance = GetModuleHandleW(nullptr);
 
 	// 0x0 client dimensions.
@@ -68,8 +125,8 @@ TEST(D3D12Lifecycle, InitFailureCleanupAndPreInitPresent)
 		ScopeExit stopCleanup([&app]() { app.stopRendering(); });
 		EXPECT_FALSE(app.isInitialized());
 
-		const size_t idA = CreateManagedSolidImage(16, 16, 0, 255, 0, 255);
-		Framework::ObserverPtr<Resource::Image> imgA = Resource::ImageManager::get(idA);
+		auto imgA = CreateManagedSolidImage(Isatronia::TestSupport::ImageMemory(app.factory()), 16, 16, 0, 255, 0, 255);
+
 
 		app.beginFrame();
 		app.submit(Rendering::RenderCommand2D{ imgA, RECT{ 10, 10, 26, 26 }, Rendering::ScaleMode::Fixed });
@@ -80,7 +137,7 @@ TEST(D3D12Lifecycle, InitFailureCleanupAndPreInitPresent)
 		EXPECT_TRUE(TimingRecordFailed(preInitRec));
 		EXPECT_EQ(1ULL, preInitRec.frameIndex);
 
-		Resource::ImageManager::release(idA);
+		imgA.reset();
 
 		app.initialize();
 		ASSERT_TRUE(app.isInitialized());
@@ -195,13 +252,12 @@ TEST(D3D12Lifecycle, ClearVSyncResizeAndExit)
 
 TEST(D3D12Lifecycle, FenceStressAndDebugLayer)
 {
-	ScopedImageManager imageManager;
 	TestD3D12App app(GetModuleHandleW(nullptr), 160, 120);
 	ScopeExit stopCleanup([&app]() { app.stopRendering(); });
 
 	app.initialize();
-	const size_t imgId = CreateManagedSolidImage(16, 16, 200, 100, 50, 255);
-	Framework::ObserverPtr<Resource::Image> img = Resource::ImageManager::get(imgId);
+	auto img = CreateManagedSolidImage(Isatronia::TestSupport::ImageMemory(app.factory()), 16, 16, 200, 100, 50, 255);
+
 
 	const __int32 sizes[4][2] = {
 		{ 160, 120 },
