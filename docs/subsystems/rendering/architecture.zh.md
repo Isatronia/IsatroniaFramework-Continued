@@ -10,7 +10,7 @@
 
 ## 图像命令
 
-每条已受理的图像命令按提交顺序占一个位置。目标矩形 `RECT` 和进度等参数按值入队。所有图像均借用至命令被消费或丢弃，期间须保持[观察指针](../framework/architecture.zh.md)有效，不得释放或搬移图像。
+每条已受理的命令按顺序占一个位置。目标矩形 `RECT` 和进度按值复制。遵循[输入寿命与纹理更新](inputs.zh.md)规则。
 
 [RenderTypes.h](../../../IsatroniaFrame/Isatronia/Rendering/RenderTypes.h) 中的单图命令 `RenderCommand2D` 适用以下模式和跳过规则。
 
@@ -66,4 +66,4 @@ DDraw 在 `beginFrame()` 中尝试锁定[呈现源](directdraw.zh.md#呈现与�
 
 D3D12 声明 `HardwareAcceleration`、`AlphaBlending`、`ShaderSupport` 和 `D3D12Support`。DDraw 仅为[软件合成](directdraw.zh.md#直通-alpha)声明 `AlphaBlending`，其 `supports(HardwareAcceleration)` 返回 `false`。这些声明不能衡量硬件性能。
 
-`D3D12Device` 持有设备、DXGI 交换链和调试层。`D3D12FrameRing` 管理逐帧分配器、围栏和延迟释放。`D3D12Renderer` 对单图使用直通 Alpha 混合，`Fixed` 和 `Repeat` 采用点采样，`Stretch` 采用线性过滤并钳制边缘。复用纹理缓存要求同一存活图像的 ID、版本、宽高一致。复用已释放的 ID 时不得复用旧像素。精灵管线在捕获和呈现前用 8×8 ASCII 图集绘制调试文字（`0x20`–`0x7E`，范围外显示方框），不依赖 GDI、Direct2D 或 DirectWrite。
+`D3D12Device` 持有设备、DXGI 交换链和调试层。`D3D12FrameRing` 管理逐帧分配器、围栏和延迟释放。`D3D12Renderer` 对单图使用直通 Alpha 混合，`Fixed` 和 `Repeat` 采用点采样，`Stretch` 采用线性过滤并钳制边缘。对每个输入应用[纹理复用规则](inputs.zh.md)。精灵管线在捕获和呈现前用 8×8 ASCII 图集绘制调试文字（`0x20`–`0x7E`，范围外显示方框），不依赖 GDI、Direct2D 或 DirectWrite。

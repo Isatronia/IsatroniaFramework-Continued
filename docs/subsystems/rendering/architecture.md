@@ -10,7 +10,7 @@ Application code borrows [IRenderingContext](../../../IsatroniaFrame/Isatronia/R
 
 ## Image commands
 
-Each accepted image command occupies one place in submission order. At submission, copy the destination `RECT` and parameters such as progress by value. Borrow all input images until consumption or discard. Keep their [observers](../framework/architecture.md) valid and do not release or relocate the images during that time.
+Each accepted command occupies one position. Copy the destination `RECT` and progress by value. Follow the [Input lifetime and texture updates](inputs.md) rules.
 
 The following modes and skip rules apply to the single-image command `RenderCommand2D` in [RenderTypes.h](../../../IsatroniaFrame/Isatronia/Rendering/RenderTypes.h).
 
@@ -66,4 +66,4 @@ A successful take transfers the shared `ReadbackImage` to `out` once, even with 
 
 D3D12 declares `HardwareAcceleration`, `AlphaBlending`, `ShaderSupport` and `D3D12Support`. DDraw declares only `AlphaBlending` for [software composition](directdraw.md#straight-alpha). Its `supports(HardwareAcceleration)` returns `false`. These declarations do not measure hardware performance.
 
-`D3D12Device` owns the device, DXGI swapchain and debug layer. `D3D12FrameRing` manages per-frame allocators, fences and deferred release. For single images, `D3D12Renderer` uses straight alpha, point sampling for `Fixed` and `Repeat`, and linear filtering with clamped edges for `Stretch`. A cached texture requires the same live image ID, revision, width and height. Reusing a released ID must never reuse stale pixels. Before capture and presentation the sprite pipeline draws debug text with an 8×8 ASCII atlas (`0x20`–`0x7E`, visible box otherwise) without GDI, Direct2D or DirectWrite.
+`D3D12Device` owns the device, DXGI swapchain and debug layer. `D3D12FrameRing` manages per-frame allocators, fences and deferred release. For single images, `D3D12Renderer` uses straight alpha, point sampling for `Fixed` and `Repeat`, and linear filtering with clamped edges for `Stretch`. Apply the [texture reuse rules](inputs.md) to each input. Before capture and presentation the sprite pipeline draws debug text with an 8×8 ASCII atlas (`0x20`–`0x7E`, visible box otherwise) without GDI, Direct2D or DirectWrite.

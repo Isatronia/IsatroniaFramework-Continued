@@ -24,6 +24,7 @@ This Windows 2D engine builds `IsatroniaFrame` as a static library separately fr
 - [Window and message loop](subsystems/platform/architecture.md)
 - [Rendering commands](subsystems/rendering/architecture.md)
 - [Resource decoding](subsystems/resource/architecture.md)
+- [Migrating resource callers](subsystems/resource/migration.md)
 - [Sprites and playback](subsystems/sprite/architecture.md)
 - [Physics](subsystems/physics/architecture.md)
 - [Internationalization](subsystems/i18n/architecture.md)

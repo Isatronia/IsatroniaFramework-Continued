@@ -2,11 +2,11 @@
 
 [English](architecture.md) | 中文
 
-## 注册加载器
+## 格式选择
 
-加载内置格式前，调用 `SpriteLoaderFactory::getInstance().initializeDefault()`。初始化成功后重复调用没有效果。[工厂](../../../IsatroniaFrame/Isatronia/Sprite/SpriteLoader.cpp)接管每个 [ISpriteLoader](../../../IsatroniaFrame/Isatronia/Sprite/SpriteLoader.h)，将带前导点的扩展名转换为小写后比较。加载器为空、扩展名为空或其他加载器已注册该扩展名时，注册失败。加载未注册的扩展名会抛出异常。
+显式选择[格式工厂](../resource/migration.zh.md)。直接加载 Aseprite 时按次提供路径和 `LoadOptions`。加载 `.ifsprite` 时只传路径，色键仅取自文件，默认关闭。
 
-注册时使用独占锁，加载时持有共享锁直到加载器调用结束。自定义加载器必须允许并发调用，并避免在加载期间注册扩展名。
+校验所选格式。未知格式或数据损坏时抛异常。嵌套片段加载失败时，两层装配均须回滚。
 
 ## Aseprite 片段
 
@@ -19,12 +19,12 @@
 [`.ifsprite` 文件](../../../rcs/sprites/charaSprite.ifsprite)从以下两种形式中选择一种。混用或两者都缺失会触发错误。相对路径从进程工作目录起算。仓库中的角色示例使用 `sprite=rcs/chara/chara.ase`。
 
 - `sprite` 将加载交给 Aseprite 适配器，使用适配器的缩放模式，忽略配置中的 `mode`。
-- 每个 `clip <name>` 指向一个[片段文件](../resource/architecture.zh.md)，支持混合 BMP、JPEG 和 PNG 的 `.ifclip` 条目。[配置加载器](../../../IsatroniaFrame/Isatronia/Sprite/IfspriteSpriteLoader.cpp)识别 `fixed`（默认）、`repeat` 和表示拉伸的字面拼写 `strech`。重复的片段键会释放先前的动画 ID；任何加载失败都会在重新抛出前，回滚所有已加载的动画与图像。
+- 每个 `clip <name>` 指向一个[片段文件](../resource/architecture.zh.md)，支持混合 BMP、JPEG 和 PNG 的 `.ifclip` 条目。[配置加载器](../../../IsatroniaFrame/Isatronia/Sprite/IfspriteSpriteLoader.cpp)识别 `fixed`（默认）、`repeat` 和表示拉伸的字面拼写 `strech`。片段键重复时以后者为准，其他持有者仍可保留原动画；任何加载失败都会在重新抛出前，回滚所有已加载的动画与图像。
 
 两种形式都接受 `#RRGGBBAA` 格式的 `TransparentKeyRGB`，值无效时抛出异常。Aseprite 适配器将配置的色键传给解码器。对于命名片段，配置加载器对所有已加载帧应用相同的四通道匹配规则；若有像素发生变化，会通过 `setLoadState(true)` 刷新该 `Image` 的版本号。
 
 ## 播放与释放
 
-[Sprite::apply](../../../IsatroniaFrame/Isatronia/Sprite/Sprite.cpp) 在释放原有动画前检查输入，拒绝空动画映射以及非空但不存在的默认名称。成功后，精灵接管动画 ID。替换内容、调用精灵的 `finalize` 或销毁精灵时，都会释放这些动画。
+`Sprite::apply` 在替换前校验整张映射。拒绝空映射、任一空动画句柄或不存在的非空默认名称。允许装配未绑定的动画，取帧时传播其异常。替换和销毁仅释放精灵自身持有的份额。
 
-内置加载器选择无序映射的首项。需要指定起始姿态时，使用 `setCurrentAnimClip` 选择已知片段。名称不存在时，当前选择保持不变。`getRenderingTarget` 返回当前帧的观察指针。
+内置工厂选择无序映射的首项。用 `setCurrentAnimClip` 指定起始姿态。未知名称不改变选择，查询返回空句柄且不插入条目。`getRenderingTarget()` 返回帧的强句柄。未装配或已被移出的精灵在取帧时抛出 `std::logic_error`。

@@ -4,7 +4,7 @@ English | [中文](architecture.zh.md)
 
 ## Resource ownership
 
-[IFMemory.h](../../../IsatroniaFrame/Isatronia/Framework/IFMemory.h) defines the resource pool. Call `IFResourceManager<T>::initialize` before looking up a factory. The first registration for a type wins. Use `setLoader` to replace its loader and check `isReadyToLoad` before loading from a path.
+[IFMemory.h](../../../IsatroniaFrame/Isatronia/Framework/IFMemory.h) defines the legacy Physics pool. For images, animations and sprites use [managed resources](../resource/migration.md). Call `IFResourceManager<T>::initialize` before looking up a factory. The first registration for a type wins. Use `setLoader` to replace its loader and check `isReadyToLoad` before loading from a path.
 
 `MemoryBlock<T>` initializes each allocated object and assigns an ID. Releasing an active ID calls `finalize` on the object and makes both the ID and slot reusable. A later lookup by that ID may return a different object.
 

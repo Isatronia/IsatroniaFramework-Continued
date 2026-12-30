@@ -4,7 +4,7 @@
 
 ## 资源所有权
 
-[IFMemory.h](../../../IsatroniaFrame/Isatronia/Framework/IFMemory.h) 定义资源池。查找工厂前先调用 `IFResourceManager<T>::initialize`。同一类型只有首次注册生效。更换加载器用 `setLoader`，从路径加载前用 `isReadyToLoad` 检查加载器是否就绪。
+[IFMemory.h](../../../IsatroniaFrame/Isatronia/Framework/IFMemory.h) 定义旧物理资源池。图像、动画和精灵使用[受管资源](../resource/migration.zh.md)。查找工厂前先调用 `IFResourceManager<T>::initialize`。同一类型只有首次注册生效。更换加载器用 `setLoader`，从路径加载前用 `isReadyToLoad` 检查加载器是否就绪。
 
 `MemoryBlock<T>` 在分配时初始化对象并设置 ID。释放有效 ID 时，资源池调用对象的 `finalize`，随后可以复用 ID 和存储位置。再次用该 ID 查找时可能得到另一个对象。
 
