@@ -5,6 +5,7 @@
 // Licensed under the MIT License.
 //--------------------------------------------------------------------------------------
 #include "Image.h"
+#include "Memory/CreationTrace.h"
 #include "../Exceptions/exceptions.h"
 
 #include <atomic>
@@ -45,6 +46,10 @@ namespace Isatronia::Resource
 
 	Image::~Image()
 	{
+#ifdef ISATRONIA_TEST_CREATION_TRACE
+		if (Memory::Detail::g_creationTrace)
+			++Memory::Detail::g_creationTrace->imageDestructions;
+#endif
 		finalize();
 		return;
 	}
@@ -91,7 +96,7 @@ namespace Isatronia::Resource
 		return _mRevision;
 	}
 
-	bool Image::isLoaded()
+	bool Image::isLoaded() const
 	{
 		return mIsLoaded;
 	}

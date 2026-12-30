@@ -6,6 +6,8 @@
 //--------------------------------------------------------------------------------------
 #include "WICImageLoader.h"
 #include "WICImageFactory.h"
+#include "ImageDecode.h"
+#include "../Framework/Utils.h"
 
 #include <Windows.h>
 #include <objbase.h>
@@ -87,13 +89,7 @@ namespace Isatronia::Resource
 			throw std::runtime_error("Unsupported image extension for WICImageLoader: " + _EXT);
 		}
 
-		struct DecodedImage
-		{
-			UINT width;
-			UINT height;
-			UINT bufferSize;
-			std::vector<RGBAInfo> pixels;
-		};
+		using Detail::DecodedImage;
 
 		DecodedImage DecodeWic(const std::filesystem::path& path)
 		{
@@ -141,6 +137,9 @@ namespace Isatronia::Resource
 						decoder.GetAddressOf()),
 					"IWICImagingFactory::CreateDecoderFromFilename failed");
 
+#ifdef ISATRONIA_TEST_CREATION_TRACE
+				Detail::CheckFault(Detail::ImageFault::Opened, "decoder open");
+#endif
 				GUID containerFormat = GUID_NULL;
 				ThrowIfFailed(
 					decoder->GetContainerFormat(&containerFormat),
@@ -158,6 +157,18 @@ namespace Isatronia::Resource
 				ThrowIfFailed(
 					frame->GetSize(&width, &height),
 					"IWICBitmapFrameDecode::GetSize failed");
+#ifdef ISATRONIA_TEST_CREATION_TRACE
+				if (Detail::g_creationTrace)
+				{
+					switch (Detail::g_creationTrace->fault)
+					{
+					case Detail::ImageFault::Dimension: width = 0x80000000U; break;
+					case Detail::ImageFault::Stride: width = 0x40000000U; break;
+					case Detail::ImageFault::Buffer: width = 0x20000000U; break;
+					default: break;
+					}
+				}
+#endif
 				if (0 == width || 0 == height)
 				{
 					throw std::runtime_error("Image has zero width or height: " + path.string());
@@ -202,7 +213,7 @@ namespace Isatronia::Resource
 						WICBitmapPaletteTypeCustom),
 					"IWICFormatConverter::Initialize failed");
 
-				std::vector<BYTE> rawBytes(static_cast<size_t>(bufferSize));
+				auto rawBytes = Detail::Scratch(bufferSize);
 				ThrowIfFailed(
 					converter->CopyPixels(nullptr, stride, bufferSize, rawBytes.data()),
 					"IWICFormatConverter::CopyPixels failed");
@@ -211,6 +222,10 @@ namespace Isatronia::Resource
 				std::vector<RGBAInfo> decodedPixels(pixelCount);
 				for (size_t i = 0; i < pixelCount; ++i)
 				{
+#ifdef ISATRONIA_TEST_CREATION_TRACE
+					if (i == pixelCount / 2)
+						Detail::CheckFault(Detail::ImageFault::Converting, "pixel conversion");
+#endif
 					const size_t offset = i * 4;
 					decodedPixels[i] = RGBAInfo(
 						rawBytes[offset + 0],
@@ -224,27 +239,16 @@ namespace Isatronia::Resource
 
 			return { width, height, bufferSize, std::move(pixels) };
 		}
+	}
 
-		void InitializeImage(Image& _IMAGE, DecodedImage&& _DATA)
-		{
-			_IMAGE.info().setSize({ static_cast<__int32>(_DATA.width), static_cast<__int32>(_DATA.height) });
-			_IMAGE.info().setBitCnt(static_cast<__int32>(_DATA.bufferSize));
-			_IMAGE.info().setColorDepth(32);
-			_IMAGE.info().setRGBA(true);
-			_IMAGE.setImage(&_IMAGE.info(), std::move(_DATA.pixels));
-			_IMAGE.setLoadState(true);
-		}
+	Memory::Handle<Image> Detail::LoadWic(Memory::IFMemory& _M, const std::filesystem::path& _PATH)
+	{
+		return Publish(_M, DecodeWic(_PATH));
 	}
 
 	Memory::Handle<Image> WICImageFactory::load(const std::filesystem::path& _PATH) const
 	{
-		DecodedImage decoded = DecodeWic(_PATH);
-#ifdef ISATRONIA_TEST_CREATION_TRACE
-		Memory::Detail::RecordCreation<Image>(&memory(), Memory::Detail::CreationEvent::Decoded);
-#endif
-		Image image;
-		InitializeImage(image, std::move(decoded));
-		return memory().create<Image>(std::move(image));
+		return Detail::LoadWic(memory(), _PATH);
 	}
 
 	std::pair<size_t, Image&> WICImageLoader::load(std::filesystem::path path)

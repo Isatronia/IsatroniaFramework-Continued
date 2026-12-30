@@ -9,7 +9,7 @@
 #include "../Exceptions/Exception.h"
 #include "../Exceptions/ImageException.h"
 #include "../Framework/Utils.h"
-#include "Image.h"
+#include "LegacyImageLoader.h"
 #include "Macro.h"
 
 #include <conio.h>

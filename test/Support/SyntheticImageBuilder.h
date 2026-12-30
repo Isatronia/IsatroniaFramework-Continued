@@ -21,7 +21,7 @@
 #include <vector>
 
 #include "Isatronia/Framework/IFMemory.h"
-#include "Isatronia/Resource/Image.h"
+#include "Isatronia/Resource/LegacyImageLoader.h"
 #include "Isatronia/Resource/ImageInfo.h"
 #include "Isatronia/Resource/RGBInfo.h"
 
@@ -214,6 +214,23 @@ namespace Isatronia::TestSupport
 		output.write(reinterpret_cast<const char*>(&infoHeader), sizeof(infoHeader));
 		output.write(reinterpret_cast<const char*>(pixelBuffer.data()), static_cast<std::streamsize>(pixelBuffer.size()));
 		return output.good();
+	}
+
+	inline bool CanReopenExclusively(const std::filesystem::path& _PATH)
+	{
+		HANDLE file = CreateFileW(_PATH.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
+			OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+		return INVALID_HANDLE_VALUE != file && CloseHandle(file);
+	}
+
+	// Preserve both declared lengths for the nested clip/sprite recovery tests.
+	inline void TruncateLastBmp24Row(const std::filesystem::path& _PATH, UINT _WIDTH)
+	{
+		const unsigned __int64 stride = (_WIDTH * 3ULL + 3ULL) & ~3ULL;
+		const std::uintmax_t length = std::filesystem::file_size(_PATH);
+		if (length < 54 + stride)
+			throw std::invalid_argument("incomplete BMP fixture");
+		std::filesystem::resize_file(_PATH, length - stride);
 	}
 
 	inline bool WriteSinglePixelBmp32Fixture(

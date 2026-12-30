@@ -7,6 +7,9 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#include <cstring>
+#include <memory_resource>
+#include "Isatronia/Resource/BitmapFactory.h"
 #include <initializer_list>
 #include <cstdlib>
 #include <exception>
@@ -41,6 +44,7 @@ namespace
 	using Isatronia::Sprite::IfspriteSpriteLoader;
 	using Isatronia::Sprite::SpriteLoadResult;
 	using Isatronia::TestSupport::HasLeakedResourceSlots;
+	using Isatronia::TestSupport::CanReopenExclusively;
 	using Isatronia::TestSupport::PixelEquals;
 	using Isatronia::TestSupport::ReadBytesFromFile;
 	using Isatronia::TestSupport::ResetResourceManagers;
@@ -298,6 +302,12 @@ namespace
 
 	void ExpectEvents(const CreationTrace& _TRACE, std::initializer_list<CreationEvent> _EXPECTED)
 	{
+		constexpr const char* names[] = { "Decoded", "Reserved", "Published", "RolledBack" };
+		std::cout << " events=" << _TRACE.count;
+		ASSERT_LE(_TRACE.count, _TRACE.events.size());
+		for (size_t i = 0; i < _TRACE.count; ++i)
+			std::cout << " " << names[static_cast<size_t>(_TRACE.events[i])];
+		std::cout << " destructors=" << _TRACE.imageDestructions << " read=" << _TRACE.bmpBytesRead << std::endl;
 		ASSERT_EQ(_EXPECTED.size(), _TRACE.count);
 		size_t i = 0;
 		for (CreationEvent _EVENT : _EXPECTED)
@@ -328,27 +338,36 @@ TEST_F(WicLoaderTest, ManagedDecodeBeforeReserve)
 	for (const auto& [_PATH, _LABEL] : BadInputs(_mFixtures))
 	{
 		SCOPED_TRACE(_LABEL);
-		trace.count = 0;
-		EXPECT_THROW((void)factory.load(_PATH), std::runtime_error);
-		ExpectEvents(trace, {});
-		const auto after = Access::read(memory);
-		EXPECT_EQ(baseline.slot.generation, after.slot.generation);
-		EXPECT_EQ(baseline.slot.phase, after.slot.phase);
-		EXPECT_EQ(0U, after.slot.owners);
-		EXPECT_EQ(0U, after.pending);
+		for (__int32 i = 0; i < 2; ++i)
+		{
+			std::cout << _LABEL;
+			trace.count = trace.imageDestructions = 0;
+			EXPECT_THROW((void)factory.load(_PATH), std::runtime_error);
+			ExpectEvents(trace, {});
+			EXPECT_EQ(0U, trace.imageDestructions);
+			const auto after = Access::read(memory);
+			EXPECT_EQ(baseline.slot.generation, after.slot.generation);
+			EXPECT_EQ(baseline.slot.phase, after.slot.phase);
+			EXPECT_EQ(0U, after.slot.owners);
+			EXPECT_EQ(0U, after.pending);
+			if (_PATH != _mFixtures.missingPngPath)
+				EXPECT_TRUE(CanReopenExclusively(_PATH));
+		}
 	}
 
-	trace.count = 0;
+	trace.count = trace.imageDestructions = 0;
 	trace.failConstruction = true;
 	EXPECT_THROW((void)factory.load(_mFixtures.jpgPath), std::bad_alloc);
 	ExpectEvents(trace, { CreationEvent::Decoded, CreationEvent::Reserved, CreationEvent::RolledBack });
+	EXPECT_EQ(1U, trace.imageDestructions);
+	EXPECT_TRUE(CanReopenExclusively(_mFixtures.jpgPath));
 	const auto rollback = Access::read(memory);
 	EXPECT_EQ(baseline.slot.generation, rollback.slot.generation);
 	EXPECT_EQ(Memory::Detail::Phase::Free, rollback.slot.phase);
 	EXPECT_EQ(0U, rollback.slot.owners);
 	EXPECT_EQ(0U, rollback.pending);
 
-	trace.count = 0;
+	trace.count = trace.imageDestructions = 0;
 	trace.failConstruction = false;
 	image = factory.load(_mFixtures.jpgPath);
 	ExpectEvents(trace, { CreationEvent::Decoded, CreationEvent::Reserved, CreationEvent::Published });
@@ -360,9 +379,6 @@ TEST_F(WicLoaderTest, ManagedDecodeBeforeReserve)
 
 TEST_F(WicLoaderTest, FailureNoLeak)
 {
-	const size_t sentinelBefore = ImageManager::alloc();
-	ImageManager::release(sentinelBefore);
-
 	const auto badCases = BadInputs(_mFixtures);
 
 	WICImageLoader loader;
@@ -383,9 +399,6 @@ TEST_F(WicLoaderTest, FailureNoLeak)
 		EXPECT_FALSE(HasLeakedResourceSlots(16U));
 	}
 
-	const size_t sentinelAfter = ImageManager::alloc();
-	ImageManager::release(sentinelAfter);
-	EXPECT_EQ(sentinelBefore, sentinelAfter);
 }
 
 TEST_F(WicLoaderTest, UnicodePath)
@@ -496,4 +509,385 @@ TEST_F(WicLoaderTest, RepeatedLoadReleaseLifecycle)
 	{
 		AnimationManager::release(probeId);
 	}
+}
+
+namespace
+{
+	using Isatronia::Resource::BitmapDesc;
+	using Memory::Detail::ImageFault;
+	using Memory::Detail::Phase;
+
+	class TestAllocator final : public std::pmr::memory_resource
+	{
+	private:
+		void* do_allocate(size_t _SIZE, size_t _ALIGN) override
+		{
+			if (++mCalls == mFailAt)
+				throw std::bad_alloc();
+			void* block = std::pmr::new_delete_resource()->allocate(_SIZE, _ALIGN);
+			++mLive;
+			return block;
+		}
+
+		void do_deallocate(void* _BLOCK, size_t _SIZE, size_t _ALIGN) override
+		{
+			--mLive;
+			std::pmr::new_delete_resource()->deallocate(_BLOCK, _SIZE, _ALIGN);
+		}
+
+		bool do_is_equal(const std::pmr::memory_resource& _OTHER) const noexcept override
+		{
+			return this == &_OTHER;
+		}
+
+	public:
+		size_t mFailAt = 0;
+		size_t mCalls = 0;
+		size_t mLive = 0;
+	};
+
+	class ImageInterval
+	{
+	public:
+		ImageInterval()
+		{
+			Access::limit(mMemory, 1, 4095);
+			mTrace.scratch = &mScratch;
+			g_creationTrace = &mTrace;
+		}
+
+		~ImageInterval()
+		{
+			g_creationTrace = mPrevious;
+		}
+
+		void begin()
+		{
+			mTrace.count = mTrace.imageDestructions = mTrace.bmpBytesRead = 0;
+			mTrace.fault = ImageFault::None;
+			mScratch.mFailAt = 0;
+		}
+
+		void expectFree(const std::filesystem::path& _PATH, UINT _GEN, size_t _DESTROYED)
+		{
+			const auto after = Access::read(mMemory);
+			EXPECT_EQ(Phase::Free, after.slot.phase);
+			EXPECT_EQ(_GEN, after.slot.generation);
+			EXPECT_EQ(0U, after.slot.owners);
+			EXPECT_EQ(0U, after.pending);
+			EXPECT_EQ(0U, mScratch.mLive);
+			EXPECT_EQ(_DESTROYED, mTrace.imageDestructions);
+			ASSERT_TRUE(CanReopenExclusively(_PATH)) << GetLastError();
+			std::cout << "exclusive reopen ok gen=" << after.slot.generation
+				<< " owners=" << after.slot.owners << " pending=" << after.pending
+				<< " scratch=" << mScratch.mLive << '\n';
+		}
+
+	public:
+		TestAllocator mScratch;
+		Memory::IFMemory mMemory;
+		Memory::IFRootFactory mRoot{ mMemory };
+		CreationTrace mTrace{ &mMemory, typeid(Image) };
+		CreationTrace* mPrevious = g_creationTrace;
+	};
+
+	void ExpectBitmap(const Image& _IMAGE, __int32 _WIDTH, __int32 _HEIGHT, __int32 _DEPTH,
+		const std::vector<RGBAInfo>& _PIXELS)
+	{
+		ASSERT_TRUE(_IMAGE.isLoaded());
+		EXPECT_EQ(_WIDTH, _IMAGE.getImageInfo().getWidth());
+		EXPECT_EQ(_HEIGHT, _IMAGE.getImageInfo().getHeight());
+		EXPECT_EQ(_DEPTH, _IMAGE.getImageInfo().getColorDepth());
+		EXPECT_EQ(32 == _DEPTH, _IMAGE.getImageInfo().isRGBA());
+		ASSERT_EQ(_PIXELS.size(), _IMAGE.getImage().size());
+		std::cout << "BMP " << _WIDTH << "x" << _HEIGHT << " depth=" << _DEPTH;
+		for (size_t i = 0; i < _PIXELS.size(); ++i)
+		{
+			const RGBAInfo& expected = _PIXELS[i];
+			const RGBAInfo& actual = _IMAGE.getImage()[i];
+			EXPECT_TRUE(PixelEquals(actual, expected.r, expected.g, expected.b, expected.a)) << i;
+			std::cout << " " << +actual.r << "," << +actual.g << "," << +actual.b << "," << +actual.a;
+		}
+		std::cout << '\n';
+	}
+
+	template<class Factory>
+	void ExpectFailure(const Factory& _FACTORY, const std::filesystem::path& _PATH, const char* _ERROR)
+	{
+		try
+		{
+			(void)_FACTORY.load(_PATH);
+			FAIL() << "unexpected publication";
+		}
+		catch (const std::runtime_error& error)
+		{
+			std::cout << "exception=" << error.what();
+			EXPECT_EQ(0U, std::string(error.what()).find(_ERROR));
+		}
+	}
+}
+
+TEST_F(WicLoaderTest, ManagedUnicodeAndReuse)
+{
+	const auto png = _mFixtures.tempDir / L"\u6D4B\u8BD5_\u03B1.PNG";
+	std::filesystem::copy_file(_mFixtures.pngPath, png);
+	ImageInterval run;
+	const Isatronia::Resource::WICImageFactory factory = run.mRoot.create(WICImageDesc{});
+	UINT generation = 1;
+	for (__int32 i = 0; i < 4; ++i)
+	{
+		for (const auto& _PATH : { png, _mFixtures.jpgUpperPath, _mFixtures.jpegPath })
+		{
+			run.begin();
+			Memory::Handle<Image> image = factory.load(_PATH);
+			EXPECT_EQ(Memory::Detail::Encode(0, generation), image.id());
+			if (_PATH == png)
+				ExpectExactPngImage(*image, _mFixtures.pngPixels);
+			else
+				ExpectJpegImage(*image, "repeat");
+			image.reset();
+			ExpectEvents(run.mTrace, { CreationEvent::Decoded, CreationEvent::Reserved, CreationEvent::Published });
+			run.expectFree(_PATH, ++generation, 2);
+		}
+	}
+}
+
+TEST_F(WicLoaderTest, ManagedFaultsAndRetry)
+{
+	for (bool _BMP : { false, true })
+	{
+		const std::filesystem::path& path = _BMP ? _mFixtures.bmpPath : _mFixtures.pngPath;
+		for (const auto& [fault, message] : std::initializer_list<std::pair<ImageFault, const char*>>{
+			{ ImageFault::Opened, "decoder open" }, { ImageFault::None, "scratch allocation" },
+			{ ImageFault::Converting, "pixel conversion" }, { ImageFault::Initializing, "image initialization" },
+			{ ImageFault::Dimension, "Image dimensions exceed" }, { ImageFault::Stride, "Image stride overflows" },
+			{ ImageFault::Buffer, "Image buffer size exceeds" } })
+		{
+			if (_BMP && fault >= ImageFault::Dimension)
+				continue;
+			ImageInterval run;
+			const auto exercise = [&](const auto& factory)
+			{
+				for (__int32 i = 0; i < 2; ++i)
+				{
+					run.begin();
+					run.mTrace.fault = fault;
+					std::cout << path.filename() << " " << message << " ";
+					if (ImageFault::None == fault)
+					{
+						run.mScratch.mFailAt = run.mScratch.mCalls + 1;
+						EXPECT_THROW((void)factory.load(path), std::bad_alloc);
+						EXPECT_EQ(run.mScratch.mFailAt, run.mScratch.mCalls);
+					}
+					else
+						ExpectFailure(factory, path, message);
+					if (ImageFault::Initializing == fault)
+						ExpectEvents(run.mTrace, { CreationEvent::Decoded });
+					else
+						ExpectEvents(run.mTrace, {});
+					run.expectFree(path, 1, ImageFault::Initializing == fault ? 1 : 0);
+				}
+				run.begin();
+				Memory::Handle<Image> image = factory.load(path);
+				if (_BMP)
+					ExpectBitmap(*image, 4, 4, 24, _mFixtures.bmpPixels);
+				else
+					ExpectExactPngImage(*image, _mFixtures.pngPixels);
+				image.reset();
+				ExpectEvents(run.mTrace, { CreationEvent::Decoded, CreationEvent::Reserved, CreationEvent::Published });
+				run.expectFree(path, 2, 2);
+			};
+			if (_BMP)
+				exercise(run.mRoot.create(BitmapDesc{}));
+			else
+				exercise(run.mRoot.create(WICImageDesc{}));
+		}
+	}
+}
+
+TEST_F(WicLoaderTest, ManagedAllocationFailure)
+{
+	for (size_t _REQUEST : { 1U, 2U })
+	{
+		TestAllocator allocator;
+		{
+			ImageInterval run;
+			Access::limit(run.mMemory, 1, 4095, 2, &allocator);
+			const Isatronia::Resource::WICImageFactory factory = run.mRoot.create(WICImageDesc{});
+			for (__int32 i = 0; i < 2; ++i)
+			{
+				run.begin();
+				allocator.mFailAt = i ? allocator.mCalls + 1 : _REQUEST;
+				EXPECT_THROW((void)factory.load(_mFixtures.pngPath), std::bad_alloc);
+				EXPECT_EQ(allocator.mFailAt, allocator.mCalls);
+				std::cout << "PMR failure request=" << allocator.mCalls << " retained pages=" << allocator.mLive;
+				EXPECT_EQ(_REQUEST - 1, allocator.mLive);
+				if (1 == _REQUEST)
+					ExpectEvents(run.mTrace, { CreationEvent::Decoded });
+				else
+					ExpectEvents(run.mTrace, { CreationEvent::Decoded, CreationEvent::Reserved, CreationEvent::RolledBack });
+				run.expectFree(_mFixtures.pngPath, 1, 1);
+			}
+			run.begin();
+			Memory::Handle<Image> image = factory.load(_mFixtures.pngPath);
+			EXPECT_EQ(1U, image.id());
+			ExpectExactPngImage(*image, _mFixtures.pngPixels);
+			image.reset();
+			ExpectEvents(run.mTrace, { CreationEvent::Decoded, CreationEvent::Reserved, CreationEvent::Published });
+			run.expectFree(_mFixtures.pngPath, 2, 2);
+		}
+		EXPECT_EQ(0U, allocator.mLive);
+	}
+}
+
+namespace
+{
+	using Bytes = std::vector<BYTE>;
+
+	Bytes SinglePixelBmp(WORD depth, bool bitfields = false)
+	{
+		BITMAPFILEHEADER file{};
+		BITMAPINFOHEADER info{};
+		info.biSize = bitfields ? 56 : 40;
+		info.biWidth = info.biHeight = info.biPlanes = 1;
+		info.biBitCount = depth;
+		info.biCompression = bitfields ? BI_BITFIELDS : BI_RGB;
+		info.biSizeImage = 4;
+		file.bfType = 0x4D42;
+		file.bfOffBits = 14 + info.biSize + (8 == depth ? 1024 : 0);
+		file.bfSize = file.bfOffBits + 4;
+		Bytes bytes(file.bfSize);
+		std::memcpy(bytes.data(), &file, sizeof(file));
+		std::memcpy(bytes.data() + sizeof(file), &info, sizeof(info));
+		if (bitfields)
+		{
+			const DWORD masks[] = { 0xff0000, 0xff00, 0xff, 0xff000000 };
+			std::memcpy(bytes.data() + 54, masks, sizeof(masks));
+		}
+		if (16 == depth)
+		{
+			const WORD pixel = (17 << 11) | (37 << 5) | 9;
+			std::memcpy(bytes.data() + file.bfOffBits, &pixel, sizeof(pixel));
+		}
+		else if (32 == depth)
+		{
+			const BYTE pixel[] = { 3, 42, 161, 73 };
+			std::memcpy(bytes.data() + file.bfOffBits, pixel, sizeof(pixel));
+		}
+		return bytes;
+	}
+}
+
+TEST_F(WicLoaderTest, ManagedBitmapLayouts)
+{
+	ImageInterval run;
+	const Isatronia::Resource::BitmapFactory factory = run.mRoot.create(BitmapDesc{});
+	const auto path = _mFixtures.tempDir / L"\u6D4B\u8BD5.BMP";
+	for (const auto& [_DEPTH, _MASKS] : { std::pair{ 16, false }, { 32, false }, { 32, true } })
+	{
+		ASSERT_TRUE(WriteBytesToFile(path, SinglePixelBmp(static_cast<WORD>(_DEPTH), _MASKS)));
+		run.begin();
+		const RGBAInfo expected = 16 == _DEPTH ? RGBAInfo(17, 37, 9) : RGBAInfo(161, 42, 3, 73);
+		ExpectBitmap(*factory.load(path), 1, 1, _DEPTH, { expected });
+		EXPECT_EQ(_MASKS ? 74U : 58U, run.mTrace.bmpBytesRead);
+	}
+	const Memory::Handle<const Image> tile = factory.load("rcs/wall/tile.bmp");
+	ASSERT_TRUE(tile->isLoaded());
+	EXPECT_EQ(64, tile->getImageInfo().getWidth());
+	EXPECT_EQ(64, tile->getImageInfo().getHeight());
+	ASSERT_EQ(4096U, tile->getImage().size());
+	EXPECT_TRUE(PixelEquals(tile->getImage()[63 * 64], 39, 100, 103, 255));
+}
+
+TEST_F(WicLoaderTest, RealBitmapFailuresAndRepair)
+{
+	ImageInterval run;
+	const Isatronia::Resource::BitmapFactory factory = run.mRoot.create(BitmapDesc{});
+	const std::filesystem::path& path = _mFixtures.bmpPath;
+	const auto repair = [&](const char* _CASE, size_t _ORIGINAL, const char* _ERROR, __int32 _WIDTH = 4)
+	{
+		const UINT generation = Access::read(run.mMemory).slot.generation;
+		for (__int32 i = 0; i < 2; ++i)
+		{
+			run.begin();
+			std::cout << _CASE << " original=" << _ORIGINAL << " actual=" << std::filesystem::file_size(path) << " ";
+			ExpectFailure(factory, path, _ERROR);
+			ExpectEvents(run.mTrace, {});
+			EXPECT_EQ((std::min)(std::filesystem::file_size(path), std::uintmax_t{ 54 }), run.mTrace.bmpBytesRead);
+			run.expectFree(path, generation, 0);
+		}
+		run.begin();
+		std::vector<RGBAInfo> pixels = _mFixtures.bmpPixels;
+		pixels.resize(_WIDTH * 4);
+		ASSERT_TRUE(WriteBmp24Fixture(path, _WIDTH, 4, pixels));
+		Memory::Handle<Image> retry = factory.load(path);
+		EXPECT_EQ(Memory::Detail::Encode(0, generation), retry.id());
+		ExpectBitmap(*retry, _WIDTH, 4, 24, pixels);
+		retry.reset();
+		ExpectEvents(run.mTrace, { CreationEvent::Decoded, CreationEvent::Reserved, CreationEvent::Published });
+		run.expectFree(path, generation + 1, 2);
+	};
+	for (__int32 _WIDTH : { 4, 3 })
+	{
+		ASSERT_TRUE(WriteBmp24Fixture(path, _WIDTH, 4, _mFixtures.bmpPixels));
+		ASSERT_EQ(102U, std::filesystem::file_size(path));
+		Isatronia::TestSupport::TruncateLastBmp24Row(path, _WIDTH);
+		ASSERT_EQ(90U, std::filesystem::file_size(path));
+		repair(4 == _WIDTH ? "4x4 last row" : "3x4 padded row", 102, "invalid BMP pixel range", _WIDTH);
+	}
+	std::filesystem::resize_file(path, 101);
+	repair("3x4 last padding byte", 102, "invalid BMP pixel range", 3);
+	std::filesystem::resize_file(path, 13);
+	repair("file header", 102, "short BMP file header");
+	std::filesystem::resize_file(path, 53);
+	repair("info header", 102, "short BMP information header");
+	const Bytes indexed = SinglePixelBmp(8);
+	ASSERT_TRUE(WriteBytesToFile(path, indexed));
+	repair("full palette", indexed.size(), "unsupported BMP depth");
+	ASSERT_TRUE(WriteBytesToFile(path, indexed));
+	std::filesystem::resize_file(path, 54 + 511);
+	repair("short palette", indexed.size(), "unsupported BMP depth");
+	for (BYTE _OFFSET : { BYTE{ 12 }, BYTE{ 200 } })
+	{
+		Bytes bad = ReadBytesFromFile(path);
+		bad[10] = _OFFSET;
+		ASSERT_TRUE(WriteBytesToFile(path, bad));
+		repair("bad offset", bad.size(), "invalid BMP pixel range");
+	}
+	Bytes masked = SinglePixelBmp(32, true);
+	masked[54] = 1;
+	ASSERT_TRUE(WriteBytesToFile(path, masked));
+	run.begin();
+	ExpectFailure(factory, path, "unsupported BMP compression or masks");
+	EXPECT_EQ(70U, run.mTrace.bmpBytesRead);
+	run.expectFree(path, Access::read(run.mMemory).slot.generation, 0);
+	ASSERT_TRUE(WriteBytesToFile(path, SinglePixelBmp(32, true)));
+	ExpectBitmap(*factory.load(path), 1, 1, 32, { RGBAInfo(161, 42, 3, 73) });
+}
+
+TEST_F(WicLoaderTest, GeneratedImageAndExternalIdentity)
+{
+	Memory::IFMemory memory;
+	Memory::Handle<const Image> empty;
+	EXPECT_FALSE(empty);
+	Memory::Handle<Image> image = memory.create<Image>();
+	Memory::Handle<const Image> view = image;
+	EXPECT_FALSE(view->isLoaded());
+	image->info().setSize({ 2, 1 });
+	image->setImage(&image->info(), std::vector<RGBAInfo>{ RGBAInfo(1, 2, 3) });
+	image->setLoadState(true);
+	EXPECT_TRUE(view->isLoaded());
+	EXPECT_LT(view->getImage().size(), 2U);
+	const unsigned __int64 revision = view->getRevision();
+	image->setImage(&image->info(), std::vector<RGBAInfo>{ RGBAInfo(1, 2, 3), RGBAInfo(4, 5, 6) });
+	EXPECT_GT(view->getRevision(), revision);
+	ASSERT_EQ(2U, view->getImage().size());
+	Image external;
+	external.setId(image.id());
+	EXPECT_NE(&external, &*view);
+	EXPECT_EQ(2U, Access::read(memory).slot.owners);
+	image.reset();
+	view.reset();
+	EXPECT_EQ(Phase::Free, Access::read(memory).slot.phase);
+	EXPECT_FALSE(external.isLoaded());
 }

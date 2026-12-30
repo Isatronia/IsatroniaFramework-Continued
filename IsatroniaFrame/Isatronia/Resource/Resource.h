@@ -7,7 +7,7 @@
 #pragma once
 #include <iostream>
 #include <Windows.h>
-#include "IFMemory.h"
+#include <string>
 namespace Isatronia::Resource
 {
 	enum class ResourceType

@@ -14,8 +14,6 @@
 #include "./Resource.h"
 #include "./RGBInfo.h"
 #include "./ImageInfo.h"
-#include "IFMemory.h"
-#include "Utils.h"
 
 namespace Isatronia::Resource
 {
@@ -42,7 +40,7 @@ namespace Isatronia::Resource
 		// Monotonic revision from a process-wide atomic counter; direct mutation via
 		// non-const accessors (info(), operator[], getPixelRGBA()) bypasses revision tracking.
 		unsigned __int64 getRevision() const;
-		bool isLoaded();
+		bool isLoaded() const;
 		const RECT getImageRect();
 		const RECT getTargetRect(__int32 x, __int32 y);
 
@@ -61,21 +59,7 @@ namespace Isatronia::Resource
 		std::vector<RGBAInfo> mImage;	// The memory where Image stored.
 		bool mIsLoaded;
 
-		friend class ImageLoader;
-
 	private:
 		unsigned __int64 _mRevision;
 	};
-
-	using ImageManager = Isatronia::Framework::IFResourceManager<Image>;
-
-	class ImageLoader : public Isatronia::Framework::ResourceLoader<Image>
-	{
-	public:
-		virtual std::pair<size_t, Image&> load(std::filesystem::path path) noexcept(false) = 0;
-	};
-
-	//--------------------------------------------------------------------------------------
-	// Static Defination
-	//--------------------------------------------------------------------------------------
 }

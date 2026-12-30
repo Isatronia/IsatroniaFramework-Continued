@@ -9,7 +9,7 @@
 #include <stdexcept>
 #include <vector>
 
-#include "Image.h"
+#include "LegacyImageLoader.h"
 #include "Resource.h"
 #include "IFMemory.h"
 #include "Timer.h"

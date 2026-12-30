@@ -6,7 +6,7 @@
 //--------------------------------------------------------------------------------------
 #pragma once
 
-#include "Image.h"
+#include "LegacyImageLoader.h"
 
 #include <filesystem>
 

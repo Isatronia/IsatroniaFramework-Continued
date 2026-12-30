@@ -84,6 +84,9 @@ add_library(IsatroniaFrame STATIC
     Isatronia/Resource/Resource.h
     Isatronia/Resource/ResourceFactory.h
     Isatronia/Resource/RGBInfo.h
+    Isatronia/Resource/BitmapFactory.h
+    Isatronia/Resource/ImageDecode.h
+    Isatronia/Resource/LegacyImageLoader.h
     Isatronia/Resource/WICImageFactory.h
     Isatronia/Resource/WICImageLoader.h
     Isatronia/Sprite/AseSpriteLoader.h
