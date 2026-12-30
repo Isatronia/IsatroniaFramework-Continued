@@ -6,6 +6,8 @@
 //--------------------------------------------------------------------------------------
 #include <gtest/gtest.h>
 
+#include <array>
+#include <initializer_list>
 #include <cstdlib>
 #include <exception>
 #include <filesystem>
@@ -19,6 +21,8 @@
 #include "Isatronia/Resource/Animation.h"
 #include "Isatronia/Resource/Image.h"
 #include "Isatronia/Resource/WICImageLoader.h"
+#include "Isatronia/Resource/WICImageFactory.h"
+#include "Support/MemoryAccess.h"
 #include "Isatronia/Sprite/IfspriteSpriteLoader.h"
 #include "Support/ScopeExit.h"
 #include "Support/ScopedResourceManagers.h"
@@ -269,21 +273,97 @@ TEST_F(WicLoaderTest, LoadJpegOpaqueAndTolerance)
 	EXPECT_FALSE(HasLeakedResourceSlots(8U));
 }
 
+namespace
+{
+	namespace Memory = Isatronia::Memory;
+	using Memory::Detail::Access;
+	using Memory::Detail::CreationEvent;
+	using Memory::Detail::CreationTrace;
+	using Memory::Detail::g_creationTrace;
+	using Isatronia::Resource::WICImageDesc;
+
+	std::array<std::pair<std::filesystem::path, const char*>, 8> BadInputs(const WicFixtures& _F)
+	{
+		return {{
+			{ _F.missingPngPath, "missing .png" },
+			{ _F.truncatedPngPath, "truncated .png" },
+			{ _F.truncatedJpgPath, "truncated .jpg" },
+			{ _F.emptyPngPath, "empty 0-byte .png" },
+			{ _F.garbageJpgPath, "garbage .jpg" },
+			{ _F.bmpAsPngPath, "BMP spoofed as .png" },
+			{ _F.pngAsJpgPath, "PNG spoofed as .jpg" },
+			{ _F.unsupportedTxtPath, "unsupported .txt" }
+		}};
+	}
+
+	void ExpectEvents(const CreationTrace& _TRACE, std::initializer_list<CreationEvent> _EXPECTED)
+	{
+		ASSERT_EQ(_EXPECTED.size(), _TRACE.count);
+		size_t i = 0;
+		for (CreationEvent _EVENT : _EXPECTED)
+			EXPECT_EQ(_EVENT, _TRACE.events[i++]);
+	}
+}
+
+TEST_F(WicLoaderTest, ManagedDecodeBeforeReserve)
+{
+	Memory::IFMemory memory;
+	Memory::IFRootFactory root(memory);
+	const Isatronia::Resource::WICImageFactory factory = root.create(WICImageDesc{});
+	CreationTrace trace{ &memory, typeid(Image) };
+	CreationTrace* previous = g_creationTrace;
+	ScopeExit restore([previous]() { g_creationTrace = previous; });
+	g_creationTrace = &trace;
+
+	Memory::Handle<Image> image = factory.load(_mFixtures.pngUpperPath);
+	ExpectEvents(trace, { CreationEvent::Decoded, CreationEvent::Reserved, CreationEvent::Published });
+	ASSERT_TRUE(Access::belongs(image, memory));
+	ExpectExactPngImage(*image, _mFixtures.pngPixels);
+	EXPECT_EQ(1U, Access::read(memory).slot.owners);
+	image.reset();
+	const auto baseline = Access::read(memory);
+	ASSERT_EQ(Memory::Detail::Phase::Free, baseline.slot.phase);
+	ASSERT_EQ(0U, baseline.slot.owners);
+
+	for (const auto& [_PATH, _LABEL] : BadInputs(_mFixtures))
+	{
+		SCOPED_TRACE(_LABEL);
+		trace.count = 0;
+		EXPECT_THROW((void)factory.load(_PATH), std::runtime_error);
+		ExpectEvents(trace, {});
+		const auto after = Access::read(memory);
+		EXPECT_EQ(baseline.slot.generation, after.slot.generation);
+		EXPECT_EQ(baseline.slot.phase, after.slot.phase);
+		EXPECT_EQ(0U, after.slot.owners);
+		EXPECT_EQ(0U, after.pending);
+	}
+
+	trace.count = 0;
+	trace.failConstruction = true;
+	EXPECT_THROW((void)factory.load(_mFixtures.jpgPath), std::bad_alloc);
+	ExpectEvents(trace, { CreationEvent::Decoded, CreationEvent::Reserved, CreationEvent::RolledBack });
+	const auto rollback = Access::read(memory);
+	EXPECT_EQ(baseline.slot.generation, rollback.slot.generation);
+	EXPECT_EQ(Memory::Detail::Phase::Free, rollback.slot.phase);
+	EXPECT_EQ(0U, rollback.slot.owners);
+	EXPECT_EQ(0U, rollback.pending);
+
+	trace.count = 0;
+	trace.failConstruction = false;
+	image = factory.load(_mFixtures.jpgPath);
+	ExpectEvents(trace, { CreationEvent::Decoded, CreationEvent::Reserved, CreationEvent::Published });
+	EXPECT_EQ(Memory::Detail::Encode(0, baseline.slot.generation), image.id());
+	ExpectJpegImage(*image, "managed retry");
+	image.reset();
+	EXPECT_EQ(baseline.slot.generation + 1U, Access::read(memory).slot.generation);
+}
+
 TEST_F(WicLoaderTest, FailureNoLeak)
 {
 	const size_t sentinelBefore = ImageManager::alloc();
 	ImageManager::release(sentinelBefore);
 
-	const std::pair<std::filesystem::path, const char*> badCases[8] = {
-		{ _mFixtures.missingPngPath, "missing .png" },
-		{ _mFixtures.truncatedPngPath, "truncated .png" },
-		{ _mFixtures.truncatedJpgPath, "truncated .jpg" },
-		{ _mFixtures.emptyPngPath, "empty 0-byte .png" },
-		{ _mFixtures.garbageJpgPath, "garbage .jpg" },
-		{ _mFixtures.bmpAsPngPath, "BMP spoofed as .png" },
-		{ _mFixtures.pngAsJpgPath, "PNG spoofed as .jpg" },
-		{ _mFixtures.unsupportedTxtPath, "unsupported .txt" }
-	};
+	const auto badCases = BadInputs(_mFixtures);
 
 	WICImageLoader loader;
 	for (size_t i = 0; i < 8U; ++i)

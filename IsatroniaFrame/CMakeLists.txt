@@ -84,6 +84,7 @@ add_library(IsatroniaFrame STATIC
     Isatronia/Resource/Resource.h
     Isatronia/Resource/ResourceFactory.h
     Isatronia/Resource/RGBInfo.h
+    Isatronia/Resource/WICImageFactory.h
     Isatronia/Resource/WICImageLoader.h
     Isatronia/Sprite/AseSpriteLoader.h
     Isatronia/Sprite/IfspriteSpriteLoader.h
@@ -94,6 +95,9 @@ add_library(IsatroniaFrame STATIC
 target_compile_features(IsatroniaFrame PUBLIC cxx_std_20)
 
 target_compile_definitions(IsatroniaFrame PUBLIC UNICODE _UNICODE)
+if(BUILD_TESTING)
+    target_compile_definitions(IsatroniaFrame PUBLIC ISATRONIA_TEST_CREATION_TRACE)
+endif()
 
 target_compile_options(IsatroniaFrame
     PUBLIC
