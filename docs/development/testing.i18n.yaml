@@ -1,5 +1,5 @@
 schema: 1
 source: testing.md
 translation: testing.zh.md
-source_sha256: b95e07fa67d5d2c13f187988eb907620f21570a3f6173266558719e0d900284b
-translation_sha256: 9a690bc4bbb506b3999e0cabc8785f1658d254cee0a6f8ea97bbc4144a581f32
+source_sha256: 105da5db3b2bb1cf664cf241e4e53023a6e8bbe9b131bad834e6d36a53cde305
+translation_sha256: ac5cad83800f39c485693dd7bde4814f1e4b74dda73eb72f4b281ff71f64164d

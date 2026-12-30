@@ -4,7 +4,7 @@
 
 ## 可执行应用
 
-`IsatroniaDemoProject` 构建为链接 `IsatroniaFrame` 静态库的 `WIN32` 应用程序。它是默认的 Visual Studio 启动项目，调试器工作目录为 `IsatroniaDemoProject/`。美术资源目录（`/rcs/` 与 `/IsatroniaDemoProject/rcs/`）排除在 Git 之外。
+`IsatroniaDemoProject` 构建为链接 `IsatroniaFrame` 静态库的 `WIN32` 应用程序。它是默认的 Visual Studio 启动项目，调试器工作目录为 `IsatroniaDemoProject/`。
 
 [WinMain](../../../IsatroniaDemoProject/Code/Main.cpp) 按[平台选择规则](../platform/architecture.zh.md)将所选后端注入统一的 `DemoApp`（继承自 `App`），初始化后返回消息循环的结果。[DemoApp](../../../IsatroniaDemoProject/Code/Windows/DemoApp.cpp) 通过 [IRenderingContext](../rendering/architecture.zh.md) 绘制和请求回读，无需后端模板参数、类型判断或向下转型。
 
@@ -12,7 +12,7 @@
 
 ## 冒烟测试
 
-分别用 `--backend=d3d12` 和 `--backend=ddraw` 运行 `--smoke-test`。在 `--asset-root=<directory>` 指定的目录下提供[必需资源](../../development/build.zh.md)。未指定时，若工作目录包含 `rcs/` 则使用工作目录，否则使用上级目录。输入缺失或无效时，报告对应路径并失败。冒烟模式下发生任何错误（包括窗口或后端初始化失败）时，`WinMain` 输出诊断并返回 1，不弹出对话框，也不等待输入。
+分别用 `--backend=d3d12` 和 `--backend=ddraw` 运行 `--smoke-test`。在 `--asset-root=<directory>` 指定的目录下提供[必需资源](../../development/build.zh.md)。未指定时，若工作目录包含 `rcs/` 则使用工作目录，否则使用上级目录。资源根目录仅用于定位直接输入，配置内的[相对路径](../sprite/architecture.zh.md)仍从工作目录解析。输入缺失或无效时，报告对应路径并失败。冒烟模式下发生任何错误（包括窗口或后端初始化失败）时，`WinMain` 输出诊断并返回 1，不弹出对话框，也不等待输入。
 
 在图块上方的 (16, 16) 绘制真实精灵的 `idle` 帧。检查本次尝试的[回读请求结果](../rendering/architecture.zh.md#可选回读)。每次呈现都须在 `endFrame` 后确认成功。
 

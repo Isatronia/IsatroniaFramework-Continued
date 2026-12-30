@@ -8,6 +8,7 @@
 
 #include "FramePacer.h"
 #include "../Framework/Timer.h"
+#include "../Memory/Factory.h"
 #include "../Rendering/RenderingContext.h"
 
 #include <Windows.h>
@@ -33,6 +34,7 @@ namespace Isatronia::Windows
 		App& operator=(const App&) = delete;
 
 		[[nodiscard]] static App* getApp() { return _mApp; }
+		[[nodiscard]] const Memory::IFRootFactory& factory() const noexcept { return _mFactory; }
 		[[nodiscard]] HINSTANCE getAppInst() const { return _mhAppInst; }
 		[[nodiscard]] HWND getMainWnd() const { return _mhMainWnd; }
 		[[nodiscard]] float getAspectRatio() const;
@@ -64,6 +66,11 @@ namespace Isatronia::Windows
 
 	private:
 		void initMainWindow();
+
+	private:
+		// Keep the manager alive until every dependent member is gone.
+		Memory::IFMemory _mMemory;
+		Memory::IFRootFactory _mFactory;
 
 	protected:
 		std::wstring mMainWndCaption = WINDOW_CAPTION;

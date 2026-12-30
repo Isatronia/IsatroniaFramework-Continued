@@ -32,6 +32,10 @@ Register each runnable case or parameter instance separately with CTest. For a b
 
 For [task verification](tasks.md), record the snapshot, preset, configuration, selection, command, results, limitations and log paths. Run affected tests during development. Concentrate System checks at goal acceptance and repeat them earlier when the application path changes.
 
+## Memory verification
+
+For [object lifetime](../subsystems/memory/architecture.md), compare pure transitions with an independent owner model. Search one slot, two slots in one manager and one slot in each of two managers. Replay reachable operations on restricted real storage. Check production limits separately. Use controlled schedules and an isolated process for destruction violations. Verify App exit with ordinary objects before running both backend smoke tests.
+
 ## Rendering verification
 
 For the [rendering contract](../subsystems/rendering/architecture.md), use a controllable clock and a test backend in `test/Support/` for Rendering Unit tests. Check batch boundaries under concurrent submission, early and deferred failures, recovery and single-use readback. Observe the batches, results and subsequent frames without inspecting private queues.
