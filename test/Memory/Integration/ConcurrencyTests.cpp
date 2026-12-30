@@ -45,10 +45,12 @@ namespace
         std::barrier sync(2);
         Handle<Cross> fromA = a.create<Cross>(b, deathsA);
         Handle<Cross> fromB = b.create<Cross>(a, deathsB);
-        Handle<Cross> inA = a.create<Cross>(b, deathsA, &sync);
-        Handle<Cross> inB = b.create<Cross>(a, deathsB, &sync);
+        Handle<Cross> inA = a.create<Cross>(b, deathsA);
+        Handle<Cross> inB = b.create<Cross>(a, deathsB);
         ASSERT_EQ(fromA.id(), fromB.id());
         ASSERT_EQ(inA.id(), inB.id());
+        inA->mSync = &sync;
+        inB->mSync = &sync;
         std::thread left([&] { sync.arrive_and_wait(); inA = fromB; });
         std::thread right([&] { sync.arrive_and_wait(); inB = fromA; });
         left.join();
