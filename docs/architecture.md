@@ -19,6 +19,7 @@ This Windows 2D engine builds `IsatroniaFrame` as a static library separately fr
 [Common headers](../IsatroniaFrame/Isatronia/Common/IsatroniaCommon.h) collect exception and utility includes.
 
 - [Framework and lifetimes](subsystems/framework/architecture.md)
+- [Object lifetime and factories](subsystems/memory/architecture.md)
 - [Exceptions](subsystems/exceptions/architecture.md)
 - [Window and message loop](subsystems/platform/architecture.md)
 - [Rendering commands](subsystems/rendering/architecture.md)

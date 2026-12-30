@@ -19,6 +19,7 @@
 [公共头文件](../IsatroniaFrame/Isatronia/Common/IsatroniaCommon.h)汇集异常和工具头文件。
 
 - [框架与生命周期](subsystems/framework/architecture.zh.md)
+- [对象生命周期与工厂](subsystems/memory/architecture.zh.md)
 - [异常](subsystems/exceptions/architecture.zh.md)
 - [窗口和消息循环](subsystems/platform/architecture.zh.md)
 - [渲染命令](subsystems/rendering/architecture.zh.md)
