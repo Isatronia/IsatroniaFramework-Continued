@@ -8,6 +8,9 @@ add_library(IsatroniaFrame STATIC
     Isatronia/Framework/Timer.cpp
     Isatronia/Framework/Utils.cpp
     Isatronia/I18n/I18n.cpp
+    Isatronia/Memory/IFMemory.cpp
+    Isatronia/Memory/IFMemory.h
+    Isatronia/Memory/Slot.h
     Isatronia/Physics/AABB.cpp
     Isatronia/Physics/Destroyable.cpp
     Isatronia/Physics/Detectors.cpp
