@@ -28,6 +28,8 @@ function(_isatronia_add_gtest_executable target_name support_target)
     )
 endfunction()
 
+add_subdirectory(Memory)
+
 # Framework / Unit
 _isatronia_add_gtest_executable(IsatroniaFrameworkUnitTests IsatroniaTestLogicSupport
     SOURCES
