@@ -2,7 +2,6 @@
 
 #include "Memory/IFMemory.h"
 #include <typeindex>
-#include <vector>
 
 namespace Isatronia::Memory::Detail
 {

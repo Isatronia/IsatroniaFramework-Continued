@@ -10,23 +10,23 @@ namespace
 
     struct Node
     {
-        Node(Value& _N, Handle<Node> _CHILD = {}) : deaths(_N), child(std::move(_CHILD))
+        Node(Value& _N, Handle<Node> _CHILD = {}) : mDeaths(_N), mChild(std::move(_CHILD))
         {
         }
 
         ~Node()
         {
-            ++deaths;
+            ++mDeaths;
         }
 
         void write()
         {
-            value = 5;
+            mValue = 5;
         }
 
-        Value& deaths;
-        Handle<Node> child;
-        Value value = 1;
+        Value& mDeaths;
+        Handle<Node> mChild;
+        Value mValue = 1;
     };
 
     using Read = Handle<const Node>;
@@ -43,11 +43,11 @@ namespace
             Value deaths = 0;
             IFMemory memory;
             Write h = memory.create<Node>(deaths, memory.create<Node>(deaths));
-            Node* child = &*h->child;
+            Node* child = &*h->mChild;
             if (_MOVE)
-                h = std::move(h->child);
+                h = std::move(h->mChild);
             else
-                h = h->child;
+                h = h->mChild;
             ASSERT_EQ(child, &*h);
             EXPECT_EQ(1, deaths);
             Read read = h;
@@ -56,7 +56,7 @@ namespace
             EXPECT_FALSE(h);
             EXPECT_EQ(&*read, &*moved);
             read.reset();
-            EXPECT_EQ(5, moved->value);
+            EXPECT_EQ(5, moved->mValue);
             moved.reset();
             EXPECT_EQ(2, deaths);
         }
@@ -64,14 +64,14 @@ namespace
 
     struct Pair
     {
-        Pair(Read _A, Read _B, bool _FAIL) : first(std::move(_A)), second(std::move(_B))
+        Pair(Read _A, Read _B, bool _FAIL) : mFirst(std::move(_A)), mSecond(std::move(_B))
         {
             if (_FAIL)
                 throw Value{ 1 };
         }
 
-        Read first;
-        Read second;
+        Read mFirst;
+        Read mSecond;
     };
 
     TEST(Ownership, SharedAndRepeatedChild)
@@ -88,10 +88,10 @@ namespace
             Handle<Pair> b = memory.create<Pair>(child, Read{}, false);
             if (_EXTERNAL)
                 child.reset();
-            a->first.reset();
+            a->mFirst.reset();
             EXPECT_EQ(_EXTERNAL ? 2u : 3u, Access::read(memory, 1).slot.owners);
             a.reset();
-            EXPECT_EQ(1, b->first->child->value);
+            EXPECT_EQ(1, b->mFirst->mChild->mValue);
             b.reset();
             EXPECT_EQ(_EXTERNAL ? 2 : 0, deaths);
             child.reset();
@@ -119,7 +119,7 @@ namespace
         EXPECT_THROW((void)memory.create<SideEffect>(std::move(source), external), Value);
         EXPECT_FALSE(source);
         EXPECT_EQ(7, external);
-        EXPECT_EQ(5, retained->value);
+        EXPECT_EQ(5, retained->mValue);
         EXPECT_EQ(1u, Access::read(memory).slot.owners);
         retained.reset();
         EXPECT_EQ(1, deaths);

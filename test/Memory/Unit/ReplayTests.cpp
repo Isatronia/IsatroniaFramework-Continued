@@ -76,22 +76,22 @@ namespace
 
     struct Item
     {
-        Item(Control& _C, Index _N) : control(_C), serial(_N)
+        Item(Control& _C, Index _N) : mControl(_C), mSerial(_N)
         {
-            control.worker->pause();
-            if (control.fail)
-                throw serial;
+            mControl.worker->pause();
+            if (mControl.fail)
+                throw mSerial;
         }
 
         ~Item()
         {
-            ++control.deaths;
-            if (control.retiring)
-                control.worker->pause();
+            ++mControl.deaths;
+            if (mControl.retiring)
+                mControl.worker->pause();
         }
 
-        Control& control;
-        Index serial;
+        Control& mControl;
+        Index mSerial;
     };
 
     class Replay
@@ -230,7 +230,7 @@ namespace
             D::Snapshot snapshot = row(_I);
             return _H && D::Access::belongs(_H, manager(_I))
                 && D::Encode(snapshot.index, snapshot.slot.generation) == _H.id()
-                && _SERIAL == _H->serial;
+                && _SERIAL == _H->mSerial;
         }
 
         bool check(const M::State& expected)

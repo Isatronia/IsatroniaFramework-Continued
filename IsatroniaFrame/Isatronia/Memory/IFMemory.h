@@ -88,9 +88,10 @@ namespace Isatronia::Memory
                 }
             }
 
+            T* object;
             try
             {
-                std::construct_at(static_cast<T*>(entry->address), std::forward<Args>(args)...);
+                object = std::construct_at(static_cast<T*>(entry->address), std::forward<Args>(args)...);
             }
             catch (...)
             {
@@ -100,6 +101,7 @@ namespace Isatronia::Memory
             }
 
             std::lock_guard<std::mutex> lock(_mMutex);
+            entry->address = object;
             advance(*entry, Detail::Operation::Publish);
             return Handle<T>(*this, Detail::Encode(entry->index, entry->slot.generation));
         }

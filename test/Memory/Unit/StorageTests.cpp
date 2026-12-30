@@ -1,6 +1,7 @@
 #include "Support/MemoryAccess.h"
 #include <gtest/gtest.h>
 #include <stdexcept>
+#include <vector>
 
 namespace
 {
@@ -110,7 +111,7 @@ namespace
 
     struct Nested
     {
-        Nested(IFMemory& _M, Value& _N) : child(_M.create<Probe>(_N))
+        Nested(IFMemory& _M, Value& _N) : mChild(_M.create<Probe>(_N))
         {
             throw Value{ 42 };
         }
@@ -120,7 +121,7 @@ namespace
             ADD_FAILURE();
         }
 
-        Handle<Probe> child;
+        Handle<Probe> mChild;
     };
 
     TEST(Storage, NestedAllocationAndUnwinding)
