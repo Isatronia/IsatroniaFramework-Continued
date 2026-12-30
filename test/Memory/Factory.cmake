@@ -1,1 +1,2 @@
 target_sources(IsatroniaMemoryUnitTests PRIVATE Unit/FactoryTests.cpp)
+target_sources(IsatroniaMemoryIntegrationTests PRIVATE Integration/AppLifetimeTests.cpp)

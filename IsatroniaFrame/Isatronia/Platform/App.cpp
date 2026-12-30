@@ -23,7 +23,7 @@ namespace Isatronia::Windows
 	App* App::_mApp = nullptr;
 
 	App::App(HINSTANCE _INSTANCE, std::unique_ptr<Rendering::IRenderBackend> _BACKEND)
-		: _mhAppInst(_INSTANCE), _mContext(std::move(_BACKEND))
+		: _mFactory(_mMemory), _mhAppInst(_INSTANCE), _mContext(std::move(_BACKEND))
 	{
 		if (nullptr != _mApp)
 		{

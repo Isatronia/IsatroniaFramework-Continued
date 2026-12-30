@@ -4,7 +4,9 @@
 // Framework
 //------------------------------------------------------------
 #include "Coroutine.h"
-#include "IFMemory.h"
+#include "Framework/IFMemory.h"
+#include "Memory/IFMemory.h"
+#include "Memory/Factory.h"
 #include "IFPhysics.h"
 #include "Job.h"
 #include "Macro.h"
