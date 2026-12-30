@@ -545,12 +545,13 @@ namespace Isatronia::Rendering
 		};
 
 		// Phase A: Resolve/upload textures using transactional staging before entering the render target pass.
-		const auto resolveTexture = [&](const Resource::Image& image, unsigned __int32& descriptorSlot)
+		const auto resolveTexture = [&](const ImageInput& input, unsigned __int32& descriptorSlot)
 		{
+			const Resource::Image& image = *input;
 			const Resource::ImageInfo& info = image.getImageInfo();
 			const unsigned __int32 texWidth = static_cast<unsigned __int32>(info.getWidth());
 			const unsigned __int32 texHeight = static_cast<unsigned __int32>(info.getHeight());
-			const TextureKey key{ image.getId(), 0 == image.getId() ? reinterpret_cast<std::uintptr_t>(&image) : 0 };
+			const TextureKey key{ input.managedId(), reinterpret_cast<std::uintptr_t>(&image) };
 			const unsigned __int64 revision = image.getRevision();
 			const auto matches = [&](const CachedTexture& _ENTRY)
 			{
@@ -675,12 +676,13 @@ namespace Isatronia::Rendering
 		{
 			const CrossfadeCommand* pair = std::get_if<CrossfadeCommand>(&_COMMAND);
 			const RenderCommand2D* single = std::get_if<RenderCommand2D>(&_COMMAND);
-			const Resource::Image& first = pair ? *pair->effect.first : *single->image;
+			const ImageInput& input = pair ? pair->effect.first : single->image;
+			const Resource::Image& first = *input;
 			const RECT& destination = pair ? pair->destination : single->destination;
 			const ScaleMode mode = pair ? ScaleMode::Fixed : single->scaleMode;
 			DrawBatchItem item{};
-			if (!resolveTexture(first, item.descriptorSlot)
-				|| (pair && !resolveTexture(*pair->effect.second, item.secondSlot)))
+			if (!resolveTexture(input, item.descriptorSlot)
+				|| (pair && !resolveTexture(pair->effect.second, item.secondSlot)))
 			{
 				frameRing.discardCurrentRecording();
 				return false;

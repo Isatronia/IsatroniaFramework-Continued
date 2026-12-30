@@ -1,4 +1,5 @@
 #include "IFMemory.h"
+#include "ReleaseTrace.h"
 #include <cassert>
 #include <cstdio>
 #include <stdexcept>
@@ -113,6 +114,10 @@ namespace Isatronia::Memory
                 return;
         }
         entry.destroy(entry.address);
+#ifdef ISATRONIA_TEST_CREATION_TRACE
+        if (Detail::g_releaseTrace)
+            Detail::g_releaseTrace->destroyed(*this, _ID, *entry.page->type);
+#endif
         std::lock_guard<std::mutex> lock(_mMutex);
         recycle(entry, Detail::Operation::Complete);
     }

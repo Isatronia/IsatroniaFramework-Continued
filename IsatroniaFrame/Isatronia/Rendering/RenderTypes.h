@@ -13,8 +13,10 @@
 
 #include "../Framework/IFMemory.h"
 #include "../Framework/Timer.h"
+#include "../Memory/IFMemory.h"
 #include "../Resource/Image.h"
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace Isatronia::Rendering {
@@ -37,19 +39,57 @@ namespace Isatronia::Rendering {
 		Stretch		// Stretch to fill the entire destination rect
 	};
 
+	/// One strong reference per managed input. External images must stay alive at a stable address.
+	class ImageInput final
+	{
+	public:
+		ImageInput() noexcept = default;
+
+		ImageInput(Memory::Handle<const Resource::Image> _IMAGE) noexcept : _mOwner(std::move(_IMAGE)) {}
+
+		ImageInput(Memory::Handle<Resource::Image> _IMAGE) noexcept : _mOwner(std::move(_IMAGE)) {}
+
+		// Compatibility for existing borrowed submissions.
+		ImageInput(const Framework::ObserverPtr<Resource::Image>& _IMAGE) : _mExternal(_IMAGE.get()) {}
+
+		[[nodiscard]] static ImageInput borrow(const Resource::Image& _IMAGE) noexcept
+		{
+			ImageInput input;
+			input._mExternal = &_IMAGE;
+			return input;
+		}
+
+		static ImageInput borrow(const Resource::Image&&) = delete;
+
+		[[nodiscard]] Memory::ObjectID managedId() const noexcept { return _mOwner.id(); }
+
+		[[nodiscard]] const Resource::Image* get() const noexcept
+		{
+			return _mOwner ? _mOwner.operator->() : _mExternal;
+		}
+
+		const Resource::Image* operator->() const noexcept { return get(); }
+
+		const Resource::Image& operator*() const noexcept { return *get(); }
+
+	private:
+		Memory::Handle<const Resource::Image> _mOwner;
+		const Resource::Image* _mExternal = nullptr;
+	};
+
 	/// A single 2D render command: what to draw, where, and how.
 	struct RenderCommand2D
 	{
-		Framework::ObserverPtr<Resource::Image> image;
+		ImageInput image;
 		RECT destination;
 		ScaleMode scaleMode = ScaleMode::Fixed;
 	};
 
-	/// Borrow both images until consumption or discard. Placement is supplied separately.
+	/// Each input independently owns or borrows its image. Placement is supplied separately.
 	struct Crossfade
 	{
-		Framework::ObserverPtr<Resource::Image> first;
-		Framework::ObserverPtr<Resource::Image> second;
+		ImageInput first;
+		ImageInput second;
 		double progress = 0.0;
 	};
 

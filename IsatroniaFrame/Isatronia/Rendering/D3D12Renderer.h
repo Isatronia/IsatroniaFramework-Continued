@@ -57,8 +57,8 @@ namespace Isatronia::Rendering
 		void shutdown();
 
 	private:
-		// Managed IDs start at one. Distinguish simultaneous unmanaged images (ID zero)
-		// without retaining a borrowed pointer. A revision check still guards address reuse.
+		// Stable storage distinguishes concurrent instances. Only handles supply IDs.
+		// Revision and dimensions guard address and generation reuse.
 		struct TextureKey
 		{
 			bool operator==(const TextureKey&) const = default;

@@ -16,7 +16,7 @@ namespace Isatronia::Rendering
 {
 	namespace
 	{
-		bool ValidImage(Resource::Image* _IMAGE)
+		bool ValidImage(const Resource::Image* _IMAGE)
 		{
 			if (nullptr == _IMAGE || !_IMAGE->isLoaded())
 			{
@@ -92,6 +92,7 @@ namespace Isatronia::Rendering
 
 	void RenderingContext::resize(unsigned __int32 width, unsigned __int32 height)
 	{
+		RenderBatch discard;
 		std::lock_guard frameLock(_mFrameMutex);
 		if (!_mRunning || 0 == width || 0 == height)
 		{
@@ -105,7 +106,7 @@ namespace Isatronia::Rendering
 		_mBackend->resize(width, height);
 		if (!_mBackend->isAvailable())
 		{
-			stopLocked();
+			stopLocked(discard);
 			return;
 		}
 		_mWidth = width;
@@ -114,17 +115,18 @@ namespace Isatronia::Rendering
 
 	void RenderingContext::stop() noexcept
 	{
+		RenderBatch discard;
 		std::lock_guard frameLock(_mFrameMutex);
-		stopLocked();
+		stopLocked(discard);
 	}
 
-	void RenderingContext::stopLocked() noexcept
+	void RenderingContext::stopLocked(RenderBatch& _DISCARD) noexcept
 	{
 		{
 			std::lock_guard lock(_mMutex);
 			_mRunning = false;
 			_mWindow = nullptr;
-			_mPending = {};
+			std::swap(_DISCARD, _mPending);
 			_mReadback.reset();
 		}
 		if (Phase::Deferred == _mPhase)
@@ -133,7 +135,7 @@ namespace Isatronia::Rendering
 		}
 		_mPhase = Phase::Idle;
 		_mBackendBegun = false;
-		_mBatch = {};
+		_mCapture = false;
 		_mBackend->stop();
 	}
 
@@ -164,13 +166,14 @@ namespace Isatronia::Rendering
 
 	bool RenderingContext::submit(Crossfade _EFFECT, RECT _DESTINATION)
 	{
+		CrossfadeCommand command{ std::move(_EFFECT), _DESTINATION };
 		std::lock_guard lock(_mMutex);
-		if (!_mRunning || std::isnan(_EFFECT.progress) || !ValidPair(_EFFECT))
+		if (!_mRunning || std::isnan(command.effect.progress) || !ValidPair(command.effect))
 		{
 			return false;
 		}
-		_EFFECT.progress = CrossfadeWeight(_EFFECT.progress);
-		_mPending.commands.emplace_back(CrossfadeCommand{ std::move(_EFFECT), _DESTINATION });
+		command.effect.progress = CrossfadeWeight(command.effect.progress);
+		_mPending.commands.emplace_back(std::move(command));
 		return true;
 	}
 
@@ -185,6 +188,9 @@ namespace Isatronia::Rendering
 
 	void RenderingContext::present()
 	{
+		// Destroy every input after unlocking, including rejected commands and exceptional exits.
+		RenderBatch batch;
+		std::vector<ImageCommand> rejected;
 		std::lock_guard frameLock(_mFrameMutex);
 		if (Phase::Presented == _mPhase || Phase::Deferred == _mPhase)
 		{
@@ -195,11 +201,12 @@ namespace Isatronia::Rendering
 			_mFrameStart = _mNow();
 		}
 
-		// Exchange the two buffers under one lock. Validation and device work run after the cutoff.
+		// Detach the producer batch under one lock. Validation and device work run after the cutoff.
 		{
 			std::lock_guard lock(_mMutex);
-			std::swap(_mBatch, _mPending);
-			if (_mBatch.captureReadback)
+			std::swap(batch, _mPending);
+			_mCapture = batch.captureReadback;
+			if (_mCapture)
 			{
 				_mReadback.reset();
 			}
@@ -218,19 +225,26 @@ namespace Isatronia::Rendering
 			{
 				if (available)
 				{
-					std::erase_if(_mBatch.commands, InvalidCommand);
+					size_t kept = 0;
+					for (ImageCommand& _COMMAND : batch.commands)
+					{
+						if (InvalidCommand(_COMMAND))
+						{
+							rejected.emplace_back(std::move(_COMMAND));
+							continue;
+						}
+						if (&batch.commands[kept] != &_COMMAND)
+							batch.commands[kept] = std::move(_COMMAND);
+						++kept;
+					}
+					batch.commands.resize(kept);
 				}
-				else
-				{
-					// Preserve a beginFrame lock error without forwarding commands or a capture.
-					_mBatch = {};
-				}
-				result = _mBackend->present(_mBatch);
+				// Preserve a beginFrame lock error without forwarding commands or a capture.
+				const RenderBatch empty;
+				result = _mBackend->present(available ? batch : empty);
 			}
 			catch (...)
 			{
-				// Never swap borrowed inputs back into the next producer batch.
-				_mBatch = {};
 				failAttempt();
 				throw;
 			}
@@ -247,8 +261,6 @@ namespace Isatronia::Rendering
 				_mPhase = Phase::Deferred;
 			}
 		}
-		_mBatch.commands.clear();
-		_mBatch.debugTexts.clear();
 	}
 
 	void RenderingContext::endFrame()
@@ -269,7 +281,7 @@ namespace Isatronia::Rendering
 				}
 				_mBackendBegun = false;
 				_mPhase = Phase::Idle;
-				_mBatch.captureReadback = false;
+				_mCapture = false;
 				throw;
 			}
 			if (Phase::Deferred == _mPhase)
@@ -286,7 +298,7 @@ namespace Isatronia::Rendering
 		}
 		_mBackendBegun = false;
 		_mPhase = Phase::Idle;
-		_mBatch.captureReadback = false;
+		_mCapture = false;
 	}
 
 	void RenderingContext::failAttempt()
@@ -303,7 +315,7 @@ namespace Isatronia::Rendering
 			_mFrameIndex, _mFrameStart, _RESULT.presentCallStartTime, _RESULT.presentCallEndTime,
 			succeeded ? FramePresentStatus::Succeeded : FramePresentStatus::Failed, _RESULT.errorCode
 		};
-		if (succeeded && _mBatch.captureReadback && _RESULT.readback)
+		if (succeeded && _mCapture && _RESULT.readback)
 		{
 			_RESULT.readback->frameIndex = _mFrameIndex;
 			_mReadback = std::move(_RESULT.readback);
