@@ -204,6 +204,23 @@ isatronia_register_gtest_target(
         "requires_real_assets=false"
 )
 
+# Sprite / Integration with real rendering devices
+_isatronia_add_gtest_executable(IsatroniaSpriteDeviceTests IsatroniaTestDeviceSupport
+    SOURCES Sprite/Integration/SpriteQueueTests.cpp
+)
+isatronia_register_gtest_target(
+    TARGET IsatroniaSpriteDeviceTests
+    MODULE Sprite
+    LEVEL Integration
+    TIMEOUT 60
+    ATTRIBUTES
+        "requires_window=true"
+        "requires_gpu=true"
+        "requires_filesystem=true"
+        "requires_real_assets=false"
+        "backend=d3d12,ddraw"
+)
+
 # Demo / System (GTest real-asset & failure-path checks)
 _isatronia_add_gtest_executable(IsatroniaDemoSystemTests IsatroniaTestLogicSupport
     SOURCES

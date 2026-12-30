@@ -8,7 +8,8 @@
 
 #include "Isatronia/Rendering/DDrawSurface.h"
 #include "Isatronia/Sprite/Sprite.h"
-#include "Isatronia/Sprite/SpriteLoader.h"
+#include "Isatronia/Sprite/AseSpriteLoader.h"
+#include "Isatronia/Sprite/IfspriteSpriteLoader.h"
 #include "Support/ScopeExit.h"
 #include "Support/ScopedResourceManagers.h"
 #include "Support/ScopedTempDir.h"
@@ -22,13 +23,10 @@
 namespace
 {
 	namespace Support = Isatronia::TestSupport;
-	using Isatronia::Framework::ObserverPtr;
 	using Isatronia::Rendering::DDrawSurface;
-	using Isatronia::Resource::Animation;
 	using Isatronia::Resource::Image;
 	using Isatronia::Resource::RGBAInfo;
 	using Isatronia::Sprite::Sprite;
-	using Isatronia::Sprite::SpriteLoaderFactory;
 
 	// The last four pixels each differ from the key in exactly one channel.
 	const std::vector<RGBAInfo> g_pixels{
@@ -67,16 +65,15 @@ namespace
 	{
 		SCOPED_TRACE(keyed);
 		Support::ScopedResourceManagers managers;
-		SpriteLoaderFactory::getInstance().initializeDefault();
+
 		const std::string key = keyed ? "TransparentKeyRGB=#00FF00FF\n" : "";
 		ASSERT_TRUE(Support::WriteTextFile(path, "mode=fixed\n" + source + "\n" + key));
-		Sprite sprite = SpriteLoaderFactory::create(path);
-		Support::ScopeExit cleanup([&sprite]() { sprite.finalize(); });
+		auto sprite = managers.root.create(Isatronia::Sprite::IfspriteSpriteDesc{}).load(path);
 		std::string name = "idle";
-		ObserverPtr<Animation> animation = sprite.getAnimObsPtr(name);
-		ASSERT_TRUE(animation.isValid());
-		ObserverPtr<Image> image = animation->getImageByIndex(0);
-		ASSERT_TRUE(image.isValid());
+		auto animation = sprite->getAnimation(name);
+		ASSERT_TRUE(animation);
+		auto image = animation->getImageByIndex(0);
+		ASSERT_TRUE(image);
 		const auto& decoded = image->getImage();
 		ASSERT_EQ(g_pixels.size(), decoded.size());
 		for (size_t i = 0; i < decoded.size(); ++i)
@@ -113,7 +110,7 @@ namespace
 		Support::PopulateSolidImage(red, 5, 1, 255, 0, 0, 255);
 		view->writePixel(0, 0, RGBAInfo(0, 0, 255));
 		view->writePixel(1, 0, RGBAInfo(0, 0, 255));
-		view->draw({ image, ObserverPtr<Image>(&red), 0.5 }, {});
+		view->draw({ image, Isatronia::Rendering::ImageInput::borrow(red), 0.5 }, {});
 		EXPECT_EQ(keyed ? 0x800080UL : 0x808000UL, pixels[0]);
 		EXPECT_EQ(0x804040UL, pixels[1]);
 	}

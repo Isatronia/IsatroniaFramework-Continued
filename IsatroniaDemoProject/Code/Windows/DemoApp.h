@@ -27,12 +27,9 @@ private:
 	void loadSmokeTestAssets();
 	std::filesystem::path resolveAssetRoot() const;
 
-	size_t _mCheckerboardId = 0;
+	Isatronia::Memory::Handle<Isatronia::Resource::Image> _mCheckerboard;
 	std::filesystem::path _mAssetRoot;
-	Isatronia::Sprite::Sprite _mSmokeSprite;
-	bool _mSmokeSpriteLoaded = false;
-	bool _mImagesInitialized = false;
-	bool _mSmokeManagersInitialized = false;
+	Isatronia::Memory::Handle<Isatronia::Sprite::Sprite> _mSmokeSprite;
 	__int32 _mSmokeSpriteWidth = 0;
 	__int32 _mSmokeSpriteHeight = 0;
 	bool _mSmokeSampleValid = false;

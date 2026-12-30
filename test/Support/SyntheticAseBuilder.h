@@ -142,18 +142,13 @@ namespace Isatronia::TestSupport
 		return output.good();
 	}
 
-	inline bool WriteSyntheticCharaAseFile(const std::filesystem::path& filePath)
+	inline bool WriteSyntheticCharaAseFile(const std::filesystem::path& filePath,
+		const std::vector<SyntheticAseTag>& tags = { { "idle", 0, 0 }, { "lRun", 2, 5 }, { "rRun", 8, 10 } })
 	{
 		constexpr unsigned __int16 cWidth = 88U;
 		constexpr unsigned __int16 cHeight = 110U;
 		constexpr unsigned __int16 cFrameCount = 11U;
 		constexpr unsigned __int16 cDurationMs = 100U;
-
-		const std::vector<SyntheticAseTag> tags = {
-			{ "idle", 0, 0 },
-			{ "lRun", 2, 5 },
-			{ "rRun", 8, 10 }
-		};
 
 		std::vector<unsigned char> data(128, 0);
 		WriteLittleEndian16(data, 4, 0xA5E0U);

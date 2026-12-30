@@ -1,117 +1,62 @@
 #include "Sprite.h"
 #include "SpriteLoader.h"
 
-#include <stdexcept>
-
 namespace Isatronia::Sprite
 {
-	using Resource::AnimationManager;
-
-	Sprite::Sprite()
+	// Construct the empty map before taking any ownership from other.
+	Sprite::Sprite(Sprite&& other)
 	{
-		std::unordered_map<string, size_t>().swap(mAnimList);
-		mState = SpriteState::beforeCreate;
-		mAnimationIndex = "idle";
-		mPlotMode = Isatronia::Rendering::ScaleMode::Fixed;
+		*this = std::move(other);
 	}
 
-	Sprite::Sprite(Sprite&& _S) noexcept
+	Sprite& Sprite::operator=(Sprite&& other) noexcept
 	{
-		mAnimList.swap(_S.mAnimList);
-		mState = _S.mState;
-		mAnimationIndex = _S.mAnimationIndex;
-		mPlotMode = _S.mPlotMode;
-		return;
-	}
-
-	Sprite::~Sprite()
-	{
-		releaseAnimations();
-		return;
-	}
-
-	void Sprite::operator=(Sprite&& _S) noexcept
-	{
-		finalize();
-		mAnimList.swap(_S.mAnimList);
-		mState = _S.mState;
-		mAnimationIndex = _S.mAnimationIndex;
-		mPlotMode = _S.mPlotMode;
-		return;
-	}
-
-	void Sprite::apply(SpriteLoadResult&& result)
-	{
-		if ( result.animations.empty() )
+		if (this != &other)
 		{
-			throw std::runtime_error("SpriteLoadResult contains no animations.");
+			mAnimList.swap(other.mAnimList);
+			mAnimationIndex.swap(other.mAnimationIndex);
+			mPlotMode = other.mPlotMode;
+			other.mAnimList.clear();
 		}
-		if ( !result.defaultClip.empty() && !result.animations.contains(result.defaultClip) )
-		{
-			throw std::runtime_error("SpriteLoadResult default clip is not present in animations.");
-		}
+		return *this;
+	}
 
-		releaseAnimations();
+	void Sprite::apply(SpriteLoadResult result)
+	{
+		if (result.animations.empty())
+			throw std::invalid_argument("Missing animations.");
+		for (const auto& entry : result.animations)
+			if (!entry.second)
+				throw std::invalid_argument("Null animation.");
+		if (result.defaultClip.empty())
+			result.defaultClip = result.animations.begin()->first;
+		else if (!result.animations.contains(result.defaultClip))
+			throw std::invalid_argument("Missing default animation.");
+
 		mAnimList.swap(result.animations);
-		mAnimationIndex = result.defaultClip.empty() ? mAnimList.begin()->first : result.defaultClip;
+		mAnimationIndex.swap(result.defaultClip);
 		mPlotMode = result.scaleMode;
-		mState = SpriteState::created;
-		return;
 	}
 
-	void Sprite::loadSpriteFromFile(const std::filesystem::path path)
+	Memory::Handle<Animation> Sprite::getAnimation(const string& name) const
 	{
-		SpriteLoadResult result = SpriteLoaderFactory::getInstance().load(path);
-		apply(std::move(result));
-		return;
+		auto it = mAnimList.find(name);
+		return it == mAnimList.end() ? Memory::Handle<Animation>{} : it->second;
 	}
 
-	Framework::ObserverPtr<Image> Sprite::getRenderingTarget()
+	Memory::Handle<Animation> Sprite::setCurrentAnimClip(string name)
 	{
-		try
-		{
-			return ( getAnimObsPtr(mAnimationIndex)->getCurrentImage() );
-		}
-		catch ( ... )
-		{
-			throw std::runtime_error("Animation Index not included");
-		}
+		auto animation = getAnimation(name);
+		if (animation)
+			mAnimationIndex.swap(name);
+		return animation;
 	}
 
-	void Sprite::setRenderingMode(Isatronia::Rendering::ScaleMode _m)
+	Memory::Handle<Image> Sprite::getRenderingTarget() const
 	{
-		mPlotMode = _m;
-	}
-
-	Isatronia::Rendering::ScaleMode Sprite::getRenderingMode()
-	{
-		return mPlotMode;
-	}
-
-	void Sprite::setCurrentAnimClip(std::string _key)
-	{
-		if ( mAnimList.contains(_key) )
-		{
-			mAnimationIndex = _key;
-		}
-		return;
-	}
-
-	void Sprite::finalize()
-	{
-		releaseAnimations();
-		mState = SpriteState::beforeCreate;
-		mAnimationIndex = "idle";
-		return;
-	}
-
-	void Sprite::releaseAnimations()
-	{
-		for ( auto [name, animId] : mAnimList )
-		{
-			AnimationManager::release(animId);
-		}
-		std::unordered_map<string, size_t>().swap(mAnimList);
-		return;
+		auto it = mAnimList.find(mAnimationIndex);
+		if (it == mAnimList.end())
+			throw std::logic_error("Unconfigured sprite.");
+		return it->second->getCurrentImage();
 	}
 }

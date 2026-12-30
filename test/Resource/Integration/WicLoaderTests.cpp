@@ -23,7 +23,7 @@
 
 #include "Isatronia/Resource/Animation.h"
 #include "Isatronia/Resource/Image.h"
-#include "Isatronia/Resource/WICImageLoader.h"
+
 #include "Isatronia/Resource/WICImageFactory.h"
 #include "Support/MemoryAccess.h"
 #include "Isatronia/Sprite/IfspriteSpriteLoader.h"
@@ -34,20 +34,12 @@
 
 namespace
 {
-	using Isatronia::Framework::ObserverPtr;
 	using Isatronia::Resource::Animation;
-	using Isatronia::Resource::AnimationManager;
 	using Isatronia::Resource::Image;
-	using Isatronia::Resource::ImageManager;
 	using Isatronia::Resource::RGBAInfo;
-	using Isatronia::Resource::WICImageLoader;
-	using Isatronia::Sprite::IfspriteSpriteLoader;
-	using Isatronia::Sprite::SpriteLoadResult;
-	using Isatronia::TestSupport::HasLeakedResourceSlots;
 	using Isatronia::TestSupport::CanReopenExclusively;
 	using Isatronia::TestSupport::PixelEquals;
 	using Isatronia::TestSupport::ReadBytesFromFile;
-	using Isatronia::TestSupport::ResetResourceManagers;
 	using Isatronia::TestSupport::ScopeExit;
 	using Isatronia::TestSupport::ScopedTempDir;
 	using Isatronia::TestSupport::WriteBmp24Fixture;
@@ -228,18 +220,9 @@ namespace
 		{
 			_mTempDir = std::make_unique<ScopedTempDir>("wic");
 			BuildFixtures(_mTempDir->path(), _mFixtures);
-			ResetResourceManagers();
-			ImageManager::initialize();
-			AnimationManager::initialize();
 		}
 
-		void TearDown() override
-		{
-			AnimationManager::finalize();
-			ImageManager::finalize();
-			_mTempDir.reset();
-		}
-
+		Isatronia::TestSupport::ScopedResourceManagers managers;
 		std::unique_ptr<ScopedTempDir> _mTempDir;
 		WicFixtures _mFixtures;
 	};
@@ -247,21 +230,19 @@ namespace
 
 TEST_F(WicLoaderTest, LoadPngExact)
 {
-	WICImageLoader loader;
+	auto loader = managers.root.create(Isatronia::Resource::WICImageDesc{});
 	const std::filesystem::path paths[2] = { _mFixtures.pngPath, _mFixtures.pngUpperPath };
 	for (size_t i = 0; i < 2U; ++i)
 	{
-		std::pair<size_t, Image&> loaded = loader.load(paths[i]);
-		const size_t id = loaded.first;
-		ScopeExit releaseGuard([id]() { ImageManager::release(id); });
-		ExpectExactPngImage(loaded.second, _mFixtures.pngPixels);
+		auto loaded = loader.load(paths[i]);
+		ExpectExactPngImage(*loaded, _mFixtures.pngPixels);
 	}
-	EXPECT_FALSE(HasLeakedResourceSlots(8U));
+	EXPECT_TRUE(managers.empty());
 }
 
 TEST_F(WicLoaderTest, LoadJpegOpaqueAndTolerance)
 {
-	WICImageLoader loader;
+	auto loader = managers.root.create(Isatronia::Resource::WICImageDesc{});
 	const std::pair<std::filesystem::path, const char*> cases[3] = {
 		{ _mFixtures.jpgPath, ".jpg" },
 		{ _mFixtures.jpegPath, ".jpeg" },
@@ -269,12 +250,10 @@ TEST_F(WicLoaderTest, LoadJpegOpaqueAndTolerance)
 	};
 	for (size_t i = 0; i < 3U; ++i)
 	{
-		std::pair<size_t, Image&> loaded = loader.load(cases[i].first);
-		const size_t id = loaded.first;
-		ScopeExit releaseGuard([id]() { ImageManager::release(id); });
-		ExpectJpegImage(loaded.second, cases[i].second);
+		auto loaded = loader.load(cases[i].first);
+		ExpectJpegImage(*loaded, cases[i].second);
 	}
-	EXPECT_FALSE(HasLeakedResourceSlots(8U));
+	EXPECT_TRUE(managers.empty());
 }
 
 namespace
@@ -381,22 +360,21 @@ TEST_F(WicLoaderTest, FailureNoLeak)
 {
 	const auto badCases = BadInputs(_mFixtures);
 
-	WICImageLoader loader;
+	auto loader = managers.root.create(Isatronia::Resource::WICImageDesc{});
 	for (size_t i = 0; i < 8U; ++i)
 	{
 		SCOPED_TRACE(badCases[i].second);
 		bool threw = false;
 		try
 		{
-			std::pair<size_t, Image&> unexpected = loader.load(badCases[i].first);
-			ImageManager::release(unexpected.first);
+			(void)loader.load(badCases[i].first);
 		}
 		catch (const std::exception&)
 		{
 			threw = true;
 		}
 		EXPECT_TRUE(threw);
-		EXPECT_FALSE(HasLeakedResourceSlots(16U));
+		EXPECT_TRUE(managers.empty());
 	}
 
 }
@@ -412,13 +390,11 @@ TEST_F(WicLoaderTest, UnicodePath)
 	});
 
 	{
-		WICImageLoader loader;
-		std::pair<size_t, Image&> loaded = loader.load(unicodePath);
-		const size_t id = loaded.first;
-		ScopeExit releaseGuard([id]() { ImageManager::release(id); });
-		ExpectExactPngImage(loaded.second, _mFixtures.pngPixels);
+		auto loader = managers.root.create(Isatronia::Resource::WICImageDesc{});
+		auto loaded = loader.load(unicodePath);
+		ExpectExactPngImage(*loaded, _mFixtures.pngPixels);
 	}
-	EXPECT_FALSE(HasLeakedResourceSlots(8U));
+	EXPECT_TRUE(managers.empty());
 }
 
 TEST_F(WicLoaderTest, RepeatedLoadReleaseLifecycle)
@@ -428,86 +404,28 @@ TEST_F(WicLoaderTest, RepeatedLoadReleaseLifecycle)
 	ASSERT_TRUE(WriteTextFile(clipPath, "path = " + _mFixtures.tempDir.string() + "\nframerate = 12\nanim = frame.bmp, frame.jpg, frame_upper.PNG\n"));
 	ASSERT_TRUE(WriteTextFile(spritePath, "mode = repeat\nclip idle = " + clipPath.string() + "\n"));
 
-	WICImageLoader wicLoader;
-	IfspriteSpriteLoader spriteLoader;
-
-	size_t maxImgIdWarmup = 0U;
-	size_t maxAnimIdWarmup = 0U;
-
-	for (__int32 iter = 0; iter < 50; ++iter)
+	auto wic = managers.root.create(Isatronia::Resource::WICImageDesc{});
+	auto factory = managers.root.create(Isatronia::Sprite::IfspriteSpriteDesc{});
+	std::uint32_t capacity = 0;
+	for (int iter = 0; iter < 50; ++iter)
 	{
-		std::pair<size_t, Image&> pngLoaded = wicLoader.load(_mFixtures.pngPath);
-		const size_t pngId = pngLoaded.first;
-		ScopeExit releasePng([pngId]() { ImageManager::release(pngId); });
-
-		std::pair<size_t, Image&> jpgLoaded = wicLoader.load(_mFixtures.jpgPath);
-		const size_t jpgId = jpgLoaded.first;
-		ScopeExit releaseJpg([jpgId]() { ImageManager::release(jpgId); });
-
-		SpriteLoadResult sprite = spriteLoader.load(spritePath);
-		ScopeExit releaseSprite([&sprite]()
+		SCOPED_TRACE(iter);
 		{
-			for (const auto& [name, animId] : sprite.animations)
-			{
-				(void)name;
-				AnimationManager::release(animId);
-			}
-		});
-
-		ExpectExactPngImage(pngLoaded.second, _mFixtures.pngPixels);
-		EXPECT_EQ(255, jpgLoaded.second.getImage()[0].a);
-
-		const size_t animId = sprite.animations["idle"];
-		ObserverPtr<Animation> animPtr = AnimationManager::get(animId);
-		ASSERT_NE(nullptr, animPtr.get());
-		ASSERT_EQ(3U, animPtr->getClip().size());
-		ExpectExactPngImage(*animPtr->getImageByIndex(2U), _mFixtures.pngPixels);
-
-		size_t iterMaxImgId = (pngId > jpgId) ? pngId : jpgId;
-		for (size_t imgId : animPtr->getClip())
-		{
-			if (imgId > iterMaxImgId)
-			{
-				iterMaxImgId = imgId;
-			}
+			auto png = wic.load(_mFixtures.pngPath);
+			auto jpg = wic.load(_mFixtures.jpgPath);
+			auto sprite = factory.load(spritePath);
+			auto anim = sprite->getAnimation("idle");
+			ASSERT_TRUE(anim);
+			ASSERT_EQ(3U, anim->getClip().size());
+			ExpectExactPngImage(*png, _mFixtures.pngPixels);
+			EXPECT_EQ(255, jpg->getImage()[0].a);
+			ExpectExactPngImage(*anim->getImageByIndex(2U), _mFixtures.pngPixels);
 		}
-
-		if (0 == iter)
-		{
-			maxImgIdWarmup = iterMaxImgId;
-			maxAnimIdWarmup = animId;
-		}
-		else
-		{
-			EXPECT_LE(iterMaxImgId, maxImgIdWarmup);
-			EXPECT_LE(animId, maxAnimIdWarmup);
-		}
-	}
-
-	EXPECT_FALSE(HasLeakedResourceSlots(32U));
-
-	std::vector<size_t> imgProbes;
-	for (size_t i = 0; i < maxImgIdWarmup; ++i)
-	{
-		const size_t probeId = ImageManager::alloc();
-		imgProbes.push_back(probeId);
-		EXPECT_LE(probeId, maxImgIdWarmup);
-	}
-	for (size_t probeId : imgProbes)
-	{
-		ImageManager::release(probeId);
-	}
-
-	std::vector<size_t> animProbes;
-	for (size_t i = 0; i < maxAnimIdWarmup; ++i)
-	{
-		const size_t probeId = AnimationManager::alloc();
-		animProbes.push_back(probeId);
-		EXPECT_LE(probeId, maxAnimIdWarmup);
-	}
-	for (size_t probeId : animProbes)
-	{
-		AnimationManager::release(probeId);
+		EXPECT_TRUE(managers.empty());
+		const auto current = Isatronia::Memory::Detail::Access::read(managers.memory).capacity;
+		if (!iter)
+			capacity = current;
+		EXPECT_EQ(capacity, current);
 	}
 }
 
@@ -857,10 +775,12 @@ TEST_F(WicLoaderTest, RealBitmapFailuresAndRepair)
 	Bytes masked = SinglePixelBmp(32, true);
 	masked[54] = 1;
 	ASSERT_TRUE(WriteBytesToFile(path, masked));
+	const auto generationBeforeMask = Access::read(run.mMemory).slot.generation;
 	run.begin();
 	ExpectFailure(factory, path, "unsupported BMP compression or masks");
 	EXPECT_EQ(70U, run.mTrace.bmpBytesRead);
-	run.expectFree(path, Access::read(run.mMemory).slot.generation, 0);
+	EXPECT_EQ(0U, run.mTrace.count);
+	run.expectFree(path, generationBeforeMask, 0);
 	ASSERT_TRUE(WriteBytesToFile(path, SinglePixelBmp(32, true)));
 	ExpectBitmap(*factory.load(path), 1, 1, 32, { RGBAInfo(161, 42, 3, 73) });
 }

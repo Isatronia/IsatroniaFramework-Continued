@@ -7,10 +7,8 @@
 #include "Animation.h"
 
 #include "Utils.h"
-#include "BitMap.h"
-#include "WICImageLoader.h"
+#include "ImageDecode.h"
 #include <chrono>
-#include <iostream>
 #include <fstream>
 #include <filesystem>
 #include <charconv>
@@ -48,7 +46,7 @@ namespace Isatronia::Resource
 		return;
 	}
 
-	Animation::Animation(Animation&& anim) noexcept
+	Animation::Animation(Animation&& anim)
 		: _mTimer(anim._mTimer),
 		  _mFrameDuration(anim._mFrameDuration),
 		  _mAccumulated(anim._mAccumulated),
@@ -58,22 +56,27 @@ namespace Isatronia::Resource
 		return;
 	}
 
-	Animation::~Animation()
-	{
-		deleteClip();
-		return;
-	}
-
-	const std::vector<size_t>& Animation::getClip()
+	const Animation::Clip& Animation::getClip() const noexcept
 	{
 		return _mAnimClip;
 	}
 
-	void Animation::setClip(std::vector<size_t>&& clip)
+	void Animation::setClip(Clip clip, std::optional<Framework::TimePoint> now)
 	{
-		deleteClip();
-		_mAnimClip = std::move(clip);
-		return;
+		if (clip.empty())
+			throw std::invalid_argument("Empty animation clip.");
+		for (const auto& frame : clip)
+			if (!frame)
+				throw std::invalid_argument("Missing animation frame.");
+		_mAnimClip.swap(clip);
+		resetPlayback(now ? *now : Framework::Clock::now());
+	}
+
+	void Animation::clearClip(Framework::TimePoint now)
+	{
+		Clip old;
+		old.swap(_mAnimClip);
+		resetPlayback(now);
 	}
 
 	float Animation::getFrameRate() const
@@ -119,25 +122,29 @@ namespace Isatronia::Resource
 		return;
 	}
 
-	Isatronia::Framework::ObserverPtr<Image> Animation::getImageByIndex(const size_t index)
+	Memory::Handle<Image> Animation::getImageByIndex(const size_t index)
 	{
-		return ImageManager::get(_mAnimClip[index % _mAnimClip.size()]);
+		if (_mAnimClip.empty())
+			throw std::logic_error("Unbound animation.");
+		return _mAnimClip[index % _mAnimClip.size()];
 	}
 
-	Isatronia::Framework::ObserverPtr<Image> Animation::getCurrentImage()
+	Memory::Handle<Image> Animation::getCurrentImage()
 	{
 		return getCurrentImage(Framework::Clock::now());
 	}
 
-	Isatronia::Framework::ObserverPtr<Image> Animation::getCurrentImage(Framework::TimePoint now)
+	Memory::Handle<Image> Animation::getCurrentImage(Framework::TimePoint now)
 	{
+		if (_mAnimClip.empty())
+			throw std::logic_error("Unbound animation.");
 		const Framework::Duration elapsed = _mTimer.deltaTime(now);
 		_mTimer.sign(now);
 		if ( elapsed > Framework::Duration::zero() )
 		{
 			_mAccumulated += elapsed;
 		}
-		if ( !_mAnimClip.empty() && _mFrameDuration > Framework::Duration::zero() && _mAccumulated >= _mFrameDuration )
+		if (_mAccumulated >= _mFrameDuration)
 		{
 			const unsigned __int64 steps = static_cast<unsigned __int64>( _mAccumulated / _mFrameDuration );
 			_mAccumulated -= _mFrameDuration * static_cast<Framework::Duration::rep>( steps );
@@ -145,16 +152,13 @@ namespace Isatronia::Resource
 				( static_cast<unsigned __int64>( _mIndex ) + steps ) % static_cast<unsigned __int64>( _mAnimClip.size() )
 			);
 		}
-		return ImageManager::get(_mAnimClip[_mIndex]);
+		return _mAnimClip[_mIndex];
 	}
 
 	void Animation::initialize()
 	{
 		Resource::initialize();
-		std::vector<size_t>().swap(_mAnimClip);
-		_mIndex = 0;
-		_mAccumulated = Framework::Duration::zero();
-		_mTimer.reset();
+		clearClip();
 		_mFrameDuration = DurationFromFrameRate(__DEFAULT_CLIP_FRAMERATE__);
 		return;
 	}
@@ -162,137 +166,90 @@ namespace Isatronia::Resource
 	void Animation::finalize()
 	{
 		Resource::finalize();
-		deleteClip();
+		clearClip();
 	}
 
-	void Animation::deleteClip()
+	Memory::Handle<Animation> AnimationFactory::load(const std::filesystem::path& path) const
 	{
-		try
-		{
-			for ( auto _IMG : _mAnimClip )
-			{
-				ImageManager::release(_IMG);
-			}
-		}
-		catch (const std::runtime_error&)
-		{
-			// The image factory may already be gone during manager teardown.
-		}
-		std::vector<size_t>().swap(_mAnimClip);
-		_mIndex = 0;
-		return;
+		return Detail::LoadClip(memory(), path);
 	}
 
-	std::pair<size_t, Animation&> AnimationLoader::load(std::filesystem::path path)
+	Memory::Handle<Animation> Detail::LoadClip(Memory::IFMemory& manager, const std::filesystem::path& path)
 	{
+		if (Framework::ToLower(path.extension().string()) != ".ifclip")
+			throw std::runtime_error("Expected .ifclip");
 		if ( !std::filesystem::exists(path) )
 		{
 			throw std::runtime_error("File not found (path: " + path.string() + " )");
 		}
-		std::ifstream file = std::ifstream(path.wstring());
+		std::ifstream file(path);
 		if ( !file )
 		{
 			throw std::runtime_error("File not found (path: " + path.string() + " )");
 		}
 
-		size_t animId = AnimationManager::alloc();
-		Animation& animation = *AnimationManager::get(animId);
-
-		std::vector<size_t> clip;
+		Animation animation;
+		Animation::Clip clip;
 		std::string line;
-		std::filesystem::path clipPath = std::filesystem::path(path);
-		try
+		std::filesystem::path clipPath;
+		while ( std::getline(file, line) )
 		{
-			while ( std::getline(file, line) )
+			// 处理每一行内容
+			auto [key, val] = Isatronia::Framework::SplitKeyValue(line);
+			key = Framework::Strip(key);
+			val = Framework::Strip(val);
+			if ( "path" == key )
 			{
-				// 处理每一行内容
-				auto [key, val] = Isatronia::Framework::SplitKeyValue(line);
-				key = Framework::Strip(key);
-				val = Framework::Strip(val);
-				if ( "path" == key )
+				clipPath = std::filesystem::path(val);
+				clipPath = clipPath.is_absolute() ? clipPath : std::filesystem::absolute(clipPath);
+				continue;
+			}
+			if ( "framerate" == key )
+			{
+				__int32 framerate = 0;
+				std::string_view stripedVal = Framework::Strip(val);
+				auto [ptr, ec] = std::from_chars(stripedVal.data(), stripedVal.data() + stripedVal.size(), framerate);
+				if ( std::errc{} == ec && ptr == stripedVal.data() + stripedVal.size() && 0 < framerate )
 				{
-					clipPath = std::filesystem::path(val);
-					clipPath = clipPath.is_absolute() ? clipPath : std::filesystem::absolute(clipPath);
-					continue;
+					animation.setFrameRate(static_cast<unsigned __int32>( framerate ));
 				}
-				if ( "framerate" == key )
+				else
 				{
-					__int32 framerate = 0;
-					std::string_view stripedVal = Framework::Strip(val);
-					auto [ptr, ec] = std::from_chars(stripedVal.data(), stripedVal.data() + stripedVal.size(), framerate);
-					if ( std::errc{} == ec && ptr == stripedVal.data() + stripedVal.size() && 0 < framerate )
+					animation.setFrameRate(__DEFAULT_CLIP_FRAMERATE__);
+				}
+				continue;
+			}
+			if ( "anim" == key )
+			{
+				for ( const std::string& _IMG : Framework::SplitString(val, ',') )
+				{
+					std::string_view trimmed = Framework::Strip(_IMG);
+					if ( trimmed.empty() )
 					{
-						animation.setFrameRate(static_cast<unsigned __int32>( framerate ));
+						continue;
 					}
+					std::filesystem::path p{ std::string(trimmed) };
+					std::filesystem::path framePath = p.is_absolute() ? p : clipPath / p;
+					std::error_code ec;
+					if ( !std::filesystem::exists(framePath, ec) || ec )
+					{
+						throw std::runtime_error("Animation frame file not found: " + framePath.string());
+					}
+					const std::string ext = Framework::ToLower(framePath.extension().string());
+					if (ext == ".bmp")
+						clip.push_back(LoadBitmap(manager, framePath));
+					else if (ext == ".jpg" || ext == ".jpeg" || ext == ".png")
+						clip.push_back(LoadWic(manager, framePath));
 					else
-					{
-						animation.setFrameRate(__DEFAULT_CLIP_FRAMERATE__);
-					}
-					continue;
-				}
-				if ( "anim" == key )
-				{
-					for ( const std::string& _IMG : Framework::SplitString(val, ',') )
-					{
-						std::string_view trimmed = Framework::Strip(_IMG);
-						if ( trimmed.empty() )
-						{
-							continue;
-						}
-						std::filesystem::path p{ std::string(trimmed) };
-						std::filesystem::path framePath = p.is_absolute() ? p : clipPath / p;
-						std::error_code ec;
-						if ( !std::filesystem::exists(framePath, ec) || ec )
-						{
-							throw std::runtime_error("Animation frame file not found: " + framePath.string());
-						}
-						const std::string ext = Framework::ToLower(framePath.extension().string());
-						size_t loadedImageId = 0;
-						if ( ".bmp" == ext )
-						{
-							BitmapLoader loader;
-							std::pair<size_t, Image&> loaded = loader.load(framePath);
-							loadedImageId = loaded.first;
-						}
-						else if ( ".jpg" == ext || ".jpeg" == ext || ".png" == ext )
-						{
-							WICImageLoader loader;
-							std::pair<size_t, Image&> loaded = loader.load(framePath);
-							loadedImageId = loaded.first;
-						}
-						else
-						{
-							throw std::runtime_error("Unsupported animation frame extension: " + ext);
-						}
-						try
-						{
-							clip.emplace_back(loadedImageId);
-						}
-						catch ( ... )
-						{
-							ImageManager::release(loadedImageId);
-							throw;
-						}
-					}
-					continue;
+						throw std::runtime_error("Unsupported animation frame extension: " + ext);
 				}
 			}
-			if ( clip.empty() )
-			{
-				throw std::runtime_error("Animation clip contains no frames: " + path.string());
-			}
 		}
-		catch ( ... )
-		{
-			for ( size_t _ID : clip )
-			{
-				ImageManager::release(_ID);
-			}
-			AnimationManager::release(animId);
-			throw;
-		}
+		if (file.bad())
+			throw std::runtime_error("Error reading clip: " + path.string());
+		if (clip.empty())
+			throw std::runtime_error("Animation clip contains no frames: " + path.string());
 		animation.setClip(std::move(clip));
-
-		return { animId, animation };
+		return manager.create<Animation>(std::move(animation));
 	}
 }

@@ -17,7 +17,7 @@
 
 #include "Isatronia/Resource/AseLoader.h"
 #include "Isatronia/Sprite/AseSpriteLoader.h"
-#include "Isatronia/Sprite/SpriteLoader.h"
+#include "Isatronia/Sprite/IfspriteSpriteLoader.h"
 #include "Support/ScopeExit.h"
 #include "Support/ScopedResourceManagers.h"
 #include "Support/ScopedTempDir.h"
@@ -25,37 +25,15 @@
 
 namespace
 {
-	using Isatronia::Framework::ObserverPtr;
-	using Isatronia::Resource::Animation;
-	using Isatronia::Resource::AnimationManager;
 	using Isatronia::Resource::AseDocument;
 	using Isatronia::Resource::AseLoadOptions;
 	using Isatronia::Resource::AseLoader;
 	using Isatronia::Resource::RGBAInfo;
-	using Isatronia::Sprite::AseSpriteLoader;
-	using Isatronia::Sprite::ISpriteLoader;
-	using Isatronia::Sprite::SpriteLoadOptions;
-	using Isatronia::Sprite::SpriteLoadResult;
-	using Isatronia::Sprite::SpriteLoaderFactory;
 	using Isatronia::TestSupport::ScopeExit;
 	using Isatronia::TestSupport::ScopedResourceManagers;
 	using Isatronia::TestSupport::ScopedTempDir;
 	using Isatronia::TestSupport::WriteMinimalAseFile;
 	using Isatronia::TestSupport::WriteSyntheticCharaAseFile;
-
-	class DummySpriteLoader : public ISpriteLoader
-	{
-	public:
-		SpriteLoadResult load(const std::filesystem::path&, const SpriteLoadOptions&) override
-		{
-			return SpriteLoadResult();
-		}
-
-		std::vector<std::string> getSupportedExtensions() const override
-		{
-			return { ".ase" };
-		}
-	};
 
 	AseLoadOptions MakeGreenKeyOptions()
 	{
@@ -164,20 +142,44 @@ TEST(AseLoader, RejectsMalformedMagicAndTruncatedFile)
 	EXPECT_THROW(AseLoader::load(truncatedPath), std::exception);
 }
 
-TEST(SpriteLoaderFactory, DefaultRegistrationAndDuplicateRejection)
+namespace
 {
-	SpriteLoaderFactory::getInstance().initializeDefault();
-	EXPECT_NO_THROW(SpriteLoaderFactory::getInstance().initializeDefault());
+	template<bool Keyed>
+	class CustomAse : private Isatronia::Memory::IFFactoryBase
+	{
+	public:
+		struct Desc { using Factory = CustomAse; };
 
-	EXPECT_TRUE(SpriteLoaderFactory::getInstance().isExtensionRegistered(".ase"));
-	EXPECT_TRUE(SpriteLoaderFactory::getInstance().isExtensionRegistered(".aseprite"));
-	EXPECT_TRUE(SpriteLoaderFactory::getInstance().isExtensionRegistered(".ifsprite"));
-	EXPECT_FALSE(SpriteLoaderFactory::getInstance().isExtensionRegistered(".unknown"));
+		CustomAse(Isatronia::Memory::IFMemory& manager, const Desc&) : IFFactoryBase(manager) {}
 
-	EXPECT_THROW(SpriteLoaderFactory::getInstance().load("missing_sprite.unknown"), std::exception);
-	EXPECT_THROW(
-		SpriteLoaderFactory::getInstance().registerLoader(std::make_unique<DummySpriteLoader>()),
-		std::exception);
+		auto load(const std::filesystem::path& path) const
+		{
+			namespace Assembly = Isatronia::Sprite::Detail;
+			return Assembly::PublishSprite(memory(),
+				Assembly::LoadAse(memory(), path, { Keyed, RGBAInfo(0, 255, 0, 255) }));
+		}
+	};
+}
+
+TEST(SpriteFactories, IndependentFormatSelection)
+{
+	ScopedResourceManagers managers;
+	ScopedTempDir temp("explicit_ase");
+	const auto path = temp.path() / "sprite.aseprite";
+	ASSERT_TRUE(WriteMinimalAseFile(path, 100));
+	const auto custom = temp.path() / "custom.ase";
+	ASSERT_TRUE(WriteSyntheticCharaAseFile(custom));
+	auto raw = managers.root.create(CustomAse<false>::Desc{}).load(custom);
+	auto keyed = managers.root.create(CustomAse<true>::Desc{}).load(custom);
+	EXPECT_EQ(255, raw->getRenderingTarget()->getImage()[0].a);
+	EXPECT_EQ(0, keyed->getRenderingTarget()->getImage()[0].a);
+	auto first = managers.root.create(Isatronia::Sprite::AseSpriteDesc{});
+	auto second = managers.root.create(Isatronia::Sprite::AseSpriteDesc{});
+	auto a = first.load(path);
+	auto b = second.load(path);
+	EXPECT_NE(a.id(), b.id());
+	EXPECT_THROW(first.load("missing.unknown"), std::runtime_error);
+	EXPECT_THROW(managers.root.create(Isatronia::Sprite::IfspriteSpriteDesc{}).load(path), std::runtime_error);
 }
 
 TEST_P(AseSpriteDurations, PreservesOrDefaultsDuration)
@@ -189,23 +191,9 @@ TEST_P(AseSpriteDurations, PreservesOrDefaultsDuration)
 	const std::filesystem::path asePath = tempDir.path() / ("dur_" + std::to_string(tc.inputMs) + ".ase");
 	ASSERT_TRUE(WriteMinimalAseFile(asePath, tc.inputMs));
 
-	AseSpriteLoader loader;
-	SpriteLoadResult result = loader.load(asePath);
-	ScopeExit resultCleanup([&result]()
-	{
-		for (const auto& [clipName, animationId] : result.animations)
-		{
-			(void)clipName;
-			AnimationManager::release(animationId);
-		}
-	});
-
-	ASSERT_FALSE(result.defaultClip.empty());
-	ASSERT_NE(result.animations.end(), result.animations.find(result.defaultClip));
-
-	const size_t animationId = result.animations.at(result.defaultClip);
-	ObserverPtr<Animation> animation = AnimationManager::get(animationId);
-	ASSERT_TRUE(animation.isValid());
+	auto sprite = managers.root.create(Isatronia::Sprite::AseSpriteDesc{}).load(asePath);
+	auto animation = sprite->getAnimation("animation");
+	ASSERT_TRUE(animation);
 
 	const __int64 actualMs = std::chrono::duration_cast<std::chrono::milliseconds>(animation->getFrameDuration()).count();
 	std::cout << "ASE_DURATION input_ms=" << tc.inputMs << " actual_ms=" << actualMs << std::endl;

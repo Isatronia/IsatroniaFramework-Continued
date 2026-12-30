@@ -58,6 +58,7 @@
 // Sprite
 //------------------------------------------------------------
 #include "Sprite.h"
-#include "SpriteLoader.h"
+#include "Sprite/AseSpriteLoader.h"
+#include "Sprite/IfspriteSpriteLoader.h"
 
 
