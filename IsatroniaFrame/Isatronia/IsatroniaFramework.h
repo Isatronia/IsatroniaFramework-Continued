@@ -4,7 +4,6 @@
 // Framework
 //------------------------------------------------------------
 #include "Coroutine.h"
-#include "Framework/IFMemory.h"
 #include "Memory/IFMemory.h"
 #include "Memory/Factory.h"
 #include "IFPhysics.h"
@@ -47,12 +46,12 @@
 //------------------------------------------------------------
 #include "AseLoader.h"
 #include "Animation.h"
-#include "BitMap.h"
+#include "BitmapFactory.h"
 #include "Image.h"
 #include "ImageInfo.h"
 #include "Resource.h"
 #include "RGBInfo.h"
-#include "WICImageLoader.h"
+#include "WICImageFactory.h"
 
 //------------------------------------------------------------
 // Sprite

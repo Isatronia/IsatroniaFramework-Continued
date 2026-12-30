@@ -78,7 +78,6 @@ add_library(IsatroniaFrame STATIC
     Isatronia/Rendering/RenderTypes.h
     Isatronia/Resource/Animation.h
     Isatronia/Resource/AseLoader.h
-    Isatronia/Resource/BitMap.h
     Isatronia/Resource/Image.h
     Isatronia/Resource/ImageInfo.h
     Isatronia/Resource/Resource.h
@@ -86,9 +85,7 @@ add_library(IsatroniaFrame STATIC
     Isatronia/Resource/RGBInfo.h
     Isatronia/Resource/BitmapFactory.h
     Isatronia/Resource/ImageDecode.h
-    Isatronia/Resource/LegacyImageLoader.h
     Isatronia/Resource/WICImageFactory.h
-    Isatronia/Resource/WICImageLoader.h
     Isatronia/Sprite/AseSpriteLoader.h
     Isatronia/Sprite/IfspriteSpriteLoader.h
     Isatronia/Sprite/Sprite.h

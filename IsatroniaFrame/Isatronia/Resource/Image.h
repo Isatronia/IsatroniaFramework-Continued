@@ -26,8 +26,6 @@ namespace Isatronia::Resource
 		virtual ~Image();
 		// functions for public access
 	public:
-		virtual void [[deprecated("Image should load through ImageLoader")]] loadImage(const char* fileName);
-		// load image from file.
 		virtual void unloadImage();
 		virtual RGBAInfo& getPixelRGBA(__int32 x, __int32 y);
 

@@ -178,7 +178,9 @@ TEST(SpriteFactories, IndependentFormatSelection)
 	auto a = first.load(path);
 	auto b = second.load(path);
 	EXPECT_NE(a.id(), b.id());
-	EXPECT_THROW(first.load("missing.unknown"), std::runtime_error);
+	const auto unknown = temp.path() / "valid.unknown";
+	ASSERT_TRUE(std::filesystem::copy_file(path, unknown));
+	EXPECT_THROW(first.load(unknown), std::runtime_error);
 	EXPECT_THROW(managers.root.create(Isatronia::Sprite::IfspriteSpriteDesc{}).load(path), std::runtime_error);
 }
 

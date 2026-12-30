@@ -25,7 +25,7 @@
 
 namespace
 {
-	using Isatronia::Framework::ObserverPtr;
+	using Isatronia::Rendering::ImageInput;
 	using Isatronia::Rendering::D3D12Backend;
 	using Isatronia::Rendering::DDBackend;
 	using Isatronia::Rendering::FramePresentStatus;
@@ -116,13 +116,13 @@ namespace
 			context.beginFrame();
 			ASSERT_EQ(ReadbackRequestResult::Accepted, context.requestNextFrameReadback());
 			// Equal pixel count but transposed dimensions. Neither input may cover the marker.
-			context.submit({ ObserverPtr<Image>(&marker), {} });
-			ASSERT_FALSE(context.submit({ ObserverPtr<Image>(&first), ObserverPtr<Image>(&wrongSize), progress }, {}));
-			context.submit({ ObserverPtr<Image>(&backgrounds), { 2, 1, 0, 0 } });
-			context.submit({ ObserverPtr<Image>(&white), { 2, 2, 0, 0 } });
+			context.submit({ ImageInput::borrow(marker), {} });
+			ASSERT_FALSE(context.submit({ ImageInput::borrow(first), ImageInput::borrow(wrongSize), progress }, {}));
+			context.submit({ ImageInput::borrow(backgrounds), { 2, 1, 0, 0 } });
+			context.submit({ ImageInput::borrow(white), { 2, 2, 0, 0 } });
 			for (LONG y = 1; 3 >= y; ++y)
 			{
-				ASSERT_TRUE(context.submit({ ObserverPtr<Image>(&a), ObserverPtr<Image>(&b), progress }, { 2, y, 0, 0 }));
+				ASSERT_TRUE(context.submit({ ImageInput::borrow(a), ImageInput::borrow(b), progress }, { 2, y, 0, 0 }));
 			}
 			context.present();
 			context.endFrame();
@@ -202,7 +202,6 @@ namespace
 {
 	using Isatronia::Memory::IFMemory;
 	using Isatronia::Memory::ObjectID;
-	using Isatronia::Rendering::ImageInput;
 	using Isatronia::TestSupport::ImageLifetime;
 
 	struct AppImages

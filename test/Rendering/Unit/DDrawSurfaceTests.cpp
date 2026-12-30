@@ -16,7 +16,7 @@
 
 namespace
 {
-	using Isatronia::Framework::ObserverPtr;
+	using Isatronia::Rendering::ImageInput;
 	using Isatronia::Rendering::DDrawSurface;
 	using Isatronia::Rendering::ScaleMode;
 	using Isatronia::Resource::Image;
@@ -262,7 +262,7 @@ TEST(DDrawSurface, ClipsFixedImagesBeforeAddressingEveryFormat)
 	const RGBAInfo second(111, 11, 222);
 	const RGBAInfo last(91, 190, 3);
 	Image image = MakeImage(3, 2, { first, second, last, last, first, second });
-	const ObserverPtr<Image> source(&image);
+	const auto source = ImageInput::borrow(image);
 	for (const Layout& _LAYOUT : g_layouts)
 	{
 		for (LONG _PITCH : { 23, -23 })
@@ -300,7 +300,7 @@ TEST(DDrawSurface, DrawsFixedColumnWithBothPitchDirections)
 		ASSERT_TRUE(view);
 		view->clear();
 		buffer.expectBlack();
-		view->draw({ ObserverPtr<Image>(&image), { 1, 1, 2, 131 } });
+		view->draw({ ImageInput::borrow(image), { 1, 1, 2, 131 } });
 		for (LONG i = 0; i < 3; ++i)
 		{
 			buffer.expectPixel(1, 1 + i, colors[i]);
@@ -319,7 +319,7 @@ TEST(DDrawSurface, ClipsFullSignedRangeWithoutLosingSampleOrigin)
 	auto view = DDrawSurface::fromLock(buffer.mDesc, buffer.mBounds);
 	ASSERT_TRUE(view);
 	const RECT full{ g_low, g_low, g_high, g_high };
-	view->draw({ ObserverPtr<Image>(&image), full, ScaleMode::Repeat });
+	view->draw({ ImageInput::borrow(image), full, ScaleMode::Repeat });
 	for (LONG y = 0; y < 2; ++y)
 	{
 		// 2^31 mod 3 = 2.
@@ -328,7 +328,7 @@ TEST(DDrawSurface, ClipsFullSignedRangeWithoutLosingSampleOrigin)
 		buffer.expectPixel(2, y, blue);
 	}
 	buffer.check(*view);
-	view->draw({ ObserverPtr<Image>(&image), full, ScaleMode::Stretch });
+	view->draw({ ImageInput::borrow(image), full, ScaleMode::Stretch });
 	for (LONG y = 0; y < 2; ++y)
 	{
 		for (LONG x = 0; x < 3; ++x)

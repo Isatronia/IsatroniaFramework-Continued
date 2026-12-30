@@ -4,7 +4,8 @@
 // Copyright (c) Ishgrina. All rights reserved.
 // Licensed under the MIT License.
 //--------------------------------------------------------------------------------------
-#include "BitMap.h"
+#include "../Framework/Utils.h"
+#include <fstream>
 #include "BitmapFactory.h"
 #include "ImageDecode.h"
 #include <array>
@@ -95,23 +96,5 @@ namespace Isatronia::Resource
 	Memory::Handle<Image> BitmapFactory::load(const std::filesystem::path& _PATH) const
 	{
 		return Detail::LoadBitmap(memory(), _PATH);
-	}
-
-	std::pair<size_t, Image&> BitmapLoader::load(std::filesystem::path path)
-	{
-		Detail::DecodedImage decoded = DecodeBitmap(path);
-		const size_t id = ImageManager::alloc();
-		try
-		{
-			Image& image = *ImageManager::get(id);
-			image.setId(id);
-			Detail::InitializeImage(image, std::move(decoded));
-			return { id, image };
-		}
-		catch (...)
-		{
-			ImageManager::release(id);
-			throw;
-		}
 	}
 }

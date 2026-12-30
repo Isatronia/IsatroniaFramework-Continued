@@ -17,7 +17,7 @@
 
 namespace
 {
-	using Isatronia::Framework::ObserverPtr;
+	using Isatronia::Rendering::ImageInput;
 	using Isatronia::Rendering::DDBackend;
 	using Isatronia::Rendering::FramePresentStatus;
 	using Isatronia::Rendering::FrameTimingRecord;
@@ -173,7 +173,7 @@ namespace
 
 		void submit(LONG _X, LONG _Y)
 		{
-			mContext.submit({ ObserverPtr<Image>(&mImage), { _X, _Y, 0, 0 } });
+			mContext.submit({ ImageInput::borrow(mImage), { _X, _Y, 0, 0 } });
 		}
 
 		void capture(bool draw)

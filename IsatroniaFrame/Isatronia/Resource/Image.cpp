@@ -39,9 +39,8 @@ namespace Isatronia::Resource
 	// ---------------------------------------------------
 	// Constructors
 	// ---------------------------------------------------
-	Image::Image()
+	Image::Image() : mIsLoaded(false), _mRevision(AllocateImageRevision())
 	{
-		initialize();
 	}
 
 	Image::~Image()
@@ -50,13 +49,6 @@ namespace Isatronia::Resource
 		if (Memory::Detail::g_creationTrace)
 			++Memory::Detail::g_creationTrace->imageDestructions;
 #endif
-		finalize();
-		return;
-	}
-
-	void Image::loadImage(const char* fileName)
-	{
-		return;
 	}
 
 	void Image::unloadImage()

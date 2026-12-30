@@ -23,7 +23,7 @@
 
 namespace
 {
-	using Isatronia::Framework::ObserverPtr;
+	using Isatronia::Rendering::ImageInput;
 	using Isatronia::Framework::TimePoint;
 	using Isatronia::Rendering::BackendCapability;
 	using Isatronia::Rendering::BackendType;
@@ -107,7 +107,7 @@ TEST_F(RenderingContextTest, FiltersInvalidInputsAndPreservesOrder)
 	FillImage(negativeHeight, 1, -1);
 	FillImage(shortPixels, 1, 2);
 	FillImage(overflow, 65536, 65536);
-	const ObserverPtr<Image> valid(&image);
+	const auto valid = ImageInput::borrow(image);
 	const RECT rect{ 0, 0, 8, 8 };
 	const RECT empty{ 3, 4, 3, 4 };
 	unsigned __int32 batches = 0;
@@ -134,7 +134,7 @@ TEST_F(RenderingContextTest, FiltersInvalidInputsAndPreservesOrder)
 	mContext.drawDebugText(2, 3, L"first");
 	for (Image* _IMAGE : std::array<Image*, 6>{ nullptr, &unloaded, &zeroWidth, &negativeHeight, &shortPixels, &overflow })
 	{
-		mContext.submit({ ObserverPtr<Image>(_IMAGE), rect, ScaleMode::Fixed });
+		mContext.submit({ _IMAGE ? ImageInput::borrow(*_IMAGE) : ImageInput{}, rect, ScaleMode::Fixed });
 	}
 	mContext.submit({ valid, empty, ScaleMode::Repeat });
 	mContext.submit({ valid, rect, ScaleMode::Repeat });
@@ -153,7 +153,7 @@ TEST_F(RenderingContextTest, CrossfadeCopiesValuesInOneOrderedSlot)
 	Image first, second;
 	FillImage(first);
 	FillImage(second);
-	Crossfade effect{ ObserverPtr<Image>(&first), ObserverPtr<Image>(&second), 0.25 };
+	Crossfade effect{ ImageInput::borrow(first), ImageInput::borrow(second), 0.25 };
 	RECT destination{ 2, 3, 8, 9 };
 	Isatronia::Rendering::IRenderingContext& context = mContext;
 	context.submit({ effect.first, destination });
@@ -188,17 +188,17 @@ TEST_F(RenderingContextTest, RejectsInvalidPairsBeforeClampingEvenAtEndpoints)
 	FillImage(shortPixels, 2, 1);
 	Isatronia::TestSupport::PopulateSolidImage(wide, 2, 1, 1, 2, 3, 255);
 	Isatronia::TestSupport::PopulateSolidImage(tall, 1, 2, 3, 2, 1, 255);
-	const ObserverPtr<Image> valid(&first);
-	const ObserverPtr<Image> horizontal(&wide);
-	const ObserverPtr<Image> vertical(&tall);
+	const auto valid = ImageInput::borrow(first);
+	const auto horizontal = ImageInput::borrow(wide);
+	const auto vertical = ImageInput::borrow(tall);
 
 	mContext.submit({ valid, {} });
 	EXPECT_FALSE(mContext.submit({ valid, horizontal, 0.0 }, {}));
 	EXPECT_FALSE(mContext.submit({ vertical, valid, 1.0 }, {}));
 	EXPECT_FALSE(mContext.submit({ horizontal, vertical, -1.0 }, {}));
-	EXPECT_FALSE(mContext.submit({ ObserverPtr<Image>(&shortPixels), horizontal, 2.0 }, {}));
-	EXPECT_FALSE(mContext.submit({ valid, ObserverPtr<Image>(&unloaded), 0.5 }, {}));
-	EXPECT_FALSE(mContext.submit({ ObserverPtr<Image>(), valid, 0.5 }, {}));
+	EXPECT_FALSE(mContext.submit({ ImageInput::borrow(shortPixels), horizontal, 2.0 }, {}));
+	EXPECT_FALSE(mContext.submit({ valid, ImageInput::borrow(unloaded), 0.5 }, {}));
+	EXPECT_FALSE(mContext.submit({ ImageInput(), valid, 0.5 }, {}));
 	EXPECT_FALSE(mContext.submit({ valid, valid, std::numeric_limits<double>::quiet_NaN() }, {}));
 	ASSERT_TRUE(mContext.submit({ horizontal, horizontal, -1.0 }, {}));
 	ASSERT_TRUE(mContext.submit({ vertical, vertical, 2.0 }, {}));
@@ -221,7 +221,7 @@ TEST_F(RenderingContextTest, CrossfadeBorrowEndsOnConsumptionDiscardOrStop)
 	Image first, second;
 	FillImage(first);
 	FillImage(second);
-	const Crossfade effect{ ObserverPtr<Image>(&first), ObserverPtr<Image>(&second), 0.5 };
+	const Crossfade effect{ ImageInput::borrow(first), ImageInput::borrow(second), 0.5 };
 	unsigned __int32 batches = 0;
 	mBackend->mOnBatch = [&](const RenderBatch& _BATCH)
 	{
@@ -267,7 +267,7 @@ TEST_F(RenderingContextTest, SubmissionsDuringFailedPresentationSurviveFinalizat
 	start();
 	Image image;
 	FillImage(image);
-	const ObserverPtr<Image> valid(&image);
+	const auto valid = ImageInput::borrow(image);
 	std::binary_semaphore detached(0);
 	std::binary_semaphore submitted(0);
 	mBackend->mDeferPresentation = true;
@@ -333,7 +333,7 @@ TEST_F(RenderingContextTest, ThrowingPresentDiscardsOnlyTheDetachedBatch)
 		if (1U == calls)
 		{
 			EXPECT_TRUE(_BATCH.captureReadback);
-			mContext.submit({ ObserverPtr<Image>(&nextImage), rect, ScaleMode::Fixed });
+			mContext.submit({ ImageInput::borrow(nextImage), rect, ScaleMode::Fixed });
 			mContext.drawDebugText(2, 3, L"next");
 			EXPECT_EQ(ReadbackRequestResult::Accepted, mContext.requestNextFrameReadback());
 			throw std::bad_alloc();
@@ -353,7 +353,7 @@ TEST_F(RenderingContextTest, ThrowingPresentDiscardsOnlyTheDetachedBatch)
 	};
 
 	mContext.beginFrame();
-	mContext.submit({ ObserverPtr<Image>(&oldImage), rect, ScaleMode::Fixed });
+	mContext.submit({ ImageInput::borrow(oldImage), rect, ScaleMode::Fixed });
 	mContext.drawDebugText(0, 0, L"discard");
 	ASSERT_EQ(ReadbackRequestResult::Accepted, mContext.requestNextFrameReadback());
 	mNow += std::chrono::milliseconds(1);
@@ -556,7 +556,7 @@ TEST_F(RenderingContextTest, FailedAndStoppedFramesDoNotReplayBorrowedInputs)
 {
 	auto image = std::make_unique<Image>();
 	FillImage(*image);
-	const ObserverPtr<Image> input(image);
+	const auto input = ImageInput::borrow(*image);
 	const auto submit = [&]()
 	{
 		mContext.submit({ input, { 1, 1, 2, 2 }, ScaleMode::Fixed });
@@ -743,7 +743,6 @@ TEST_F(RenderingContextTest, PreservesLockFailureWhenSurfaceBecomesUnavailable)
 
 TEST_F(RenderingContextTest, ManagedInputsHoldOneOwnerPerUseUntilDeferredConsumption)
 {
-	using Isatronia::Rendering::ImageInput;
 	Isatronia::Memory::IFMemory memory;
 	Isatronia::TestSupport::ImageLifetime trace;
 	start();

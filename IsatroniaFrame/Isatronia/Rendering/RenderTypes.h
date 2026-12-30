@@ -11,7 +11,6 @@
 //--------------------------------------------------------------------------------------
 #pragma once
 
-#include "../Framework/IFMemory.h"
 #include "../Framework/Timer.h"
 #include "../Memory/IFMemory.h"
 #include "../Resource/Image.h"
@@ -48,9 +47,6 @@ namespace Isatronia::Rendering {
 		ImageInput(Memory::Handle<const Resource::Image> _IMAGE) noexcept : _mOwner(std::move(_IMAGE)) {}
 
 		ImageInput(Memory::Handle<Resource::Image> _IMAGE) noexcept : _mOwner(std::move(_IMAGE)) {}
-
-		// Compatibility for existing borrowed submissions.
-		ImageInput(const Framework::ObserverPtr<Resource::Image>& _IMAGE) : _mExternal(_IMAGE.get()) {}
 
 		[[nodiscard]] static ImageInput borrow(const Resource::Image& _IMAGE) noexcept
 		{

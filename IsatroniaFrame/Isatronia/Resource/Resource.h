@@ -24,9 +24,8 @@ namespace Isatronia::Resource
 	class Resource
 	{
 	public:
-		Resource()
+		Resource() : mResourceID(0), mResourceName(1, '\0'), mResourceType(ResourceType::none)
 		{
-			initialize();
 		}
 		Resource(std::string resourceName)
 		{

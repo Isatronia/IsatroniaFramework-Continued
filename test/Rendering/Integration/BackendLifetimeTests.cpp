@@ -10,7 +10,7 @@
 #include "Isatronia/Rendering/DDBackend.h"
 #include "Isatronia/Rendering/RenderingContext.h"
 #include "Support/ScopeExit.h"
-#include "Support/ScopedResourceManagers.h"
+#include "Support/ImageLifetime.h"
 #include "Support/SyntheticImageBuilder.h"
 #include "Support/TestApps.h"
 
@@ -25,12 +25,10 @@ namespace
 	using Isatronia::Rendering::ReadbackImage;
 	using Isatronia::Rendering::ReadbackRequestResult;
 	using Isatronia::Rendering::RenderingContext;
-	using Isatronia::Resource::ImageManager;
 	using Isatronia::TestSupport::CreateManagedSolidImage;
 	using Isatronia::TestSupport::PixelRgba;
 	using Isatronia::TestSupport::PixelsEqual;
 	using Isatronia::TestSupport::ReadPixel;
-	using Isatronia::TestSupport::ScopedImageManager;
 	using Isatronia::TestSupport::ScopeExit;
 	using Isatronia::TestSupport::TimingRecordFailed;
 	using Isatronia::TestSupport::TimingRecordSucceeded;
@@ -83,7 +81,9 @@ namespace
 
 	void CheckLifetime(std::unique_ptr<Isatronia::Rendering::IRenderBackend> backend)
 	{
-		ScopedImageManager images;
+		Isatronia::Memory::IFMemory memory;
+		Isatronia::Memory::Detail::Access::limit(memory, 1, 8, 8);
+		Isatronia::TestSupport::ImageLifetime trace;
 		const HWND window = CreateWindowExW(WS_EX_NOACTIVATE, L"STATIC", L"", WS_POPUP,
 			0, 0, 12, 5, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
 		ASSERT_NE(nullptr, window);
@@ -104,33 +104,45 @@ namespace
 		};
 
 		// Leave the first capture unread. Reuse its slot for a different pixel on the failed attempt.
-		const size_t id = CreateManagedSolidImage(1, 1, 255, 0, 0, 255);
+		auto image = CreateManagedSolidImage(memory, 1, 1, 255, 0, 0, 255);
+		auto id = image.id();
 		ASSERT_EQ(ReadbackRequestResult::Accepted, context.requestNextFrameReadback());
 		context.beginFrame();
-		context.submit({ ImageManager::get(id), { 1, 2, 2, 3 } });
+		context.submit({ image, { 1, 2, 2, 3 } });
+		image.reset();
+		trace.check(memory, id, 1, 0);
 		context.present();
-		ImageManager::release(id);
+		trace.check(memory, id, 0, 1);
 		finish(S_OK);
 
-		ASSERT_EQ(id, CreateManagedSolidImage(1, 1, 0, 255, 0, 255));
+		image = CreateManagedSolidImage(memory, 1, 1, 0, 255, 0, 255);
+		ASSERT_NE(id, image.id());
+		ASSERT_EQ(Isatronia::Memory::Detail::Index(id), Isatronia::Memory::Detail::Index(image.id()));
+		id = image.id();
 		ASSERT_EQ(ReadbackRequestResult::Accepted, context.requestNextFrameReadback());
 		context.beginFrame();
-		context.submit({ ImageManager::get(id), { 3, 2, 4, 3 } });
+		context.submit({ image, { 3, 2, 4, 3 } });
+		image.reset();
+		trace.check(memory, id, 1, 0);
 		context.present();
-		ImageManager::release(id);
-		ASSERT_EQ(nullptr, ImageManager::get(id).get());
+		trace.check(memory, id, 0, 1);
 		ReadbackImage stale;
 		EXPECT_FALSE(context.takeLastReadback(stale));
 
 		// This command and request cross the cutoff, even for the deferred DDraw failure.
-		ASSERT_EQ(id, CreateManagedSolidImage(1, 1, 0, 0, 255, 255));
+		image = CreateManagedSolidImage(memory, 1, 1, 0, 0, 255, 255);
+		ASSERT_NE(id, image.id());
+		ASSERT_EQ(Isatronia::Memory::Detail::Index(id), Isatronia::Memory::Detail::Index(image.id()));
+		id = image.id();
 		ASSERT_EQ(ReadbackRequestResult::Accepted, context.requestNextFrameReadback());
-		context.submit({ ImageManager::get(id), { 5, 2, 6, 3 } });
+		context.submit({ image, { 5, 2, 6, 3 } });
+		image.reset();
+		trace.check(memory, id, 1, 0);
 		finish(E_ABORT);
 		EXPECT_FALSE(context.takeLastReadback(stale));
 		context.beginFrame();
 		context.present();
-		ImageManager::release(id);
+		trace.check(memory, id, 0, 1);
 		finish(S_OK);
 		ASSERT_NO_FATAL_FAILURE(CheckImage(context, 5, { 0, 0, 255, 255 }));
 
@@ -139,19 +151,27 @@ namespace
 		context.beginFrame();
 		context.present();
 		finish(S_OK);
-		ASSERT_EQ(id, CreateManagedSolidImage(1, 1, 255, 255, 0, 255));
+		image = CreateManagedSolidImage(memory, 1, 1, 255, 255, 0, 255);
+		ASSERT_NE(id, image.id());
+		ASSERT_EQ(Isatronia::Memory::Detail::Index(id), Isatronia::Memory::Detail::Index(image.id()));
+		id = image.id();
 		ASSERT_EQ(ReadbackRequestResult::Accepted, context.requestNextFrameReadback());
 		context.beginFrame();
-		context.submit({ ImageManager::get(id), { 7, 2, 8, 3 } });
+		context.submit({ image, { 7, 2, 8, 3 } });
+		image.reset();
+		trace.check(memory, id, 1, 0);
 		context.stop();
-		ImageManager::release(id);
+		trace.check(memory, id, 0, 1);
 		context.endFrame();
 		EXPECT_EQ(4ULL, context.lastFrameTiming().frameIndex);
 		EXPECT_EQ(ReadbackRequestResult::Unavailable, context.requestNextFrameReadback());
 		EXPECT_FALSE(context.takeLastReadback(stale));
 
 		// Restart directly. A stopped present here would drain a mistakenly retained batch.
-		ASSERT_EQ(id, CreateManagedSolidImage(1, 1, 255, 0, 255, 255));
+		image = CreateManagedSolidImage(memory, 1, 1, 255, 0, 255, 255);
+		ASSERT_NE(id, image.id());
+		ASSERT_EQ(Isatronia::Memory::Detail::Index(id), Isatronia::Memory::Detail::Index(image.id()));
+		id = image.id();
 		context.initialize(window, 12, 5);
 		ASSERT_EQ(ReadbackRequestResult::Accepted, context.requestNextFrameReadback());
 		context.beginFrame();
@@ -161,9 +181,11 @@ namespace
 
 		ASSERT_EQ(ReadbackRequestResult::Accepted, context.requestNextFrameReadback());
 		context.beginFrame();
-		context.submit({ ImageManager::get(id), { 9, 2, 10, 3 } });
+		context.submit({ image, { 9, 2, 10, 3 } });
+		image.reset();
+		trace.check(memory, id, 1, 0);
 		context.present();
-		ImageManager::release(id);
+		trace.check(memory, id, 0, 1);
 		finish(S_OK);
 		ASSERT_NO_FATAL_FAILURE(CheckImage(context, 9, { 255, 0, 255, 255 }));
 		ASSERT_EQ(ReadbackRequestResult::Accepted, context.requestNextFrameReadback());

@@ -4,7 +4,6 @@
 // Copyright (c) Ishgrina. All rights reserved.
 // Licensed under the MIT License.
 //--------------------------------------------------------------------------------------
-#include "WICImageLoader.h"
 #include "WICImageFactory.h"
 #include "ImageDecode.h"
 #include "../Framework/Utils.h"
@@ -53,7 +52,7 @@ namespace Isatronia::Resource
 				}
 				else if (RPC_E_CHANGED_MODE != hr)
 				{
-					ThrowIfFailed(hr, "CoInitializeEx failed in WICImageLoader");
+					ThrowIfFailed(hr, "CoInitializeEx failed in WICImageFactory");
 				}
 				return;
 			}
@@ -86,7 +85,7 @@ namespace Isatronia::Resource
 			{
 				return GUID_ContainerFormatPng;
 			}
-			throw std::runtime_error("Unsupported image extension for WICImageLoader: " + _EXT);
+			throw std::runtime_error("Unsupported image extension for WICImageFactory: " + _EXT);
 		}
 
 		using Detail::DecodedImage;
@@ -249,29 +248,5 @@ namespace Isatronia::Resource
 	Memory::Handle<Image> WICImageFactory::load(const std::filesystem::path& _PATH) const
 	{
 		return Detail::LoadWic(memory(), _PATH);
-	}
-
-	std::pair<size_t, Image&> WICImageLoader::load(std::filesystem::path path)
-	{
-		DecodedImage decoded = DecodeWic(path);
-		const size_t imageId = ImageManager::alloc();
-		try
-		{
-			Image& image = *ImageManager::get(imageId);
-			image.unloadImage();
-			image.setId(imageId);
-			InitializeImage(image, std::move(decoded));
-			return { imageId, image };
-		}
-		catch (...)
-		{
-			Framework::obs_ptr<Image> imagePtr = ImageManager::get(imageId);
-			if (nullptr != imagePtr.get())
-			{
-				imagePtr->unloadImage();
-			}
-			ImageManager::release(imageId);
-			throw;
-		}
 	}
 }

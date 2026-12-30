@@ -6,7 +6,6 @@
 //--------------------------------------------------------------------------------------
 #pragma once
 
-#include "Isatronia/Resource/LegacyImageLoader.h"
 #include "Isatronia/Memory/Factory.h"
 #include "MemoryAccess.h"
 
@@ -43,25 +42,6 @@ namespace Isatronia::TestSupport
 					return false;
 			}
 			return true;
-		}
-	};
-
-	class ScopedImageManager
-	{
-	public:
-		ScopedImageManager()
-		{
-			Isatronia::Resource::ImageManager::initialize();
-			return;
-		}
-
-		ScopedImageManager(const ScopedImageManager&) = delete;
-		ScopedImageManager& operator=(const ScopedImageManager&) = delete;
-
-		~ScopedImageManager()
-		{
-			Isatronia::Resource::ImageManager::finalize();
-			return;
 		}
 	};
 }

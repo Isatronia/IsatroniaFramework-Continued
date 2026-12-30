@@ -469,11 +469,37 @@ TEST(SpriteMixedClip, RollbackRecyclesImageAndAnimationSlots)
 		auto clips = managers.root.create(Isatronia::Resource::AnimationDesc{});
 		EXPECT_THROW(clips.load(clipCases[i].first), std::exception);
 		EXPECT_TRUE(managers.empty());
+		{
+			auto retry = clips.load(okClipPath);
+			ASSERT_EQ(2U, retry->getClip().size());
+			EXPECT_NE(retry->getImageByIndex(0).id(), retry->getImageByIndex(1).id());
+			EXPECT_EQ(2U, managers.live<Image>());
+			EXPECT_EQ(1U, managers.live<Animation>());
+		}
+		EXPECT_TRUE(managers.empty());
 	}
 
 	ScopedResourceManagers managers;
 	auto sprites = managers.root.create(Isatronia::Sprite::IfspriteSpriteDesc{});
+	Isatronia::Memory::Detail::Access::limit(managers.memory, 6, 4095, 32);
 	EXPECT_THROW(sprites.load(spriteRollbackPath), std::exception);
+	EXPECT_TRUE(managers.empty());
+
+	// Repair the second clip and hold the full original probe population at once.
+	ASSERT_TRUE(WriteTextFile(badJpgClipPath, basePathLine + "anim = frame.png\n"));
+	{
+		auto retry = sprites.load(spriteRollbackPath);
+		auto first = retry->getAnimation("ok");
+		auto second = retry->getAnimation("bad");
+		ASSERT_TRUE(first && second);
+		EXPECT_EQ(3U, managers.live<Image>());
+		EXPECT_EQ(2U, managers.live<Animation>());
+		std::set<Isatronia::Memory::ObjectID> ids{ retry.id(), first.id(), second.id() };
+		for (const auto& clip : { first, second })
+			for (const auto& frame : clip->getClip())
+				EXPECT_TRUE(ids.insert(frame.id()).second);
+		EXPECT_EQ(6U, ids.size());
+	}
 	EXPECT_TRUE(managers.empty());
 }
 
@@ -624,6 +650,22 @@ TEST(SpriteOwnership, ConcurrentOptionsAndManagers)
 		auto factory = other.root.create(AseSpriteDesc{});
 		gate.arrive_and_wait();
 		EXPECT_THROW(factory.load(dir.path() / "missing.ase"), std::exception);
+		EXPECT_TRUE(other.empty());
+		Support::ClipFiles files;
+		ASSERT_NO_FATAL_FAILURE(files.write(true));
+		std::filesystem::resize_file(files.blue, std::filesystem::file_size(files.blue) - 1);
+		auto config = other.root.create(IfspriteSpriteDesc{});
+		unsigned __int32 released = 0;
+		Support::ImageLifetime trace;
+		trace.mOnRelease = [&released]() { ++released; };
+		EXPECT_THROW(config.load(files.config), std::exception);
+		EXPECT_EQ(3U, released);
+		EXPECT_TRUE(other.empty());
+		ASSERT_NO_FATAL_FAILURE(files.repair());
+		{
+			auto repaired = config.load(files.config);
+			EXPECT_TRUE(Access::belongs(repaired->getRenderingTarget(), other.memory));
+		}
 		EXPECT_TRUE(other.empty());
 		auto retry = factory.load(path);
 		EXPECT_TRUE(Access::belongs(retry, other.memory));

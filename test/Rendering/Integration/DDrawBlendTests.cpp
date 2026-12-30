@@ -20,7 +20,7 @@
 
 namespace
 {
-	using Isatronia::Framework::ObserverPtr;
+	using Isatronia::Rendering::ImageInput;
 	using Isatronia::Rendering::DDBackend;
 	using Isatronia::Rendering::FramePresentStatus;
 	using Isatronia::Rendering::ReadbackImage;
@@ -81,7 +81,7 @@ TEST(DDrawBlend, CompositesOverlappingCommandsInSubmissionOrder)
 	PopulateSolidImage(halfWhite, 1, 1, 255, 255, 255, 128);
 	const auto draw = [&](Image& _IMAGE, LONG _LEFT, LONG _RIGHT)
 	{
-		context.submit({ ObserverPtr<Image>(&_IMAGE), { _LEFT, 0, _RIGHT, 130 }, ScaleMode::Repeat });
+		context.submit({ ImageInput::borrow(_IMAGE), { _LEFT, 0, _RIGHT, 130 }, ScaleMode::Repeat });
 	};
 
 	ASSERT_EQ(ReadbackRequestResult::Accepted, context.requestNextFrameReadback());
@@ -152,9 +152,9 @@ TEST(DDrawBlend, CrossfadeClipsBothInputsAcrossTilesInSubmissionOrder)
 
 	context.beginFrame();
 	ASSERT_EQ(ReadbackRequestResult::Accepted, context.requestNextFrameReadback());
-	context.submit({ ObserverPtr<Image>(&background), { 0, 0, 4, 130 }, ScaleMode::Repeat });
-	ASSERT_TRUE(context.submit({ ObserverPtr<Image>(&first), ObserverPtr<Image>(&second), 0.25 }, { -1, -1, 0, 0 }));
-	context.submit({ ObserverPtr<Image>(&marker), { 1, 64, 2, 65 } });
+	context.submit({ ImageInput::borrow(background), { 0, 0, 4, 130 }, ScaleMode::Repeat });
+	ASSERT_TRUE(context.submit({ ImageInput::borrow(first), ImageInput::borrow(second), 0.25 }, { -1, -1, 0, 0 }));
+	context.submit({ ImageInput::borrow(marker), { 1, 64, 2, 65 } });
 	context.present();
 	context.endFrame();
 	ASSERT_EQ(FramePresentStatus::Succeeded, context.lastFrameTiming().status);
